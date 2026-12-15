@@ -5,7 +5,6 @@
   "workspaces": [
     "artifacts/agency-os",
     "artifacts/api-server",
-    "artifacts/mockup-sandbox",
     "lib/*"
   ],
   "scripts": {
