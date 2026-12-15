@@ -1,0 +1,280 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { useAuth } from "@/App";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  CheckCircle2, XCircle, RotateCcw, Clock, ShieldCheck, AlertCircle, User, Calendar,
+} from "lucide-react";
+
+interface ApprovalItem {
+  id: string;
+  entityType: string;
+  entityId: string;
+  title: string;
+  requesterId: string;
+  requesterName: string;
+  approverId?: string | null;
+  approverName?: string | null;
+  delegatedToId?: string | null;
+  delegatedToName?: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CHANGES_REQUESTED" | "CANCELLED";
+  decisionComment?: string | null;
+  decidedByName?: string | null;
+  decidedAt?: string | null;
+  dueDate?: string | null;
+  version: number;
+  createdAt: string;
+  metadata?: Record<string, unknown>;
+}
+
+const ENTITY_TYPES = [
+  "ALL",
+  "IDEATION",
+  "CREATIVE",
+  "CLIENT_CONTENT",
+  "LEAVE",
+  "ATTENDANCE",
+  "EXPENSE",
+  "PURCHASE_ORDER",
+  "DOCUMENT",
+  "TASK",
+];
+
+function authHeaders(): Record<string, string> {
+  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export default function ApprovalsPage() {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState("PENDING");
+  const [entityFilter, setEntityFilter] = useState("ALL");
+  const [comments, setComments] = useState<Record<string, string>>({});
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+
+  const { data: approvals = [], isLoading } = useQuery<ApprovalItem[]>({
+    queryKey: ["/api/approvals", statusFilter, entityFilter],
+    queryFn: async () => {
+      const params = new URLSearchParams({ status: statusFilter, entityType: entityFilter });
+      const res = await fetch(`/api/approvals?${params.toString()}`, { headers: authHeaders() });
+      if (!res.ok) throw new Error("Failed to load approvals");
+      return res.json();
+    },
+  });
+
+  async function handleDecision(item: ApprovalItem, decision: "APPROVED" | "REJECTED" | "CHANGES_REQUESTED") {
+    setSubmittingId(item.id);
+    try {
+      const isLegacyLeave = Boolean((item.metadata as any)?.legacyLeave);
+      const comment = (comments[item.id] || "").trim();
+
+      let res: Response;
+      if (isLegacyLeave) {
+        const endpoint = decision === "APPROVED" ? "approve" : "reject";
+        res = await fetch(`/api/leaves/${item.entityId}/${endpoint}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({ comment }),
+        });
+      } else {
+        res = await fetch(`/api/approvals/${item.id}/decide`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({
+            decision,
+            comment,
+            expectedVersion: item.version,
+            idempotencyKey: `${item.id}-${item.version}-${decision}`,
+          }),
+        });
+      }
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to record decision");
+      }
+
+      toast.success(`Request marked ${decision}`);
+      qc.invalidateQueries({ queryKey: ["/api/approvals"] });
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to submit decision");
+    } finally {
+      setSubmittingId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6 max-w-6xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+            <ShieldCheck className="h-6 w-6 text-primary" /> Approval Centre
+          </h1>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Centralized decisions for ideation, creative, client approvals, leaves, expenses, and documents.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-40 h-9 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="PENDING">Pending</SelectItem>
+              <SelectItem value="APPROVED">Approved</SelectItem>
+              <SelectItem value="CHANGES_REQUESTED">Changes Requested</SelectItem>
+              <SelectItem value="REJECTED">Rejected</SelectItem>
+              <SelectItem value="ALL">All Statuses</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select value={entityFilter} onValueChange={setEntityFilter}>
+            <SelectTrigger className="w-44 h-9 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ENTITY_TYPES.map((et) => (
+                <SelectItem key={et} value={et}>
+                  {et === "ALL" ? "All Categories" : et.replace(/_/g, " ")}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <Card>
+          <CardContent className="p-8 text-center text-sm text-muted-foreground">
+            Loading approval requests...
+          </CardContent>
+        </Card>
+      ) : approvals.length === 0 ? (
+        <Card>
+          <CardContent className="p-10 text-center space-y-2">
+            <CheckCircle2 className="h-8 w-8 text-emerald-500 mx-auto" />
+            <div className="text-sm font-medium">No matching approval items</div>
+            <p className="text-xs text-muted-foreground">
+              Everything in this queue is caught up.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {approvals.map((item) => {
+            const isSelfRequest = item.requesterId === user?.id;
+            const isPending = item.status === "PENDING";
+            const busy = submittingId === item.id;
+            return (
+              <Card key={item.id} className="border-border/80">
+                <CardHeader className="pb-3">
+                  <div className="flex items-start justify-between gap-4 flex-wrap">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Badge variant="outline" className="text-[10px] font-mono">
+                          {item.entityType}
+                        </Badge>
+                        <Badge
+                          variant={
+                            item.status === "APPROVED"
+                              ? "default"
+                              : item.status === "REJECTED"
+                              ? "destructive"
+                              : "secondary"
+                          }
+                          className="text-[10px]"
+                        >
+                          {item.status}
+                        </Badge>
+                        <span className="text-[11px] text-muted-foreground font-mono">
+                          v{item.version}
+                        </span>
+                      </div>
+                      <CardTitle className="text-base">{item.title}</CardTitle>
+                      <CardDescription className="text-xs flex items-center gap-4 flex-wrap">
+                        <span className="flex items-center gap-1">
+                          <User className="h-3 w-3" /> Requested by <strong>{item.requesterName}</strong>
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="h-3 w-3" /> Approver: <strong>{item.delegatedToName || item.approverName || "Manager"}</strong>
+                        </span>
+                        {item.dueDate && (
+                          <span className="flex items-center gap-1">
+                            <Calendar className="h-3 w-3" /> Due: {item.dueDate}
+                          </span>
+                        )}
+                      </CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-0 space-y-3">
+                  {item.decisionComment && (
+                    <div className="text-xs bg-muted/40 border border-border rounded-lg p-2.5">
+                      <span className="font-semibold">Note / Reason: </span>
+                      {item.decisionComment}
+                    </div>
+                  )}
+
+                  {isPending && (
+                    isSelfRequest ? (
+                      <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                        <AlertCircle className="h-4 w-4 shrink-0" />
+                        Self-approval is disabled. Another authorized manager must review this request.
+                      </div>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end">
+                        <div className="flex-1">
+                          <Textarea
+                            value={comments[item.id] ?? ""}
+                            onChange={(e) => setComments((p) => ({ ...p, [item.id]: e.target.value }))}
+                            placeholder="Optional decision comment or revision reason..."
+                            className="text-xs h-16 resize-none"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs text-amber-600 border-amber-500/30 hover:bg-amber-500/10 gap-1"
+                            disabled={busy || Boolean((item.metadata as any)?.legacyLeave)}
+                            onClick={() => handleDecision(item, "CHANGES_REQUESTED")}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" /> Changes
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs text-destructive border-destructive/30 hover:bg-destructive/10 gap-1"
+                            disabled={busy}
+                            onClick={() => handleDecision(item, "REJECTED")}
+                          >
+                            <XCircle className="h-3.5 w-3.5" /> Reject
+                          </Button>
+                          <Button
+                            size="sm"
+                            className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                            disabled={busy}
+                            onClick={() => handleDecision(item, "APPROVED")}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

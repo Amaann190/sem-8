@@ -1,0 +1,187 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import {
+  usersTable,
+  tasksTable,
+  timeEntriesTable,
+  contentIdeasTable,
+  contentPostsTable,
+  workflowOutboxTable,
+} from "@workspace/db/schema";
+import { and, eq, isNull } from "drizzle-orm";
+import { asyncHandler } from "../lib/asyncHandler";
+import { createError } from "../middleware/errorHandler";
+import { requirePermission } from "../middleware/auth";
+import { isValidUUID } from "../lib/validation";
+import { NotificationService } from "../services/notificationService";
+
+const router = Router();
+
+// GET /api/workload/summary — Resource & Workload Management overview
+router.get("/summary", requirePermission("tasks.view"), asyncHandler(async (_req, res) => {
+  const [users, tasks, timeEntries] = await Promise.all([
+    db.select().from(usersTable).where(eq(usersTable.isActive, true)),
+    db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
+    db.select().from(timeEntriesTable),
+  ]);
+
+  const todayStr = new Date().toISOString().split("T")[0];
+
+  const employees = users.map((u) => {
+    const myTasks = tasks.filter((t) => t.assigneeId === u.id && t.status !== "CANCELLED");
+    const activeTasks = myTasks.filter((t) => !["DONE", "COMPLETED"].includes(String(t.status || "")));
+    const pendingTasks = activeTasks.filter((t) => t.status === "TODO").length;
+    const overdueTasks = activeTasks.filter((t) => t.dueDate && t.dueDate.toISOString().split("T")[0] < todayStr).length;
+    const upcomingDeadlines = activeTasks
+      .filter((t) => t.dueDate && t.dueDate.toISOString().split("T")[0] >= todayStr)
+      .sort((a, b) => (a.dueDate?.getTime() || 0) - (b.dueDate?.getTime() || 0))
+      .slice(0, 3)
+      .map((t) => ({ id: t.id, title: t.title, dueDate: t.dueDate?.toISOString().split("T")[0] }));
+
+    const estimatedHours = activeTasks.reduce((s, t) => s + (Number(t.estimatedHours) || 2), 0);
+    const actualHours = timeEntries
+      .filter((te) => te.userId === u.id)
+      .reduce((s, te) => s + (Number(te.durationMin) || 0) / 60, 0);
+
+    const capacity = Number(u.capacityHoursPerWeek) || 40;
+    const utilizationPct = Math.round((estimatedHours / capacity) * 100);
+    const loadStatus = utilizationPct > 100 ? "OVERLOADED" : utilizationPct < 40 ? "UNDERUTILIZED" : "BALANCED";
+
+    return {
+      userId: u.id,
+      name: u.name,
+      email: u.email,
+      role: u.systemRole || u.role,
+      department: u.department || "General",
+      capacityHoursPerWeek: capacity,
+      activeAssignments: activeTasks.length,
+      pendingTasks,
+      overdueTasks,
+      estimatedHours: Number(estimatedHours.toFixed(1)),
+      actualHours: Number(actualHours.toFixed(1)),
+      utilizationPct,
+      loadStatus,
+      upcomingDeadlines,
+    };
+  });
+
+  employees.sort((a, b) => {
+    const aHasWork = a.activeAssignments > 0 || a.actualHours > 0 ? 1 : 0;
+    const bHasWork = b.activeAssignments > 0 || b.actualHours > 0 ? 1 : 0;
+    if (bHasWork !== aHasWork) return bHasWork - aHasWork;
+
+    if (b.activeAssignments !== a.activeAssignments) return b.activeAssignments - a.activeAssignments;
+    if (b.actualHours !== a.actualHours) return b.actualHours - a.actualHours;
+    if (b.utilizationPct !== a.utilizationPct) return b.utilizationPct - a.utilizationPct;
+    if (b.overdueTasks !== a.overdueTasks) return b.overdueTasks - a.overdueTasks;
+
+    const aIsFounder = String(a.role || "").toUpperCase() === "SUPER_ADMIN" ? 1 : 0;
+    const bIsFounder = String(b.role || "").toUpperCase() === "SUPER_ADMIN" ? 1 : 0;
+    if (aIsFounder !== bIsFounder) return aIsFounder - bIsFounder;
+
+    return String(a.name || "").localeCompare(String(b.name || ""));
+  });
+
+  return res.json({
+    employees,
+    overloadedCount: employees.filter((e) => e.loadStatus === "OVERLOADED").length,
+    underutilizedCount: employees.filter((e) => e.loadStatus === "UNDERUTILIZED").length,
+  });
+}));
+
+// POST /api/workload/reassign — Reassign task with mandatory recorded reason
+router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
+  const { taskId, newAssigneeId, reason } = req.body ?? {};
+  if (!isValidUUID(String(taskId)) || !isValidUUID(String(newAssigneeId))) {
+    throw createError("Valid taskId and newAssigneeId are required", 400);
+  }
+  if (!String(reason || "").trim()) {
+    throw createError("A recorded reassignment reason is required", 400);
+  }
+
+  const actorId = (req as any).userId;
+  const [updated] = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(tasksTable)
+      .set({
+        assigneeId: String(newAssigneeId),
+        reassignmentReason: String(reason).trim(),
+        updatedAt: new Date(),
+        updatedBy: actorId,
+      })
+      .where(eq(tasksTable.id, String(taskId)))
+      .returning();
+
+    if (!row) throw createError("Task not found", 404);
+
+    await tx.insert(workflowOutboxTable).values({
+      eventType: "TASK_REASSIGNED",
+      entityType: "TASK",
+      entityId: row.id,
+      payload: { taskId: row.id, newAssigneeId, reason: String(reason).trim(), actorId },
+      idempotencyKey: `task_reassign:${row.id}:${Date.now()}`,
+    });
+
+    return [row];
+  });
+
+  if (newAssigneeId !== actorId) {
+    NotificationService.createNotification({
+      userId: String(newAssigneeId),
+      title: `Task Reassigned to You: ${updated.title}`,
+      message: `Reason: ${String(reason).trim()}`,
+      type: "TASK",
+      priority: "HIGH",
+      referenceId: updated.id,
+      referenceType: "TASK",
+      actionUrl: "/tasks",
+    }).catch(() => {});
+  }
+
+  return res.json(updated);
+}));
+
+// GET /api/workload/my-workspace — Role-tailored actionable next-steps for current employee
+router.get("/my-workspace", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
+  const userId = (req as any).userId;
+  const role = String((req as any).userSystemRole || (req as any).userRole || "EMPLOYEE").toUpperCase();
+
+  const [ideas, posts, tasks] = await Promise.all([
+    db.select().from(contentIdeasTable),
+    db.select().from(contentPostsTable),
+    db.select().from(tasksTable).where(and(eq(tasksTable.assigneeId, userId), isNull(tasksTable.deletedAt))),
+  ]);
+
+  const myIdeas = ideas.filter((i) => i.assignedIdeatorId === userId);
+  const myPosts = posts.filter((p) =>
+    [p.assigneeId, p.editorId, p.designerId, p.publisherId, p.videographerId, p.currentOwnerId].includes(userId),
+  );
+
+  return res.json({
+    role,
+    ideation: {
+      toCreate: myIdeas.filter((i) => i.status === "DRAFT").length,
+      needingRevisions: myIdeas.filter((i) => i.status === "CHANGES_REQUESTED").length,
+      approved: myIdeas.filter((i) => ["APPROVED", "READY_FOR_PRODUCTION"].includes(i.status)).length,
+    },
+    production: {
+      assignedTasks: tasks.filter((t) => !["DONE", "COMPLETED", "CANCELLED"].includes(String(t.status || ""))).length,
+      revisionsRequested: myPosts.filter((p) => p.needsRevision === "true").length,
+      inReview: myPosts.filter((p) => p.status === "IN_REVIEW").length,
+    },
+    publishing: {
+      awaitingUpload: posts.filter((p) =>
+        (p.internalApprovalStatus === "APPROVED" || p.approvalStatus === "APPROVED") &&
+        p.finalUploadStatus !== "UPLOADED" &&
+        (p.publisherId === userId || role.includes("PUBLISH") || role === "SUPER_ADMIN"),
+      ).length,
+      awaitingLiveUrl: posts.filter((p) =>
+        p.finalUploadStatus === "UPLOADED" &&
+        p.publishingStatus !== "PUBLISHED" &&
+        (p.publisherId === userId || role.includes("PUBLISH") || role === "SUPER_ADMIN"),
+      ).length,
+    },
+  });
+}));
+
+export default router;

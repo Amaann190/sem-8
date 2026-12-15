@@ -1,0 +1,595 @@
+import React, { useEffect, useState } from "react";
+import {
+  Bot,
+  Brain,
+  CheckCircle2,
+  Cpu,
+  History,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Users,
+  XCircle,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+function getAuthHeaders(): Record<string, string> {
+  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+async function aiApi(path: string, method = "GET", body?: any) {
+  const res = await fetch(`/api/ai-ops${path}`, {
+    method,
+    headers: getAuthHeaders(),
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+  return data;
+}
+
+export default function AiCommandCentrePage() {
+  const [tab, setTab] = useState<"chat" | "batches" | "profiles" | "insights" | "memory">("chat");
+  const [statusData, setStatusData] = useState<any>(null);
+  const [batches, setBatches] = useState<any[]>([]);
+  const [profiles, setProfiles] = useState<any[]>([]);
+  const [memories, setMemories] = useState<any[]>([]);
+  const [insights, setInsights] = useState<any>(null);
+  const [rules, setRules] = useState<any[]>([]);
+  const [newRule, setNewRule] = useState({ name: "", triggerEvent: "DEADLINE_RISK_48H", conditionText: "", actionText: "" });
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Array<{ role: string; content: string; providerUsed?: string; modelUsed?: string }>>([
+    {
+      role: "assistant",
+      content:
+        'AGENCYOS AI COO ready. Try: "Prime Dental ka shoot complete ho gaya. 6 reels aur 15 photos hain. Editing assign kar do." or "Who is free tomorrow?"',
+    },
+  ]);
+  const [chatInput, setChatInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [itemOverrides, setItemOverrides] = useState<
+    Record<string, { assigneeId?: string | null; status?: "APPROVED" | "REJECTED" }>
+  >({});
+
+  const loadAll = async () => {
+    try {
+      const [st, b, p, m, ins, r] = await Promise.all([
+        aiApi("/status"),
+        aiApi("/batches"),
+        aiApi("/employee-intelligence"),
+        aiApi("/memory"),
+        aiApi("/insights"),
+        aiApi("/rules"),
+      ]);
+      setStatusData(st);
+      setBatches(Array.isArray(b) ? b : []);
+      setProfiles(Array.isArray(p) ? p : []);
+      setMemories(Array.isArray(m) ? m : []);
+      setInsights(ins);
+      setRules(Array.isArray(r) ? r : []);
+    } catch {
+      // Non-blocking
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim() || busy) return;
+    const msg = chatInput.trim();
+    setChatInput("");
+    setMessages((prev) => [...prev, { role: "user", content: msg }]);
+    setBusy(true);
+    try {
+      const res = await aiApi("/chat", "POST", { message: msg, conversationId });
+      if (res.conversationId) setConversationId(res.conversationId);
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", content: res.reply, providerUsed: res.providerUsed, modelUsed: res.modelUsed },
+      ]);
+      await loadAll();
+    } catch (err: any) {
+      setMessages((prev) => [...prev, { role: "assistant", content: `Error: ${err.message}` }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleSetting = async (field: "killSwitchEnabled" | "shadowModeEnabled", val: boolean) => {
+    setBusy(true);
+    try {
+      await aiApi("/settings", "PATCH", { [field]: val });
+      await loadAll();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBatchAction = async (batchId: string, action: "approve" | "reject" | "rollback", itemsList: any[] = []) => {
+    setBusy(true);
+    try {
+      const overridesPayload =
+        action === "approve"
+          ? itemsList
+              .map((it) => ({ itemId: it.id, ...itemOverrides[it.id] }))
+              .filter((o) => o.assigneeId !== undefined || o.status !== undefined)
+          : undefined;
+      await aiApi(
+        `/batches/${batchId}/${action}`,
+        "POST",
+        action === "reject"
+          ? { reason: "Rejected by manager" }
+          : action === "rollback"
+          ? { reason: "Rolled back by manager" }
+          : { itemOverrides: overridesPayload }
+      );
+      await loadAll();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const settings = statusData?.settings || {};
+  const ollama = statusData?.ollama || {};
+
+  return (
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+            <Brain className="h-6 w-6 text-primary" />
+            AGENCYOS AI Command Centre
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Local-first AI COO, Shoot-to-Production Assignment Studio &amp; Evidence-Based Creative Intelligence.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => toggleSetting("shadowModeEnabled", !settings.shadowModeEnabled)}
+            disabled={busy}
+            className={cn(
+              "px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5",
+              settings.shadowModeEnabled ? "bg-amber-500/15 border-amber-500/40 text-amber-700" : "hover:bg-accent"
+            )}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Shadow Mode: {settings.shadowModeEnabled ? "ON" : "OFF"}
+          </button>
+
+          <button
+            onClick={() => toggleSetting("killSwitchEnabled", !settings.killSwitchEnabled)}
+            disabled={busy}
+            className={cn(
+              "px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5",
+              settings.killSwitchEnabled
+                ? "bg-red-600 text-white border-red-700"
+                : "hover:bg-red-500/10 text-red-600 border-red-500/30"
+            )}
+          >
+            <ShieldAlert className="h-3.5 w-3.5" />
+            AI Kill Switch: {settings.killSwitchEnabled ? "ENGAGED" : "READY"}
+          </button>
+        </div>
+      </div>
+
+      {/* Infrastructure Telemetry Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="bg-card p-3.5 rounded-xl border">
+          <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+            <Cpu className="h-3.5 w-3.5 text-primary" /> Local AI Engine
+          </div>
+          <div className="text-sm font-bold mt-1">
+            {ollama.available ? `Ollama Online (${settings.activeModel})` : "Deterministic Fallback Active"}
+          </div>
+        </div>
+        <div className="bg-card p-3.5 rounded-xl border">
+          <div className="text-xs text-muted-foreground">Pending Approval Batches</div>
+          <div className="text-xl font-bold mt-0.5 text-primary">{statusData?.pendingBatchesCount ?? 0}</div>
+        </div>
+        <div className="bg-card p-3.5 rounded-xl border">
+          <div className="text-xs text-muted-foreground">Employee Intelligence Profiles</div>
+          <div className="text-xl font-bold mt-0.5">{statusData?.profilesCount ?? 0}</div>
+        </div>
+        <div className="bg-card p-3.5 rounded-xl border">
+          <div className="text-xs text-muted-foreground">Paid Fallback Policy</div>
+          <div className="text-sm font-bold mt-1 text-emerald-600">₹0 Local Only (Disabled)</div>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b pb-2">
+        {[
+          { id: "chat", label: "AI COO Chat", icon: Bot },
+          { id: "batches", label: `Assignment Studio (${batches.filter((b) => b.status === "PENDING_APPROVAL").length})`, icon: Play },
+          { id: "profiles", label: "Employee Intelligence", icon: Users },
+          { id: "insights", label: "Insights & Rules", icon: Sparkles },
+          { id: "memory", label: "Agency Memory", icon: History },
+        ].map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id as any)}
+              className={cn(
+                "px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5",
+                tab === t.id ? "bg-primary text-primary-foreground" : "hover:bg-accent text-muted-foreground"
+              )}
+            >
+              <Icon className="h-4 w-4" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "chat" && (
+        <div className="bg-card rounded-xl border p-4 space-y-4">
+          <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+            {messages.map((m, i) => (
+              <div
+                key={i}
+                className={cn(
+                  "p-3 rounded-xl text-sm whitespace-pre-wrap",
+                  m.role === "user" ? "bg-primary text-primary-foreground ml-12" : "bg-muted/60 mr-12"
+                )}
+              >
+                <div>{m.content}</div>
+                {m.modelUsed && (
+                  <div className="text-[10px] opacity-70 mt-1">
+                    Engine: {m.providerUsed} ({m.modelUsed})
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <form onSubmit={handleSend} className="flex gap-2">
+            <input
+              type="text"
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder='Ask AI COO (e.g. "Prime Dental ka shoot complete ho gaya, 6 reels aur 15 photos hain...")'
+              className="flex-1 px-3 py-2 rounded-lg border bg-background text-sm"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium flex items-center gap-1.5"
+            >
+              <Send className="h-4 w-4" /> Send
+            </button>
+          </form>
+        </div>
+      )}
+
+      {tab === "batches" && (
+        <div className="space-y-4">
+          {batches.length === 0 ? (
+            <div className="bg-card rounded-xl border p-8 text-center text-sm text-muted-foreground">
+              No AI assignment batches proposed yet. Describe a completed shoot in AI COO Chat to generate one.
+            </div>
+          ) : (
+            batches.map((b) => (
+              <div key={b.id} className="bg-card rounded-xl border p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold flex items-center gap-2">
+                      <span>{b.batchCode}</span>
+                      <span>•</span>
+                      <span>{b.title}</span>
+                      <span className="text-xs px-2 py-0.5 rounded bg-muted">{b.status}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">{b.summary}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {b.status === "PENDING_APPROVAL" && (
+                      <>
+                        <button
+                          onClick={() => handleBatchAction(b.id, "approve", b.items)}
+                          disabled={busy}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Execute All
+                        </button>
+                        <button
+                          onClick={() => handleBatchAction(b.id, "reject")}
+                          disabled={busy}
+                          className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-red-600 flex items-center gap-1"
+                        >
+                          <XCircle className="h-3.5 w-3.5" /> Reject
+                        </button>
+                      </>
+                    )}
+                    {b.status === "EXECUTED" && (
+                      <button
+                        onClick={() => handleBatchAction(b.id, "rollback")}
+                        disabled={busy}
+                        className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-amber-600 flex items-center gap-1"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> Rollback Batch
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="divide-y border rounded-lg">
+                  {(b.items || []).map((it: any) => {
+                    const ov = itemOverrides[it.id] || {};
+                    const currentAssignee = ov.assigneeId !== undefined ? ov.assigneeId : it.approvedAssigneeId || it.recommendedAssigneeId || "";
+                    const isSkipped = ov.status === "REJECTED";
+                    return (
+                      <div key={it.id} className={cn("p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs", isSkipped && "opacity-50")}>
+                        <div>
+                          <div className="font-medium">{it.title}</div>
+                          <div className="text-muted-foreground">
+                            {(it.matchReasons?.reasons || []).join(" • ") || "Matched from profile"}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {b.status === "PENDING_APPROVAL" ? (
+                            <>
+                              <select
+                                value={currentAssignee || ""}
+                                onChange={(e) =>
+                                  setItemOverrides((prev) => ({
+                                    ...prev,
+                                    [it.id]: { ...prev[it.id], assigneeId: e.target.value || null },
+                                  }))
+                                }
+                                className="px-2 py-1 rounded border bg-background text-xs"
+                              >
+                                <option value="">-- Unassigned --</option>
+                                {profiles.map((p) => (
+                                  <option key={p.userId} value={p.userId}>
+                                    {p.userName} ({p.qualityScore}/100)
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setItemOverrides((prev) => ({
+                                    ...prev,
+                                    [it.id]: { ...prev[it.id], status: isSkipped ? "APPROVED" : "REJECTED" },
+                                  }))
+                                }
+                                className={cn(
+                                  "px-2 py-1 rounded border text-[11px]",
+                                  isSkipped ? "bg-red-500/15 text-red-600 border-red-500/30" : "hover:bg-accent"
+                                )}
+                              >
+                                {isSkipped ? "Skipped" : "Skip"}
+                              </button>
+                            </>
+                          ) : (
+                            <div className="text-right">
+                              <div className="font-semibold">{it.approvedAssigneeName || it.recommendedAssigneeName}</div>
+                              <div className="text-muted-foreground">
+                                Score: {it.matchScore}/100 • Due: {it.dueDate} • {it.status}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === "profiles" && (
+        <div className="bg-card rounded-xl border p-4 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold text-sm">Evidence-Based Creative Intelligence Profiles</h2>
+            <button
+              onClick={async () => {
+                setBusy(true);
+                await aiApi("/employee-intelligence/recompute", "POST", {});
+                await loadAll();
+                setBusy(false);
+              }}
+              disabled={busy}
+              className="px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 hover:bg-accent"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Recompute From Approved Work
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-xs text-muted-foreground">
+                <tr>
+                  <th className="text-left p-2.5">Employee</th>
+                  <th className="text-left p-2.5">Specializations</th>
+                  <th className="text-right p-2.5">Quality</th>
+                  <th className="text-right p-2.5">Reliability</th>
+                  <th className="text-right p-2.5">Approved Samples</th>
+                  <th className="text-right p-2.5">Revision Rate</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {profiles.map((p) => (
+                  <tr key={p.id}>
+                    <td className="p-2.5 font-medium">
+                      {p.userName} <span className="text-xs text-muted-foreground">({p.department})</span>
+                    </td>
+                    <td className="p-2.5 text-xs">{(p.specializations || []).join(", ") || "General"}</td>
+                    <td className="p-2.5 text-right font-semibold">{p.qualityScore}/100</td>
+                    <td className="p-2.5 text-right">{p.deadlineReliabilityPct}%</td>
+                    <td className="p-2.5 text-right">{p.approvedSamplesCount}</td>
+                    <td className="p-2.5 text-right">{p.revisionRatePct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === "insights" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-card rounded-xl border p-4 space-y-3">
+            <h2 className="font-semibold text-sm">Client Health &amp; 72h Deliverable Risk</h2>
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <div className="p-2.5 rounded-lg bg-muted/40">
+                <div className="text-muted-foreground">Billed ({insights?.financials?.month})</div>
+                <div className="font-bold text-sm mt-0.5">₹{Number(insights?.financials?.billedThisMonth || 0).toLocaleString("en-IN")}</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-muted/40">
+                <div className="text-muted-foreground">Expenses</div>
+                <div className="font-bold text-sm mt-0.5">₹{Number(insights?.financials?.spentThisMonth || 0).toLocaleString("en-IN")}</div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-muted/40">
+                <div className="text-muted-foreground">72h At-Risk Posts</div>
+                <div className="font-bold text-sm mt-0.5 text-amber-600">{insights?.bottleneckCount72h ?? 0}</div>
+              </div>
+            </div>
+            <div className="space-y-1.5 max-h-72 overflow-y-auto">
+              {(insights?.clientHealth || []).map((c: any) => (
+                <div key={c.clientId} className="flex items-center justify-between p-2 rounded border text-xs">
+                  <span className="font-medium">{c.companyName}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">Overdue: {c.overdueTasks} • 72h Risk: {c.atRiskPosts72h}</span>
+                    <span
+                      className={cn(
+                        "px-2 py-0.5 rounded font-semibold",
+                        c.riskLevel === "HIGH"
+                          ? "bg-red-500/15 text-red-600"
+                          : c.riskLevel === "MEDIUM"
+                          ? "bg-amber-500/15 text-amber-600"
+                          : "bg-emerald-500/15 text-emerald-600"
+                      )}
+                    >
+                      {c.riskLevel}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-card rounded-xl border p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold text-sm">AI Workflow Automation Rules</h2>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const res = await aiApi("/rules/evaluate", "POST", {});
+                    alert(`Evaluated ${res.evaluatedRules} rule(s); ${res.alertsTriggered} alert(s) triggered.`);
+                    await loadAll();
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-2.5 py-1 rounded border text-xs font-medium hover:bg-accent"
+              >
+                Run Rules Now
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setBusy(true);
+                await aiApi("/rules", "POST", newRule);
+                setNewRule({ name: "", triggerEvent: "DEADLINE_RISK_48H", conditionText: "", actionText: "" });
+                await loadAll();
+                setBusy(false);
+              }}
+              className="grid grid-cols-2 gap-2 text-xs"
+            >
+              <input
+                type="text"
+                placeholder="Rule name"
+                value={newRule.name}
+                onChange={(e) => setNewRule({ ...newRule, name: e.target.value })}
+                required
+                className="px-2.5 py-1.5 rounded border bg-background"
+              />
+              <select
+                value={newRule.triggerEvent}
+                onChange={(e) => setNewRule({ ...newRule, triggerEvent: e.target.value })}
+                className="px-2.5 py-1.5 rounded border bg-background"
+              >
+                <option value="DEADLINE_RISK_48H">48h Deadline Risk</option>
+                <option value="SHOOT_COMPLETED">Shoot Completed</option>
+                <option value="DAILY_CUTOFF">7 PM Daily Cutoff</option>
+              </select>
+              <input
+                type="text"
+                placeholder="Condition (e.g. Post in IDEA < 48h)"
+                value={newRule.conditionText}
+                onChange={(e) => setNewRule({ ...newRule, conditionText: e.target.value })}
+                required
+                className="px-2.5 py-1.5 rounded border bg-background col-span-2"
+              />
+              <input
+                type="text"
+                placeholder="Action (e.g. Notify AGENCYOS management)"
+                value={newRule.actionText}
+                onChange={(e) => setNewRule({ ...newRule, actionText: e.target.value })}
+                required
+                className="px-2.5 py-1.5 rounded border bg-background col-span-2"
+              />
+              <button type="submit" disabled={busy} className="col-span-2 py-1.5 rounded bg-primary text-primary-foreground font-medium">
+                Add Workflow Rule
+              </button>
+            </form>
+            <div className="space-y-1.5">
+              {rules.map((r) => (
+                <div key={r.id} className="flex items-center justify-between p-2 rounded border text-xs">
+                  <div>
+                    <div className="font-semibold">{r.name} ({r.triggerEvent})</div>
+                    <div className="text-muted-foreground">{r.conditionText} → {r.actionText}</div>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      await aiApi(`/rules/${r.id}`, "PATCH", { isActive: !r.isActive });
+                      await loadAll();
+                    }}
+                    className="px-2 py-1 rounded border text-[11px]"
+                  >
+                    {r.isActive ? "Active" : "Paused"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === "memory" && (
+        <div className="bg-card rounded-xl border p-4 space-y-2">
+          {memories.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No AI decision memories recorded yet.</p>
+          ) : (
+            memories.map((m) => (
+              <div key={m.id} className="p-3 rounded-lg border text-xs">
+                <div className="font-semibold">{m.title}</div>
+                <div className="text-muted-foreground mt-0.5">{m.content}</div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

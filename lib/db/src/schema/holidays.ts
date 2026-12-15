@@ -1,0 +1,19 @@
+import { pgTable, text, boolean, timestamp, index } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod/v4";
+
+export const holidaysTable = pgTable("holidays", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  name: text("name").notNull(),
+  date: text("date").notNull(), // YYYY-MM-DD
+  type: text("type").notNull().default("NATIONAL"), // NATIONAL | FESTIVAL | COMPANY
+  isPaid: boolean("is_paid").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("holidays_date_idx").on(table.date),
+]);
+
+export const insertHolidaySchema = createInsertSchema(holidaysTable).omit({ id: true, createdAt: true });
+export type InsertHoliday = z.infer<typeof insertHolidaySchema>;
+export type Holiday = typeof holidaysTable.$inferSelect;
+
