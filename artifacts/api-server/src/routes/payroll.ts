@@ -14,7 +14,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
 import { logger } from "../lib/logger";
-import { parseMonth, round2 } from "../lib/payroll-calc";
+import { parseMonth, PAYROLL_NOTES, round2 } from "../lib/payroll-calc";
 import {
   computeMonthPayroll,
   currentMonthIST,
@@ -195,6 +195,7 @@ router.get("/summary", requirePermission(PAYROLL_BASE_PERMISSION), asyncHandler(
     totalGrossPayout: sum((e) => e.gross),
     totalLopAmount: sum((e) => e.lopAmount),
     totalOvertimePay: sum((e) => e.overtimePay),
+    notes: [...PAYROLL_NOTES],
     employees: withIds,
   });
 }));
@@ -365,6 +366,7 @@ router.get("/:userId/payslip", requirePermission(PAYROLL_BASE_PERMISSION), async
     finalized: view.finalized,
     payslip: withIdentifiers(req, view.row, ids),
     detail: view.detail,
+    notes: [...PAYROLL_NOTES],
   });
 }));
 
@@ -478,6 +480,10 @@ router.get("/:userId/payslip-pdf", requirePermission(PAYROLL_BASE_PERMISSION), a
       <div style="font-size: 12px; color: #64748b;">Per-day rate ${esc(inr(e.perDayRate))} &bull; Overtime hourly rate ${esc(hourlyLabel)} x 1.5</div>
     </div>
     <div class="net-pay-amount">${esc(inr(e.net))}</div>
+  </div>
+
+  <div class="notes" style="margin-top: 16px; font-size: 12px; color: #475569;">
+    ${PAYROLL_NOTES.map((note) => `<div>Note: ${esc(note)}</div>`).join("")}
   </div>
 
   <div class="footer">

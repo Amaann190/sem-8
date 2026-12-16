@@ -29,6 +29,13 @@
       "when": 1797449936727,
       "tag": "0003_finance_checks_and_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797452031898,
+      "tag": "0004_stored_files_off_db",
+      "breakpoints": true
     }
   ]
 }

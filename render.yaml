@@ -27,6 +27,9 @@ services:
         value: /var/data/uploads
       - key: LOG_DIRECTORY
         value: /var/data/logs
+      # Set to "1" for one deploy to move old base64-in-Postgres files onto the disk above, then set it back to "0".
+      - key: MIGRATE_DB_FILES
+        value: "0"
       # Database (required)
       - key: DATABASE_URL
         sync: false

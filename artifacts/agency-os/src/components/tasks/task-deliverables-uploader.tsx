@@ -62,22 +62,24 @@ export function TaskDeliverablesUploader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSignature]);
 
-  /** Upload one file, then link it to the task. Throws with the server's message on either step. */
+  /**
+   * Upload one file and attach it to the task in one request. The server checks the task first and removes the stored
+   * file again if saving the attachment fails, so a failure never leaves an orphan file behind (FG-24).
+   * Throws with the server's message.
+   */
   const uploadAndLink = async (file: File, id: string): Promise<TaskAttachmentItem> => {
     const formData = new FormData();
     formData.append("file", file);
-    const uploaded = await apiJson<{ url?: string; filePath?: string }>("/api/uploads", { method: "POST", body: formData });
-    const fileUrl = uploaded?.url || uploaded?.filePath;
-    if (!fileUrl) throw new Error(`Upload of ${file.name} returned no file address`);
-
-    const saved = await apiJson<{ id: string; filename?: string; url?: string; createdAt?: string }>("/api/attachments", {
-      method: "POST",
-      body: { entityType: "task", entityId: id, filename: file.name, url: fileUrl },
-    });
+    const query = new URLSearchParams({ entityType: "task", entityId: id });
+    const saved = await apiJson<{ id: string; filename?: string; url?: string; createdAt?: string }>(
+      `/api/attachments/upload?${query.toString()}`,
+      { method: "POST", body: formData },
+    );
+    if (!saved?.id || !saved.url) throw new Error(`Upload of ${file.name} returned no file address`);
     return {
       id: saved.id,
       filename: saved.filename || file.name,
-      url: saved.url || fileUrl,
+      url: saved.url,
       createdAt: saved.createdAt,
     };
   };

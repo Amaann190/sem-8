@@ -16,7 +16,7 @@ import { canEmployeeAccessTask } from "../middleware/taskAccess";
 import { NotificationService } from "../services/notificationService";
 import { logger, notificationLogger } from "../lib/logger";
 import { istDate } from "../lib/ist";
-import { parsePagination, setTotalCount } from "../lib/pagination";
+import { parsePagination, setTotalCount, selectListFields } from "../lib/pagination";
 import { hideItemForUser, getHiddenEntityIds, deleteHiddenItemsForEntity } from "../services/hiddenItemsService";
 
 const requesterTable = alias(usersTable, "requester_users");
@@ -299,7 +299,7 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
     attachments: attMap[r.id] || [],
   }));
 
-  return res.json(rowsWithAttachments);
+  return res.json(selectListFields(req, rowsWithAttachments));
 }));
 
 router.post("/", requirePermission("tasks.create"), asyncHandler(async (req, res) => {

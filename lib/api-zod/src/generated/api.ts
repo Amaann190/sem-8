@@ -251,6 +251,21 @@ export const DeleteUserParams = zod.object({
 
 
 /**
+ * Needs users.manage. Sets a random temporary password and returns it once in this response (it is never shown again and never logged), signs the user out everywhere and requires a new password at next sign-in. Only a Super Admin may reset an administrator account. No email is sent. 400 for your own account (use change password).
+ * @summary Reset a user's password (administrator)
+ */
+export const ResetUserPasswordParams = zod.object({
+  "id": zod.string()
+})
+
+export const ResetUserPasswordResponse = zod.object({
+  "userId": zod.string(),
+  "temporaryPassword": zod.string().describe('Shown once. Give it to the user in person; they must change it at next sign-in.'),
+  "mustChangePassword": zod.boolean()
+})
+
+
+/**
  * @summary List roles
  */
 export const ListRolesResponseItem = zod.object({
@@ -5249,6 +5264,7 @@ export const GetPayrollSummaryResponse = zod.object({
   "totalGrossPayout": zod.number().optional(),
   "totalLopAmount": zod.number().optional(),
   "totalOvertimePay": zod.number().optional(),
+  "notes": zod.array(zod.string()).optional().describe('Notes to show with the payroll, for example that statutory deductions (PF\/ESI\/PT\/TDS) are not calculated.'),
   "employees": zod.array(zod.object({
   "userId": zod.string(),
   "name": zod.string().optional(),
@@ -5472,7 +5488,8 @@ export const GetPayslipResponse = zod.object({
   "bankIfsc": zod.string().optional(),
   "panNumber": zod.string().optional()
 }),
-  "detail": zod.record(zod.string(), zod.unknown()).nullish()
+  "detail": zod.record(zod.string(), zod.unknown()).nullish(),
+  "notes": zod.array(zod.string()).optional()
 })
 
 

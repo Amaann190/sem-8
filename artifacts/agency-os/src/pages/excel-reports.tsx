@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { ENABLE_PROPOSALS } from "@/lib/constants";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 function fmt(n: number | null | undefined, currency = "₹") {
   if (n == null) return "-";
@@ -42,6 +43,10 @@ type SheetDef = {
   headers: string[];
   rows: (string | number | null)[][];
   loading: boolean;
+  /** The list could not be loaded: it is never exported (an empty file would look like "no data"). */
+  failed: boolean;
+  error?: unknown;
+  retry: () => void;
 };
 
 async function downloadWorkbook(sheets: SheetDef[], filename: string) {
@@ -96,7 +101,7 @@ function ExportCard({ sheet }: { sheet: SheetDef }) {
           size="sm"
           variant="outline"
           className="gap-1.5 text-xs"
-          disabled={sheet.loading || sheet.rows.length === 0}
+          disabled={sheet.loading || sheet.failed || sheet.rows.length === 0}
           onClick={() => downloadSingle(sheet)}
         >
           <Download className="h-3.5 w-3.5" />
@@ -108,6 +113,8 @@ function ExportCard({ sheet }: { sheet: SheetDef }) {
         <div className="p-4 space-y-2">
           {[1, 2, 3].map((i) => <Skeleton key={i} className="h-8 w-full" />)}
         </div>
+      ) : sheet.failed ? (
+        <LoadErrorState title={`Could not load ${sheet.name.toLowerCase()}`} error={sheet.error} onRetry={sheet.retry} className="m-4 py-8" />
       ) : sheet.rows.length === 0 ? (
         <div className="py-8 text-center text-sm text-muted-foreground">No data to export</div>
       ) : (
@@ -146,16 +153,16 @@ function ExportCard({ sheet }: { sheet: SheetDef }) {
 export default function ExcelReportsPage() {
   const { user } = useAuth();
   const canViewFinance = canManageModule(user, "finance");
-  const { data: invoices, isLoading: loadInv } = useListInvoices(undefined, { query: { enabled: canViewFinance } as any });
-  const { data: quotations, isLoading: loadQt } = useListQuotations({ query: { enabled: canViewFinance } as any });
-  const { data: purchaseOrders, isLoading: loadPO } = useListPurchaseOrders({ query: { enabled: canViewFinance } as any });
-  const { data: proposals, isLoading: loadProp } = useListProposals({ query: { enabled: canViewFinance } as any });
-  const { data: leads, isLoading: loadLeads } = useListLeads({ query: { enabled: canManageModule(user, "sales") } as any });
-  const { data: clients, isLoading: loadClients } = useListClients(undefined, {
+  const { data: invoices, isLoading: loadInv, isError: errInv, error: eInv, refetch: retryInv } = useListInvoices(undefined, { query: { enabled: canViewFinance } as any });
+  const { data: quotations, isLoading: loadQt, isError: errQt, error: eQt, refetch: retryQt } = useListQuotations({ query: { enabled: canViewFinance } as any });
+  const { data: purchaseOrders, isLoading: loadPO, isError: errPO, error: ePO, refetch: retryPO } = useListPurchaseOrders({ query: { enabled: canViewFinance } as any });
+  const { data: proposals, isLoading: loadProp, isError: errProp, error: eProp, refetch: retryProp } = useListProposals({ query: { enabled: canViewFinance } as any });
+  const { data: leads, isLoading: loadLeads, isError: errLeads, error: eLeads, refetch: retryLeads } = useListLeads({ query: { enabled: canManageModule(user, "sales") } as any });
+  const { data: clients, isLoading: loadClients, isError: errClients, error: eClients, refetch: retryClients } = useListClients(undefined, {
     query: { enabled: canManageModule(user, "clients") } as any,
   });
-  const { data: projects, isLoading: loadProj } = useListProjects({ query: { enabled: canManageModule(user, "projects") } as any });
-  const { data: tasks, isLoading: loadTasks } = useListTasks({ query: { enabled: canManageModule(user, "tasks") } as any });
+  const { data: projects, isLoading: loadProj, isError: errProj, error: eProj, refetch: retryProj } = useListProjects({ query: { enabled: canManageModule(user, "projects") } as any });
+  const { data: tasks, isLoading: loadTasks, isError: errTasks, error: eTasks, refetch: retryTasks } = useListTasks({ query: { enabled: canManageModule(user, "tasks") } as any });
 
   const sheets: SheetDef[] = [
     {
@@ -163,7 +170,7 @@ export default function ExcelReportsPage() {
       icon: <Receipt className="h-4 w-4 text-blue-600" />,
       color: "bg-blue-50 dark:bg-blue-950/40",
       badgeClass: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
-      loading: loadInv,
+      loading: loadInv, failed: errInv, error: eInv, retry: () => void retryInv(),
       headers: ["Invoice #", "Client", "Status", "Issue Date", "Due Date", "Subtotal", "Tax", "Total", "Currency", "Notes"],
       rows: (invoices ?? []).map((inv: any) => [
         inv.number ?? "-",
@@ -183,7 +190,7 @@ export default function ExcelReportsPage() {
       icon: <FileText className="h-4 w-4 text-violet-600" />,
       color: "bg-violet-50 dark:bg-violet-950/40",
       badgeClass: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
-      loading: loadQt,
+      loading: loadQt, failed: errQt, error: eQt, retry: () => void retryQt(),
       headers: ["Quotation #", "Client", "Status", "Date", "Valid Until", "Subtotal", "Tax", "Total", "Currency"],
       rows: (quotations ?? []).map((q: any) => [
         q.number ?? "-",
@@ -202,7 +209,7 @@ export default function ExcelReportsPage() {
       icon: <ShoppingCart className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />,
       color: "bg-emerald-50 dark:bg-emerald-950/40",
       badgeClass: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
-      loading: loadPO,
+      loading: loadPO, failed: errPO, error: ePO, retry: () => void retryPO(),
       headers: ["PO #", "Vendor / Client", "Status", "Date", "Subtotal", "Tax", "Total", "Notes"],
       rows: (purchaseOrders ?? []).map((po: any) => [
         po.number ?? "-",
@@ -220,7 +227,7 @@ export default function ExcelReportsPage() {
       icon: <ClipboardList className="h-4 w-4 text-amber-700 dark:text-amber-400" />,
       color: "bg-amber-50 dark:bg-amber-950/40",
       badgeClass: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
-      loading: loadProp,
+      loading: loadProp, failed: errProp, error: eProp, retry: () => void retryProp(),
       headers: ["Title", "Client", "Status", "Template", "Created"],
       rows: (proposals ?? []).map((p: any) => [
         p.title ?? "-",
@@ -235,7 +242,7 @@ export default function ExcelReportsPage() {
       icon: <TrendingUp className="h-4 w-4 text-pink-600" />,
       color: "bg-pink-50 dark:bg-pink-950/40",
       badgeClass: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300",
-      loading: loadLeads,
+      loading: loadLeads, failed: errLeads, error: eLeads, retry: () => void retryLeads(),
       headers: ["Title", "Company", "Contact", "Email", "Stage", "Value", "Created"],
       rows: (leads ?? []).map((l: any) => [
         l.title ?? "-",
@@ -252,7 +259,7 @@ export default function ExcelReportsPage() {
       icon: <Users className="h-4 w-4 text-indigo-600" />,
       color: "bg-indigo-50 dark:bg-indigo-950/40",
       badgeClass: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
-      loading: loadClients,
+      loading: loadClients, failed: errClients, error: eClients, retry: () => void retryClients(),
       headers: ["Company", "Contact Person", "Email", "Phone", "Category", "Health", "Notes"],
       rows: (clients ?? []).map((c: any) => [
         c.companyName ?? "-",
@@ -269,7 +276,7 @@ export default function ExcelReportsPage() {
       icon: <FolderKanban className="h-4 w-4 text-cyan-700 dark:text-cyan-400" />,
       color: "bg-cyan-50 dark:bg-cyan-950/40",
       badgeClass: "bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300",
-      loading: loadProj,
+      loading: loadProj, failed: errProj, error: eProj, retry: () => void retryProj(),
       headers: ["Title", "Client", "Status", "Budget", "Start Date", "Due Date", "Description"],
       rows: (projects ?? []).map((p: any) => [
         p.name ?? p.title ?? "-",
@@ -286,7 +293,7 @@ export default function ExcelReportsPage() {
       icon: <CheckSquare className="h-4 w-4 text-rose-700 dark:text-rose-400" />,
       color: "bg-rose-50 dark:bg-rose-950/40",
       badgeClass: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
-      loading: loadTasks,
+      loading: loadTasks, failed: errTasks, error: eTasks, retry: () => void retryTasks(),
       headers: ["Title", "Status", "Priority", "Project", "Assignee", "Due Date", "Description"],
       rows: (tasks ?? []).map((t: any) => [
         t.title ?? "-",
@@ -302,7 +309,8 @@ export default function ExcelReportsPage() {
 
   const allLoading = sheets.some((s) => s.loading);
   const totalRecords = sheets.reduce((sum, s) => sum + s.rows.length, 0);
-  const nonEmptySheets = sheets.filter((s) => s.rows.length > 0);
+  const nonEmptySheets = sheets.filter((s) => s.rows.length > 0 && !s.failed);
+  const failedSheets = sheets.filter((s) => s.failed);
 
   return (
     <div className="flex flex-col h-full overflow-auto">
@@ -323,7 +331,7 @@ export default function ExcelReportsPage() {
 
           <Button
             className="gap-2 bg-green-700 hover:bg-green-800 text-white"
-            disabled={allLoading || nonEmptySheets.length === 0}
+            disabled={allLoading || failedSheets.length > 0 || nonEmptySheets.length === 0}
             onClick={() => downloadAll(sheets)}
           >
             <Layers className="h-4 w-4" />
@@ -338,6 +346,8 @@ export default function ExcelReportsPage() {
               <span className="text-xs text-muted-foreground">{s.name}:</span>
               {s.loading ? (
                 <Skeleton className="h-4 w-8" />
+              ) : s.failed ? (
+                <span className="text-xs font-semibold text-destructive">failed</span>
               ) : (
                 <Badge variant="secondary" className={`text-xs px-1.5 py-0 ${s.badgeClass}`}>
                   {s.rows.length}
@@ -347,6 +357,17 @@ export default function ExcelReportsPage() {
           ))}
         </div>
       </div>
+
+      {failedSheets.length > 0 && (
+        <div role="alert" className="mx-6 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
+          <p className="text-foreground">
+            Could not load {failedSheets.map((s) => s.name).join(", ")}. "Export All" is turned off until every list loads, so a file is never missing data without you knowing.
+          </p>
+          <Button variant="outline" size="sm" className="text-xs" onClick={() => failedSheets.forEach((s) => s.retry())}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* Grid of export cards */}
       <div className="p-6 grid grid-cols-1 xl:grid-cols-2 gap-5">

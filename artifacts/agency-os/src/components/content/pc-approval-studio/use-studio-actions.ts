@@ -77,6 +77,9 @@ export function useStudioActions(args: Args) {
     }
   }
 
+  /** The server answers 409 INVALID_TRANSITION when a post is no longer In Review (someone else changed it). */
+  const isConflict = (err: unknown) => (err as { status?: number } | null)?.status === 409;
+
   const requireManager = () => {
     if (isManagerOrAdmin) return true;
     toast.error(MANAGER_ONLY);
@@ -105,6 +108,7 @@ export function useStudioActions(args: Args) {
         onRefresh();
       } catch (err) {
         toast.error(errorMessage(err, "Failed to approve internally"));
+        if (isConflict(err)) onRefresh(); // 409: the post is no longer In Review, so show its real state
       }
     });
 
@@ -128,6 +132,7 @@ export function useStudioActions(args: Args) {
         onRefresh();
       } catch (err) {
         toast.error(errorMessage(err, "Failed to confirm client approval"));
+        if (isConflict(err)) onRefresh();
       }
     });
 

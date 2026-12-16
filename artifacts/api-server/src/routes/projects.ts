@@ -17,7 +17,7 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission, requireAnyPermission, canManageProjectWorkspace, isManagerRole } from "../middleware/auth";
 import { NotificationService } from "../services/notificationService";
-import { parseOptInPage, setTotalCount } from "../lib/pagination";
+import { parseOptInPage, setTotalCount, selectListFields } from "../lib/pagination";
 
 const router = Router();
 
@@ -143,7 +143,7 @@ router.get("/", requirePermission("projects.view"), asyncHandler(async (req, res
   } else {
     setTotalCount(res, rows.length);
   }
-  return res.json(rows);
+  return res.json(selectListFields(req, rows));
 }));
 
 router.post("/", requirePermission("projects.create"), asyncHandler(async (req, res) => {

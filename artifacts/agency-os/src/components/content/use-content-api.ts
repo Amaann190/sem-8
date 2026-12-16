@@ -52,6 +52,10 @@ export function useClientApprove() {
   return useMutation<unknown, Error, { id: string }>({
     mutationFn: ({ id }) => apiJson(`/api/content/${encodeURIComponent(id)}/client-approve`, { method: "POST" }),
     onSuccess: () => invalidateContentQueries(qc),
+    // 409: the post is no longer In Review; refresh so the screen shows its real state next to the server's message.
+    onError: (err) => {
+      if ((err as { status?: number } | null)?.status === 409) invalidateContentQueries(qc);
+    },
   });
 }
 

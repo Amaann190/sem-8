@@ -244,6 +244,7 @@ import type {
   OvertimeRecord,
   OvertimeReviewInput,
   OvertimeReviewResult,
+  PasswordResetResult,
   PaymentInput,
   PayrollRunList,
   PayrollRunState,
@@ -1252,6 +1253,77 @@ export const useDeleteUser = <TError = ErrorType<UnauthorizedResponse | Forbidde
         TContext
       > => {
       return useMutation(getDeleteUserMutationOptions(options));
+    }
+
+export const getResetUserPasswordUrl = (id: string,) => {
+
+
+
+
+  return `/api/users/${id}/reset-password`
+}
+
+/**
+ * Needs users.manage. Sets a random temporary password and returns it once in this response (it is never shown again and never logged), signs the user out everywhere and requires a new password at next sign-in. Only a Super Admin may reset an administrator account. No email is sent. 400 for your own account (use change password).
+ * @summary Reset a user's password (administrator)
+ */
+export const resetUserPassword = async (id: string, options?: RequestInit): Promise<PasswordResetResult> => {
+
+  return customFetch<PasswordResetResult>(getResetUserPasswordUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getResetUserPasswordMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['resetUserPassword'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetUserPassword>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  resetUserPassword(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResetUserPasswordMutationResult = NonNullable<Awaited<ReturnType<typeof resetUserPassword>>>
+
+    export type ResetUserPasswordMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+
+    /**
+ * @summary Reset a user's password (administrator)
+ */
+export const useResetUserPassword = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetUserPassword>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resetUserPassword>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+      return useMutation(getResetUserPasswordMutationOptions(options));
     }
 
 export const getListRolesUrl = () => {

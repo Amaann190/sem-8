@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { isValidPhone, PHONE_ERROR } from "@/lib/phone";
 
 const EMPTY_CLIENT = { companyName: "", gstin: "", billingAddress: "", city: "", state: "", postalCode: "", phone: "", email: "", panNumber: "" };
 
@@ -16,6 +17,10 @@ export function QuickAddClient({ onCreated, onClose }: { onCreated: (client: Cli
 
   const save = async () => {
     if (creating) return;
+    if (!isValidPhone(newClient.phone)) {
+      toast.error(PHONE_ERROR);
+      return;
+    }
     setCreating(true);
     try {
       const created = await apiJson<Client>("/api/clients", {
@@ -77,6 +82,7 @@ export function QuickAddClient({ onCreated, onClose }: { onCreated: (client: Cli
           placeholder="Phone"
           value={newClient.phone}
           onChange={(e) => setNewClient((p) => ({ ...p, phone: e.target.value }))}
+          aria-invalid={!isValidPhone(newClient.phone)}
           className="text-xs h-8"
         />
         <Input aria-label="Email"

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { COLUMNS, COL_STYLE } from "../task-constants";
 import type { LightboxState, TaskRow } from "../task-types";
 import { AdminTaskCard } from "./admin-task-card";
+import { PAGE_SIZE } from "@/lib/paging";
 
 interface Props {
   /** Tasks of one board column, already filtered and sorted. */
@@ -31,11 +32,14 @@ export function AdminTaskBoard({
   onDelete, onApproveReview, onRequestRevisions, onOpenLightbox,
 }: Props) {
   const [dragging, setDragging] = useState<string | null>(null);
+  // A board cannot be paged, so a long column shows its first 50 cards and a button for the rest.
+  const [shown, setShown] = useState<Record<string, number>>({});
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-start">
       {COLUMNS.map((col) => {
         const colTasks = tasksFor(col.key);
+        const limit = shown[col.key] ?? PAGE_SIZE;
         const doneHidden = col.key === "DONE" && hideCompleted;
         return (
           <div
@@ -66,7 +70,7 @@ export function AdminTaskBoard({
             </div>
 
             <div className="p-2 space-y-2 min-h-16">
-              {colTasks.map((task) => (
+              {colTasks.slice(0, limit).map((task) => (
                 <AdminTaskCard
                   key={task.id}
                   task={task}
@@ -83,6 +87,15 @@ export function AdminTaskBoard({
                   onOpenLightbox={onOpenLightbox}
                 />
               ))}
+
+              {colTasks.length > limit && (
+                <Button
+                  type="button" variant="outline" size="sm" className="w-full text-xs"
+                  onClick={() => setShown((s) => ({ ...s, [col.key]: limit + PAGE_SIZE }))}
+                >
+                  Show {Math.min(PAGE_SIZE, colTasks.length - limit)} more ({colTasks.length - limit} hidden)
+                </Button>
+              )}
 
               {doneHidden ? (
                 <div className="flex flex-col items-center justify-center py-6 px-3 text-center text-muted-foreground border border-dashed border-border/80 rounded-lg bg-card/40 space-y-2">

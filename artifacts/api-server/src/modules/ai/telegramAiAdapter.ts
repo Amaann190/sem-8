@@ -12,8 +12,10 @@ import {
   processAiConversationMessage,
 } from "./aiOrchestrator";
 import { transcribeTelegramVoice } from "./voiceTranscriptionService";
+import { readTelegramOffset, writeTelegramOffset } from "./telegramOffsetStore";
 
 let telegramOffset = 0;
+let offsetLoaded = false;
 let pollingTimer: NodeJS.Timeout | null = null;
 let isPolling = false;
 
@@ -188,6 +190,11 @@ export function startTelegramAiPolling() {
     if (isPolling) return;
     isPolling = true;
     try {
+      if (!offsetLoaded) {
+        // Resume where the previous process stopped (B-57). If the read fails, retry on the next tick.
+        telegramOffset = Math.max(telegramOffset, await readTelegramOffset());
+        offsetLoaded = true;
+      }
       const res: any = await tgCall("getUpdates", {
         offset: telegramOffset,
         timeout: 0,
@@ -198,6 +205,10 @@ export function startTelegramAiPolling() {
           telegramOffset = Math.max(telegramOffset, Number(upd.update_id) + 1);
           await handleTelegramUpdate(upd).catch((err) =>
             logger.warn({ err, updateId: upd.update_id }, "[TelegramAI] Update error")
+          );
+          // Saved after each update so a crash replays at most the one in flight.
+          await writeTelegramOffset(telegramOffset).catch((err) =>
+            logger.warn({ err }, "[TelegramAI] Could not save the polling offset")
           );
         }
       }

@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { getListProjectsQueryKey, useListProjects, useListTasks } from "@workspace/api-client-react";
+import { useState } from "react";
+import { getListProjectsQueryKey, useListProjects } from "@workspace/api-client-react";
+import { usePagedList } from "@/hooks/use-paged-list";
 import { useAuth } from "@/App";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,8 +44,8 @@ export function EmployeeTasksView() {
   const [editRequestOpen, setEditRequestOpen] = useState(false);
   const [editApprovedOpen, setEditApprovedOpen] = useState(false);
 
-  const { data, isLoading, isError, error, refetch } = useListTasks();
-  const tasks = useMemo(() => (data ?? []) as TaskRow[], [data]);
+  // Sections and filters are computed in the browser, so every task is loaded (200 per request).
+  const { items: tasks, isLoading, isError, error, refetch } = usePagedList<TaskRow>("/api/tasks", { all: true });
   const selectedTask = selectedTaskState ? tasks.find((t) => t.id === selectedTaskState.id) ?? selectedTaskState : null;
 
   const { data: projectData } = useListProjects({

@@ -6,7 +6,19 @@ import { buildInvoiceRenderModel, COMPANY_GSTIN_WARNING } from "./invoiceRenderM
 
 const currentDir = typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
 
+// Template images never change while the server runs: read each one once (a sync read on every PDF/HTML request
+// blocks the event loop), including "not found".
+const templateImageCache = new Map<string, string>();
+
 function getTemplateImageBase64(imgName: string): string {
+  const cached = templateImageCache.get(imgName);
+  if (cached !== undefined) return cached;
+  const value = readTemplateImageBase64(imgName);
+  templateImageCache.set(imgName, value);
+  return value;
+}
+
+function readTemplateImageBase64(imgName: string): string {
   const possiblePaths = [
     path.resolve(currentDir, "../../templates", imgName),
     path.resolve(currentDir, "../templates", imgName),

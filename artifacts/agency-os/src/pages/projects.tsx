@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  useListProjects, useCreateProject, useUpdateProject, useDeleteProject,
+  useCreateProject, useUpdateProject, useDeleteProject,
   useListClients, useListUsers, getListProjectsQueryKey, getListClientsQueryKey, getListUsersQueryKey,
   type Project,
 } from "@workspace/api-client-react";
@@ -28,6 +28,9 @@ import { useProjectRequestsAdmin } from "@/components/projects/use-project-reque
 import { STATUS_CONFIG, type ProjectPatch } from "@/components/projects/project-config";
 import { isProjectOverdue } from "@/components/projects/project-logic";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
+import { usePagedList, usePageState } from "@/hooks/use-paged-list";
+import { Pagination } from "@/components/common/pagination";
+import { paginate } from "@/lib/paging";
 
 /** Earliest due date first, then earliest start, then newest created. */
 function compareProjects(a: Project, b: Project): number {
@@ -65,7 +68,10 @@ export default function ProjectsPage() {
 
   const requests = useProjectRequestsAdmin(isAdmin);
 
-  const { data: projects, isLoading, isError: projectsError, error: projectsErr, refetch: refetchProjects } = useListProjects();
+  // The status filter, search and stat chips are worked out in the browser, so every project is loaded (200 per request)
+  // and shown 50 at a time.
+  const { items: projects, isLoading, isError: projectsError, error: projectsErr, refetch: refetchProjects } = usePagedList<Project>("/api/projects", { all: true });
+  const [page, setPage] = usePageState(`${search}|${statusFilter}`);
   const canViewClients = isManagerOrAdminRole(user) || canManageModule(user, "clients") || isAdmin;
   const canViewUsers = isManagerOrAdminRole(user) || canManageModule(user, "team") || isAdmin;
   const { data: clients } = useListClients(undefined, {
@@ -275,7 +281,7 @@ export default function ProjectsPage() {
         </Select>
       </div>
 
-      {projectsError && !projects ? (
+      {projectsError && projects.length === 0 ? (
         <LoadErrorState title="Could not load projects" error={projectsErr} onRetry={() => void refetchProjects()} />
       ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -302,7 +308,7 @@ export default function ProjectsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filtered.map((p) => (
+          {paginate(filtered, page).map((p) => (
             <ProjectCard
               key={p.id}
               project={p}
@@ -321,6 +327,7 @@ export default function ProjectsPage() {
           ))}
         </div>
       )}
+      <Pagination page={page} total={filtered.length} onPageChange={setPage} noun="projects" />
 
       <ProjectFormDialog
         open={formOpen}

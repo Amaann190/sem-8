@@ -73,3 +73,30 @@ export async function countWhere(table: PgTable, where?: SQL): Promise<number> {
   const [row] = await (where ? query.where(where) : query);
   return Number((row as { total?: number } | undefined)?.total ?? 0);
 }
+
+const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * Optional lean list responses (5.8-3): `?fields=id,name,status` keeps only those top-level keys (and always `id`).
+ * Without `fields` the rows come back unchanged. Names that are not plain identifiers are ignored, unknown names
+ * simply do not appear, and selection happens AFTER any per-role field stripping, so it can never reveal more.
+ */
+export function selectListFields<T extends Record<string, any>>(req: Request, rows: T[]): Array<Partial<T>> | T[] {
+  const raw = req.query.fields;
+  const text = Array.isArray(raw) ? raw.join(",") : typeof raw === "string" ? raw : "";
+  if (!text.trim()) return rows;
+  const wanted = new Set(
+    text
+      .split(",")
+      .map((f) => f.trim())
+      .filter((f) => FIELD_NAME.test(f))
+      .slice(0, 60),
+  );
+  if (wanted.size === 0) return rows;
+  wanted.add("id");
+  return rows.map((row) => {
+    const out: Record<string, any> = {};
+    for (const key of wanted) if (key in row) out[key] = row[key];
+    return out as Partial<T>;
+  });
+}

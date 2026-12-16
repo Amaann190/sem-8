@@ -13,6 +13,7 @@ import { NotificationService } from "../services/notificationService";
 import { notificationLogger } from "../lib/logger";
 import { todayIST, istDate } from "../lib/ist";
 import { validateBody } from "../middleware/validate";
+import { parseOptInPage, setTotalCount } from "../lib/pagination";
 import { ApproveOvertimeBody, RejectOvertimeBody } from "@workspace/api-zod";
 
 const router = Router();
@@ -207,18 +208,38 @@ router.get("/attendance", requirePermission("attendance.view"), asyncHandler(asy
     conditions.push(lte(attendance.date, info.endDate));
   }
 
-  const [records, allUsers] = await Promise.all([
-    db.select().from(attendance)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(sql`date desc, check_in_at desc`),
-    db.select({ id: users.id, name: users.name }).from(users),
-  ]);
-
-  const userMap: Record<string, string> = Object.fromEntries(allUsers.map((u) => [u.id, u.name]));
+  // Optional date window (?from=&to=, YYYY-MM-DD) next to ?month=, and optional paging (?limit=&offset= or ?page=,
+  // at most 200 per page, X-Total-Count always set). Without any of them the response is as before. The name comes
+  // from a join, not from loading every user.
+  const { from, to } = req.query as Record<string, string>;
+  for (const [name, value] of [["from", from], ["to", to]] as const) {
+    if (value !== undefined && value !== "" && !isValidDateString(String(value))) {
+      throw createError(`${name} must be a date in YYYY-MM-DD format`, 400, undefined, name);
+    }
+  }
+  if (from) conditions.push(gte(attendance.date, from));
+  if (to) conditions.push(lte(attendance.date, to));
+  const page = parseOptInPage(req);
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const listQuery = db
+    .select({ record: attendance, userName: users.name })
+    .from(attendance)
+    .leftJoin(users, eq(users.id, attendance.userId))
+    .where(where)
+    .orderBy(sql`${attendance.date} desc, ${attendance.checkInAt} desc, ${attendance.id}`)
+    .$dynamic();
+  const joined = await (page.requested ? listQuery.limit(page.limit).offset(page.offset) : listQuery);
+  if (page.requested) {
+    const [counted] = await db.select({ total: sql<number>`count(*)::int` }).from(attendance).where(where);
+    setTotalCount(res, Number(counted?.total ?? 0));
+  } else {
+    setTotalCount(res, joined.length);
+  }
+  const records = joined.map((j) => ({ ...j.record, userName: j.userName }));
 
   return res.json(records.map((r) => ({
     ...r,
-    userName: userMap[r.userId] ?? null,
+    userName: r.userName ?? null,
     checkInAt: r.checkInAt?.toISOString() ?? null,
     checkOutAt: r.checkOutAt?.toISOString() ?? null,
     breakStartAt: r.breakStartAt?.toISOString() ?? null,

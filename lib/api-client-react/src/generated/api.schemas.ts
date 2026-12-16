@@ -4241,6 +4241,13 @@ export interface PayrollRow {
   [key: string]: unknown;
  }
 
+export interface PasswordResetResult {
+  userId: string;
+  /** Shown once. Give it to the user in person; they must change it at next sign-in. */
+  temporaryPassword: string;
+  mustChangePassword: boolean;
+}
+
 export type PayrollSummaryRunStatus = typeof PayrollSummaryRunStatus[keyof typeof PayrollSummaryRunStatus];
 
 
@@ -4266,6 +4273,8 @@ export interface PayrollSummary {
   totalGrossPayout?: number;
   totalLopAmount?: number;
   totalOvertimePay?: number;
+  /** Notes to show with the payroll, for example that statutory deductions (PF/ESI/PT/TDS) are not calculated. */
+  notes?: string[];
   employees: PayrollRow[];
 }
 
@@ -4344,6 +4353,7 @@ export interface Payslip {
   payslip: PayrollRow;
   /** @nullable */
   detail?: PayslipDetail;
+  notes?: string[];
 }
 
 export interface ReopenPayrollInput {

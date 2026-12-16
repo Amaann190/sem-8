@@ -118,7 +118,7 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
             <Button
               size="sm"
               variant="outline"
-              className="h-7 text-xs gap-1 border-purple-300 text-purple-700 hover:bg-purple-50"
+              className="h-7 text-xs gap-1 border-purple-300 text-purple-700 hover:bg-purple-50 dark:border-purple-700 dark:text-purple-300 dark:hover:bg-purple-950/30"
               title="Convert to official Tax Invoice"
               disabled={converting}
               onClick={() => onConvert(inv)}
@@ -127,7 +127,7 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
             </Button>
           )}
           {isIssued && (
-            <Button size="sm" variant="ghost" className="h-7 text-xs text-slate-600 hover:text-foreground" title="Record Payment & Delay Details" onClick={() => onPayment(inv)}>
+            <Button size="sm" variant="ghost" className="h-7 text-xs text-slate-600 dark:text-slate-300 hover:text-foreground" title="Record Payment & Delay Details" onClick={() => onPayment(inv)}>
               Payment
             </Button>
           )}

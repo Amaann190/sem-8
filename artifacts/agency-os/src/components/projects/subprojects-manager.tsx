@@ -96,11 +96,11 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
     enabled: dialogOpen && isAdmin,
   });
 
-  // One task list shared by every project card (the endpoint is not filtered by project).
+  // Only this project's tasks (the server filters by `projectId`).
   const { data: allTasks } = useQuery<SubprojectTask[]>({
-    queryKey: ["tasks-for-subprojects"],
+    queryKey: ["tasks-for-subprojects", projectId],
     queryFn: async () => {
-      const data = await apiJson<unknown>("/api/tasks").catch(() => []);
+      const data = await apiJson<unknown>(`/api/tasks?projectId=${encodeURIComponent(projectId)}&fields=id,title,name,status,priority,assigneeName,subprojectId`).catch(() => []);
       return Array.isArray(data) ? (data as SubprojectTask[]) : [];
     },
     enabled: expanded || viewDialogOpen,

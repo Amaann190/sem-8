@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
 import {
-  useListPurchaseOrders, useCreatePurchaseOrder, useUpdatePurchaseOrder, useDeletePurchaseOrder,
+  useCreatePurchaseOrder, useUpdatePurchaseOrder, useDeletePurchaseOrder,
   useListClients, getListPurchaseOrdersQueryKey,
 } from "@workspace/api-client-react";
 import type { PurchaseOrder } from "@workspace/api-client-react";
@@ -17,6 +17,7 @@ import { PoDetailView } from "@/components/purchase-orders/po-detail-view";
 import { PoFormView } from "@/components/purchase-orders/po-form-view";
 import { PoReceiptDialog, type ReceiptValues } from "@/components/purchase-orders/po-receipt-dialog";
 import type { LineItem } from "@/components/purchase-orders/po-common";
+import { usePagedList } from "@/hooks/use-paged-list";
 
 export default function PurchaseOrdersPage() {
   const { user } = useAuth();
@@ -29,7 +30,9 @@ export default function PurchaseOrdersPage() {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [receiptTargetPo, setReceiptTargetPo] = useState<PurchaseOrder | null>(null);
 
-  const { data: orders, isLoading, isError } = useListPurchaseOrders();
+  // The KPI cards and the status filter are computed in the browser, so every order is loaded (200 per request); the
+  // table shows them 50 at a time.
+  const { items: orders, isLoading, isError } = usePagedList<PurchaseOrder>("/api/purchase-orders", { all: true });
   const { data: clientData } = useListClients(undefined, {
     query: { enabled: canManageModule(user, "clients") } as never,
   });
@@ -67,7 +70,8 @@ export default function PurchaseOrdersPage() {
         orderDate: target.orderDate,
         deliveryDate: target.deliveryDate,
         status: target.status,
-        currency: "INR",
+        currency: target.currency || "INR",
+        gstType: target.gstType,
 
         vendorName: vendorClient?.companyName || target.clientName || target.vendorNameSnapshot || "—",
         contactPerson: vendorClient?.contactPerson || undefined,
@@ -84,6 +88,8 @@ export default function PurchaseOrdersPage() {
         cgstAmount: target.cgstAmount,
         sgstAmount: target.sgstAmount,
         igstAmount: target.igstAmount,
+        discount: target.discount,
+        discountType: target.discountType,
         total: target.total,
 
         notes: target.notes,

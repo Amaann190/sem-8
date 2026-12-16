@@ -45,6 +45,7 @@ All settings are environment variables; `.env.example` lists every one the code 
 | `DEFAULT_ADMIN_EMAIL`, `DEFAULT_ADMIN_PASSWORD` | First admin. Production refuses to start with no admin and no password |
 | `CRON_SECRET` | Shared secret for `/api/daily-ops/cron` |
 | `UPLOADS_DIR`, `LOG_DIRECTORY` | Where uploads and logs are written; use a persistent volume in production |
+| `MIGRATE_DB_FILES` | `1` runs the base64-to-disk file migration in the background at startup (default off; see below) |
 
 Set `NODE_ENV=development` in `.env` for local work (this relaxes the `JWT_SECRET` requirement and the secure-cookie flag).
 
@@ -61,6 +62,7 @@ Set `NODE_ENV=development` in `.env` for local work (this relaxes the `JWT_SECRE
 | `npm run test:coverage` | Full suite with a V8 coverage report in `coverage/` |
 | `npm run db:dev` | Persistent local Postgres on port 55433 |
 | `npm run db:migrate` | Apply the SQL migrations in `lib/db/drizzle` to `DATABASE_URL` (fresh DB: baseline; existing DB: guarded converge). Runs automatically when the API starts |
+| `npm run files:migrate` | Move files stored as base64 inside Postgres onto the upload disk (see "Moving files out of Postgres"). `-- --dry-run` only reports |
 | `npm run db:generate` | After editing `lib/db/src/schema`, write the next migration file (never edit an applied one) |
 
 **List endpoints and paging.** The list endpoints for clients, projects, proposals, quotations, purchase orders, vendors, tasks, invoices and leads return everything by default. Send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the total comes back in the `X-Total-Count` response header. Tasks also accept `projectId`, `subprojectId`, `assigneeId` and `clientId` filters, projects and proposals accept `clientId`, invoices accept `clientId` and `status`.
@@ -69,13 +71,57 @@ Set `NODE_ENV=development` in `.env` for local work (this relaxes the `JWT_SECRE
 
 **AI calendar generation.** `POST /api/ai/generate-calendar` answers 503 when no AI key is set and 502 (nothing saved) when the AI call fails or returns something unusable; it never saves placeholder posts.
 
+**Lean lists.** The client, project, task and invoice lists accept `?fields=id,name,status` and return only those top-level keys (plus `id`); without it the rows are unchanged. `GET /api/attendance` accepts the same optional paging as the other lists plus `from` / `to` (`YYYY-MM-DD`) next to `month`. To load one project's tasks or one client's projects and invoices, use the `projectId` / `clientId` filters instead of loading the whole list and filtering in the browser.
+
+**Password reset.** There is no email flow. A user with `users.manage` calls `POST /api/users/:id/reset-password` (a Super Admin is required for Super Admin, admin-class and delegated-admin accounts; never for yourself). The response carries a random temporary password exactly once; the user is signed out everywhere and flagged `mustChangePassword`. The password is not logged or audited.
+
+**Payroll.** Pay is gross, minus loss of pay, plus approved overtime. Statutory deductions (PF/ESI/PT/TDS) are not calculated, and payslips, the payroll summary (`notes` array) and the payslip API say so.
+
+### Moving files out of Postgres
+
+Older versions kept a base64 copy of small uploads in `stored_files.data`, and some screens stored images as `data:` URLs in ordinary columns (logos, avatars, receipts, media lists). Files now live only on the upload disk (`UPLOADS_DIR`); the database keeps just the metadata and the `/api/uploads/<name>` link. To move the old ones:
+
+```
+npm run files:migrate -- --dry-run     # counts, bytes, and what would be left behind; changes nothing
+npm run files:migrate                  # does it (set DATABASE_URL and UPLOADS_DIR like the server)
+```
+
+Or set `MIGRATE_DB_FILES=1` once and restart: the same function runs in the background after startup and never blocks or fails the server (set it back to `0` afterwards; with nothing left to move it does nothing anyway).
+
+How it keeps your data safe: every file is written under a temporary name, renamed, read back, and compared (size and sha256) before its row is touched; the row is then updated in its own transaction (`data` set to NULL, or the data URL replaced by `/api/uploads/<random-name>.<ext>`), only if the row still holds exactly what was read. A file whose type is not on the upload allow-list (SVG, HTML and so on), whose base64 is invalid or whose size does not match, that would overwrite a different file already on disk, or whose update fails is left where it is and listed in the output; one bad row never stops the others. The command is idempotent and resumable (a second run only sees what is left; a crash can at worst leave one unreferenced file on disk). Only one run happens at a time (a Postgres advisory lock). Downloads keep working for old and new rows during the move. Back up the database before the first real run. Text that merely mentions a data URL inside free text (for example HTML) is reported but not rewritten.
+
+## Scaling: one server
+
+AgencyOS is built to run as **one** server process (one Render instance with its persistent disk). That is a deliberate choice, not an accident, and these parts are per-process:
+
+| Part | With one instance | What breaks with 2 or more |
+| --- | --- | --- |
+| Rate limits (`app.ts`, memory store) | Counted per IP and per login email as configured | Each instance counts separately: the real limit is multiplied by the number of instances, and the login lockout can be sidestepped when requests land on different instances. A shared store (Redis) is needed first |
+| Uploads (`UPLOADS_DIR`, local disk) | One disk, every file visible | A file uploaded on instance A does not exist on instance B (404 on download). Render disks attach to a single instance. Object storage (S3/R2) is needed first |
+| Telegram polling (`TELEGRAM_BOT_TOKEN`) | One poller; the update offset is saved in `agency_settings.telegram_update_offset`, so a restart neither replays nor skips messages | Every instance polls the bot: Telegram answers conflicts, and two instances can handle the same update. Run the poller on one instance only, or use a webhook |
+| Schedulers (daily ops report, attendance auto-absent) | One timer each | Every instance runs them: duplicate reports and notifications |
+| Logs (`LOG_DIRECTORY`) | One folder | One folder per instance |
+
+Migrations are safe with several instances (they take a Postgres advisory lock), and sessions, refresh tokens and all business data live in Postgres. Zero-downtime deploys that briefly run two instances overlap these parts for a short time; that is acceptable for rate limits and tolerable for the rest, but avoid long overlaps.
+
+## Security checklist for the repo owner
+
+An earlier commit in this repository's **public git history** contained a fragment of the database password, and the original code shipped a well-known default admin password. History is not being rewritten (product-owner decision), so the old values stay readable forever and **must be rotated**, not just removed:
+
+1. Rotate the database password in your Postgres provider (Neon: reset the role password) and put the new connection string in the host's `DATABASE_URL`. Revoke any old role or connection string you no longer use.
+2. Rotate **every** admin password (all Super Admins and admin-class accounts; an admin can use `POST /api/users/:id/reset-password` or Change password). Do not reuse the old `Admin@123`-style defaults.
+3. Set these in the host's environment (Render dashboard), not in the repo: `DEFAULT_ADMIN_PASSWORD` (a strong one), `JWT_SECRET` (`node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`; changing it signs everyone out), `CRON_SECRET`, and `ALLOWED_ORIGINS` (the exact origins of your web app, or empty for same-origin).
+4. Never commit `.env`. Only `.env.example` is tracked; check `git status` before every commit and keep real values in the host's secret store.
+5. Rotate any API key that was ever pasted into the repo or a chat: `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN`, the WhatsApp token.
+6. After rotating, restart the service and confirm `/api/health`, then sign in with the new admin password.
+
 ## Tests
 
 `npm test` starts its own embedded Postgres on `127.0.0.1:55432`, rebuilds the schema, seeds a test admin and runs everything. It refuses to run against any non-local database. It also refuses to run while a `.env` (in the repo or a parent folder) defines `DATABASE_URL`, so comment that line out or pass `DATABASE_URL` through the shell for dev commands. Details are in `tests/README.md`. CI (`.github/workflows/ci.yml`) runs typecheck, tests and build on every push and pull request.
 
 ## Deploy
 
-**Render (recommended, API + web in one service).** `render.yaml` is a blueprint: it builds with `npm ci && npm run build`, starts `node dist/index.mjs`, health-checks `/api/health`, generates `JWT_SECRET` and `CRON_SECRET`, and mounts a persistent disk at `/var/data` for uploads and logs. Create the blueprint, then fill in the variables marked `sync: false` in the dashboard: `DATABASE_URL`, `DEFAULT_ADMIN_PASSWORD`, `ALLOWED_ORIGINS` and any optional integration keys. Run the service as a single instance (rate limits, the Telegram poller and uploads are per-process).
+**Render (recommended, API + web in one service).** `render.yaml` is a blueprint: it builds with `npm ci && npm run build`, starts `node dist/index.mjs`, health-checks `/api/health`, generates `JWT_SECRET` and `CRON_SECRET`, and mounts a persistent disk at `/var/data` for uploads and logs. Create the blueprint, then fill in the variables marked `sync: false` in the dashboard: `DATABASE_URL`, `DEFAULT_ADMIN_PASSWORD`, `ALLOWED_ORIGINS` and any optional integration keys. Run the service as a single instance (rate limits, the Telegram poller, schedulers and uploads are per-process; see "Scaling: one server").
 
 **Docker.** `docker build -t agency-os .` then `docker run -p 3000:3000 --env-file .env -v agencyos-data:/data agency-os`. The image is multi-stage on Node 22, runs as the non-root `node` user and has a health check. The API bundle is self-contained, so the runtime stage only copies `dist/`.
 
@@ -109,6 +155,7 @@ scripts/
   start.mjs      cross-platform launcher used by npm start / npm run dev
   dev-db.mjs     persistent local Postgres
   migrate.mjs       runs the database migrations (npm run db:migrate)
+  files-migrate.mjs moves base64 files out of Postgres (npm run files:migrate)
 tests/           vitest suites (unit, frontend, integration, security, authorization)
 ```
 
@@ -117,6 +164,6 @@ tests/           vitest suites (unit, frontend, integration, security, authoriza
 - The access token (15 minutes) lives only in browser memory. It is never written to `localStorage` or `sessionStorage`.
 - The refresh token is an `httpOnly` cookie (`aos_rt`, `SameSite=Strict`, `Secure` in production, path `/api/auth`). Page script cannot read it. `POST /api/auth/refresh` also requires the header `X-Requested-With: agency-os` as a CSRF guard.
 - Changing a password, or "sign out everywhere", bumps the user's token version and invalidates every issued token.
-- There are no default or fallback passwords. Never commit `.env`; only `.env.example` is tracked.
+- There are no default or fallback passwords. Never commit `.env`; only `.env.example` is tracked. See "Security checklist for the repo owner".
 - Uploaded files are restricted to an extension allow-list and served with `nosniff`, a sandbox CSP and download disposition, apart from images, PDF, audio and video.
 - Run the API behind HTTPS in production and set `ALLOWED_ORIGINS` explicitly if the web app lives on another origin.

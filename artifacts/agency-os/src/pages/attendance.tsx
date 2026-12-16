@@ -2,7 +2,7 @@ import { downloadBlob } from "@/lib/download";
 import { useState } from "react";
 import { useListAttendance, useListUsers, getListAttendanceQueryKey } from "@workspace/api-client-react";
 import type { Attendance, ListAttendanceParams } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
 import { isManagerOrAdminRole } from "@/lib/permissions";
 import { toast } from "sonner";
@@ -20,6 +20,9 @@ import { AttendanceHistoryTable } from "@/components/attendance/history-table";
 import { buildAttendanceCsv } from "@/lib/attendance-utils";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { currentMonthIST, todayIST } from "@/lib/ist";
+import { usePageState } from "@/hooks/use-paged-list";
+import { Pagination } from "@/components/common/pagination";
+import { paginate } from "@/lib/paging";
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -55,14 +58,18 @@ export default function AttendancePage() {
   };
   const { data: attendanceHistory, isLoading: historyLoading, isError: historyError } = useListAttendance(historyParams);
 
-  // The live board always reads the current month, whatever month the history table shows.
-  const { data: liveMonth, isLoading: liveLoading } = useListAttendance(
-    { month: thisMonth },
-    { query: { enabled: isUserAdminOrManager } as never },
-  );
+  // The live board only needs today's rows, so it asks for just that day (`from`/`to`, not in the generated hooks)
+  // instead of downloading the whole month for everyone.
+  const today = todayIST();
+  const { data: liveMonth, isLoading: liveLoading } = useQuery<Attendance[]>({
+    queryKey: [...getListAttendanceQueryKey(), { from: today, to: today }],
+    queryFn: () => apiJson<Attendance[]>(`/api/attendance?from=${today}&to=${today}`),
+    enabled: isUserAdminOrManager,
+  });
 
   const history = (attendanceHistory ?? []) as (Attendance & { id: string })[];
-  const today = todayIST();
+  // The table shows 50 rows a page; the CSV export and the monthly summary still use the whole month.
+  const [historyPage, setHistoryPage] = usePageState(`${month}|${selectedUserId}`);
   const liveBoardUsers = isUserAdminOrManager
     ? ((liveMonth ?? []) as (Attendance & { id: string })[]).filter((r) => {
         const activeRegular = !!r.checkInAt && !r.checkOutAt;
@@ -180,7 +187,8 @@ export default function AttendancePage() {
           </div>
         </CardHeader>
         <CardContent>
-          <AttendanceHistoryTable rows={history} loading={historyLoading} isError={historyError} showEmployee={isUserAdminOrManager} />
+          <AttendanceHistoryTable rows={paginate(history, historyPage)} loading={historyLoading} isError={historyError} showEmployee={isUserAdminOrManager} />
+          <Pagination page={historyPage} total={history.length} onPageChange={setHistoryPage} noun="records" />
         </CardContent>
       </Card>
 

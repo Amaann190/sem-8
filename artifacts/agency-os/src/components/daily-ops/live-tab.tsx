@@ -85,7 +85,7 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
                 <ul className="space-y-1.5 text-xs">
                   {agency.overdueTaskItems?.map((t) => (
                     <li key={t.id} className="flex items-center justify-between p-2 rounded bg-muted/40">
-                      <button onClick={() => setLocation("/tasks")} className="font-medium hover:underline text-left">
+                      <button onClick={() => setLocation("/tasks")} className="link-hit font-medium hover:underline text-left">
                         {t.title}
                       </button>
                       <span className="text-muted-foreground">{t.assigneeName}</span>
@@ -104,7 +104,7 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
                 <ul className="space-y-1.5 text-xs">
                   {agency.unassignedTaskItems?.map((t) => (
                     <li key={t.id} className="flex items-center justify-between p-2 rounded bg-muted/40">
-                      <button onClick={() => setLocation("/tasks")} className="font-medium hover:underline text-left">
+                      <button onClick={() => setLocation("/tasks")} className="link-hit font-medium hover:underline text-left">
                         {t.title}
                       </button>
                       <span className="text-muted-foreground">{t.status}</span>

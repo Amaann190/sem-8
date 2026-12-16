@@ -275,6 +275,22 @@
     }
   }
 
+  /* Small inline link or text button that is the only way to reach something (a client name, "Back to ...", "+ Log
+     Receipt"): the text keeps its size, but the clickable area is at least 40 px tall and a little wider than the
+     text. Only the invisible ::after grows, so the layout does not change. */
+  .link-hit {
+    position: relative;
+  }
+  .link-hit::after {
+    content: "";
+    position: absolute;
+    left: -0.375rem;
+    right: -0.375rem;
+    top: 50%;
+    height: max(100%, 2.5rem);
+    transform: translateY(-50%);
+  }
+
   /* Visible keyboard focus everywhere (components with their own ring keep it). */
   :where(a, button, [role="button"], [tabindex]):focus-visible {
     outline: 2px solid hsl(var(--ring));

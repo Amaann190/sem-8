@@ -420,3 +420,9 @@ export function calculatePayroll(input: PayrollCalcInput): PayrollCalcResult {
     },
   };
 }
+
+/**
+ * Notes printed on payslips and returned by the payroll APIs (user decision 2026-12-17, B-28): the app pays
+ * gross - loss of pay + approved overtime and does not compute statutory deductions.
+ */
+export const PAYROLL_NOTES: readonly string[] = ["Statutory deductions (PF/ESI/PT/TDS) are not calculated by this app."];

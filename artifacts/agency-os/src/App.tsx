@@ -1,7 +1,7 @@
 import { Switch, Route, Router as WouterRouter, Redirect, Link, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider, MutationCache } from "@tanstack/react-query";
 import { Toaster, toast } from "sonner";
-import { lazy, Suspense, useEffect, useState, createContext, useContext, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, createContext, useContext, type ReactNode } from "react";
 import type { AppUser as User } from "@/lib/app-user";
 import { ErrorBoundary } from "@/components/common/error-boundary";
 import { AppShell } from "@/components/layout/app-shell";
@@ -439,7 +439,20 @@ function AppRouter() {
 
 function MustChangePasswordBanner() {
   const { user, mustChangePassword } = useAuth();
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
+  // Send the person straight to the change-password screen right after a sign-in with a temporary password. This
+  // happens once per sign-in: if they leave that screen (or the change fails) they are not pushed back, and the
+  // banner below stays as the reminder, so a failing change can never trap them in a redirect loop.
+  const redirected = useRef(false);
+  useEffect(() => {
+    if (!user || !mustChangePassword) {
+      redirected.current = false;
+      return;
+    }
+    if (redirected.current) return;
+    redirected.current = true;
+    if (location !== "/employee/profile") navigate("/employee/profile", { replace: true });
+  }, [user, mustChangePassword, location, navigate]);
   if (!user || !mustChangePassword) return null;
   return (
     <div

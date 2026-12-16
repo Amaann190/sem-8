@@ -31,6 +31,7 @@ import { runMigrations } from "@workspace/db/migrate";
 import { startDailyOpsScheduler } from "./services/dailyOpsScheduler";
 import { startAttendanceScheduler } from "./services/attendanceScheduler";
 import { startTelegramAiPolling } from "./modules/ai/telegramAiAdapter";
+import { migrateDbFiles } from "./lib/dbFileMigration";
 
 // Refuse to start without a signing secret (only development/test may omit JWT_SECRET).
 try {
@@ -65,9 +66,20 @@ server.on("error", (err) => {
   process.exit(1);
 });
 
+// MIGRATE_DB_FILES=1: move files that are still stored as base64 in Postgres onto the upload disk (D-23). Default off;
+// the same function is `npm run files:migrate`. It runs in the background, never blocks or fails the server, and is
+// safe to leave on (a run with nothing to move does nothing).
+function maybeMigrateDbFiles() {
+  if (process.env.MIGRATE_DB_FILES !== "1") return;
+  migrateDbFiles({ log: (message) => logger.info(message) }).catch((err) =>
+    logger.error({ err }, "MIGRATE_DB_FILES: the file migration failed; files stay in the database"),
+  );
+}
+
 // Data seeding only (default admin, holidays, user/role sync). The schema is already migrated above.
 bootstrapDatabase()
   .then(() => {
+    maybeMigrateDbFiles();
     startDailyOpsScheduler();
     startAttendanceScheduler();
     startTelegramAiPolling();
@@ -78,6 +90,7 @@ bootstrapDatabase()
       process.exit(1);
     }
     logger.error({ err }, "Database bootstrap encountered an error, running server anyway...");
+    maybeMigrateDbFiles();
     startDailyOpsScheduler();
     startAttendanceScheduler();
     startTelegramAiPolling();

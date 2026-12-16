@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, integer, bigint } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { rate } from "./_money";
@@ -38,6 +38,8 @@ export const agencySettingsTable = pgTable("agency_settings", {
   bankAccountNumber: text("bank_account_number"),
   bankIfsc: text("bank_ifsc"),
   upiId: text("upi_id"),
+  // Next Telegram getUpdates offset, so a restart does not replay (or lose) bot updates. Written by the poller only.
+  telegramUpdateOffset: bigint("telegram_update_offset", { mode: "number" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
 });
 

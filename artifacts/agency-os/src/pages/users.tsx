@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { useForm, Controller } from "react-hook-form";
-import { Plus, Trash2, UserCog, Mail, Pencil, Search, ShieldCheck, UserCheck, UserX, Eye, EyeOff } from "lucide-react";
+import { Plus, Trash2, UserCog, Mail, Pencil, Search, ShieldCheck, UserCheck, UserX, Eye, EyeOff, KeyRound } from "lucide-react";
 import { useAuth } from "@/App";
 import { cn } from "@/lib/utils";
 import { ENABLE_PROPOSALS } from "@/lib/constants";
@@ -31,6 +31,9 @@ import { serverMessage } from "@/lib/server-error";
 import { grantableModules, hasSelectedModule, toggleModule } from "@/lib/module-registry";
 import { DEFAULT_NEW_USER_ROLE, MANAGER_ADMIN_ROLES, ROLE_CONFIG, roleLabelFor } from "@/lib/role-config";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
+import { apiJson } from "@/lib/api-fetch";
+import { canResetPassword, type ResetPasswordResult } from "@/lib/user-reset";
+import { TemporaryPasswordDialog } from "@/components/users/temporary-password-dialog";
 
 /** Domain suggested by "Generate Username"; the admin can edit the address before saving. */
 const SUGGESTED_EMAIL_DOMAIN = "agencyos.com";
@@ -156,6 +159,29 @@ export default function UsersPage() {
     },
   });
   const createRoleMutation = useCreateRole();
+
+  // Admin password reset: the temporary password lives only in this state, is shown once and is dropped on close.
+  const [resettingId, setResettingId] = useState<string | null>(null);
+  const [resetShown, setResetShown] = useState<{ name: string; password: string } | null>(null);
+  const resetPassword = async (target: User) => {
+    if (resettingId) return;
+    const ok = await confirmAction({
+      title: `Reset the password for ${target.name}?`,
+      description: `A new temporary password is created and shown to you once. ${target.name} is signed out of every device and must choose a new password at the next sign-in. The current password stops working immediately.`,
+      confirmLabel: "Reset password",
+    });
+    if (!ok) return;
+    setResettingId(target.id);
+    try {
+      const result = await apiJson<ResetPasswordResult>(`/api/users/${encodeURIComponent(target.id)}/reset-password`, { method: "POST" });
+      if (!result?.temporaryPassword) throw new Error("The server did not return a temporary password");
+      setResetShown({ name: target.name, password: result.temporaryPassword });
+    } catch (err) {
+      toast.error(serverMessage(err, "Could not reset the password"));
+    } finally {
+      setResettingId(null);
+    }
+  };
 
   const toggleActive = (id: string, isActive: boolean) => {
     if (updateMutation.isPending) return;
@@ -348,12 +374,26 @@ export default function UsersPage() {
                             <p className="text-xs text-muted-foreground">{u.department ?? "—"}</p>
                           </div>
                         </div>
-                        {isAdmin && (
+                        {(isAdmin || canResetPassword(user, u)) && (
                           <div className="flex gap-1">
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} aria-label={`Edit ${u.name}`}>
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            {!isSelf && (
+                            {canResetPassword(user, u) && (
+                              <Button
+                                size="icon" variant="ghost" className="h-7 w-7"
+                                aria-label={`Reset password for ${u.name}`}
+                                title="Reset password"
+                                disabled={resettingId === u.id}
+                                onClick={() => void resetPassword(u)}
+                                data-testid={`reset-password-${u.id}`}
+                              >
+                                <KeyRound className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                            {isAdmin && (
+                              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} aria-label={`Edit ${u.name}`}>
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                            {isAdmin && !isSelf && (
                               <Button
                                 size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
                                 aria-label={`Delete ${u.name}`}
@@ -404,6 +444,8 @@ export default function UsersPage() {
           <UserAccessManagement />
         </TabsContent>
       </Tabs>
+
+      <TemporaryPasswordDialog userName={resetShown?.name ?? ""} password={resetShown?.password ?? null} onClose={() => setResetShown(null)} />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>

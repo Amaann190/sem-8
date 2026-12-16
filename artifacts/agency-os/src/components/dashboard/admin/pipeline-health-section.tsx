@@ -6,6 +6,7 @@ import { Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import { cn } from "@/lib/utils";
 import { PIPELINE_STAGE_COLORS } from "../dashboard-components";
 import type { AdminStats } from "../dashboard-types";
+import { formatINR } from "@/lib/money";
 
 export function PipelineAndHealthSection({ stats, navigate }: { stats: AdminStats; navigate: (path: string) => void }) {
   const healthData = [
@@ -47,7 +48,7 @@ export function PipelineAndHealthSection({ stats, navigate }: { stats: AdminStat
                       </div>
                       {(stage.value ?? 0) > 0 && (
                         <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                          ₹{(stage.value ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                          {formatINR(stage.value ?? 0, { decimals: 0 })}
                         </span>
                       )}
                     </div>
@@ -61,7 +62,7 @@ export function PipelineAndHealthSection({ stats, navigate }: { stats: AdminStat
                 );
               })}
               <p className="text-xs text-muted-foreground pt-1.5 border-t border-border/40">
-                Total pipeline potential: <span className="font-bold text-foreground">₹{(stats.leadPipeline?.totalValue ?? 0).toLocaleString("en-IN")}</span> across active leads
+                Total pipeline potential: <span className="font-bold text-foreground">{formatINR(stats.leadPipeline?.totalValue ?? 0, { decimals: 0 })}</span> across active leads
               </p>
             </div>
           )}

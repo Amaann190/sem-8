@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import type { Lead } from "@workspace/api-client-react";
@@ -6,6 +7,8 @@ import { TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SortableLeadCard } from "./lead-card";
 import { STAGES } from "./sales-config";
+import { Button } from "@/components/ui/button";
+import { PAGE_SIZE } from "@/lib/paging";
 
 export function DroppableStage({
   stage, stageLeads, onDelete, onEdit,
@@ -16,6 +19,9 @@ export function DroppableStage({
   onEdit: (lead: Lead) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.key });
+  // A board cannot be paged, so a long column shows its first 50 cards and a button for the rest.
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const visibleLeads = stageLeads.slice(0, shown);
 
   return (
     <div
@@ -32,11 +38,17 @@ export function DroppableStage({
       </div>
 
       <div className="p-2 space-y-2 flex-1 min-h-[150px]">
-        <SortableContext items={stageLeads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
-          {stageLeads.map((lead) => (
+        <SortableContext items={visibleLeads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
+          {visibleLeads.map((lead) => (
             <SortableLeadCard key={lead.id} lead={lead} onDelete={onDelete} onEdit={onEdit} />
           ))}
         </SortableContext>
+
+        {stageLeads.length > shown && (
+          <Button type="button" variant="outline" size="sm" className="w-full text-xs" onClick={() => setShown((n) => n + PAGE_SIZE)}>
+            Show {Math.min(PAGE_SIZE, stageLeads.length - shown)} more ({stageLeads.length - shown} hidden)
+          </Button>
+        )}
 
         {stageLeads.length === 0 && (
           <div className="flex items-center justify-center py-6 h-full">

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  getListUsersQueryKey, useListProjects, useListTasks, useListUsers,
+  getListUsersQueryKey, useListProjects, useListUsers,
 } from "@workspace/api-client-react";
 import { useAuth } from "@/App";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import { AdminRequestsTracker } from "./admin/admin-requests-tracker";
 import { AdminStatChips } from "./admin/admin-stat-chips";
 import { useAdminTaskActions } from "./admin/use-admin-task-actions";
 import { TaskLoadError } from "./task-shared-ui";
+import { usePagedList } from "@/hooks/use-paged-list";
 import { taskErrorMessage, useTaskMutations } from "./use-task-data";
 import {
   approvedTasks, buildDailyFeeds, buildTeamWorkload, countTasks, isPendingApproval, matchesTaskFilters,
@@ -55,8 +56,10 @@ export function AdminTasksView() {
   const [modifyDialogOpen, setModifyDialogOpen] = useState(false);
   const [adminEditDialogOpen, setAdminEditDialogOpen] = useState(false);
 
-  const { data, isLoading, isError, error, refetch } = useListTasks();
-  const tasks = useMemo(() => (data ?? []) as TaskRow[], [data]);
+  // The board, chips and workload tabs are computed in the browser, so every task is loaded (200 per request);
+  // each board column shows its first 50 cards.
+  const { items: data, isLoading, isError, error, refetch } = usePagedList<TaskRow>("/api/tasks", { all: true });
+  const tasks = data;
   const selectedTask = selectedTaskState ? tasks.find((t) => t.id === selectedTaskState.id) ?? selectedTaskState : null;
 
   const { data: projectData } = useListProjects();

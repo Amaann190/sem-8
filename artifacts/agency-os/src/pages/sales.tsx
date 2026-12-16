@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  useListLeads, useCreateLead, useUpdateLead, useDeleteLead,
+  useCreateLead, useUpdateLead, useDeleteLead,
   useGetPipelineSummary, getListLeadsQueryKey, getListScheduledCallsQueryKey, getGetPipelineSummaryQueryKey,
 } from "@workspace/api-client-react";
 import type { Lead } from "@workspace/api-client-react";
@@ -26,6 +26,7 @@ import { LeadFormDialog } from "@/components/sales/lead-form-dialog";
 import { ConvertLeadDialog } from "@/components/sales/convert-lead-dialog";
 import { leadFormToPayload, type LeadFormValues } from "@/components/sales/lead-logic";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
+import { usePagedList, type ListPage } from "@/hooks/use-paged-list";
 
 export default function SalesPage() {
   const qc = useQueryClient();
@@ -44,9 +45,9 @@ export default function SalesPage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const { data: leadsData, isLoading, isError: leadsError, error: leadsErr, refetch: refetchLeads } = useListLeads();
+  // A kanban board cannot be paged: every lead is loaded (200 per request) and each column shows its first 50 cards.
+  const { items: leads, isLoading, isError: leadsError, error: leadsErr, refetch: refetchLeads } = usePagedList<Lead>("/api/leads", { all: true });
   const { data: pipelineData } = useGetPipelineSummary();
-  const leads: Lead[] = Array.isArray(leadsData) ? leadsData : [];
   const pipeline = Array.isArray(pipelineData) ? pipelineData : [];
 
   const refreshAll = () => {
@@ -133,8 +134,8 @@ export default function SalesPage() {
       setConvertLead(lead);
       return;
     }
-    qc.setQueryData<Lead[]>(getListLeadsQueryKey(), (old) =>
-      Array.isArray(old) ? old.map((l) => (l.id === leadId ? { ...l, stage: newStage } : l)) : old,
+    qc.setQueriesData<ListPage<Lead>>({ queryKey: getListLeadsQueryKey() }, (old) =>
+      old && Array.isArray(old.items) ? { ...old, items: old.items.map((l) => (l.id === leadId ? { ...l, stage: newStage } : l)) } : old,
     );
     stageMutation.mutate({ id: leadId, data: { stage: newStage } });
   };
@@ -218,7 +219,7 @@ export default function SalesPage() {
           )}
 
           {/* Kanban board */}
-          {leadsError && !leadsData ? (
+          {leadsError && leads.length === 0 ? (
             <LoadErrorState title="Could not load the pipeline" error={leadsErr} onRetry={() => void refetchLeads()} />
           ) : isLoading ? (
             <div className="flex gap-4 overflow-x-auto pb-2 flex-1">

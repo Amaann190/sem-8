@@ -5,6 +5,7 @@ import { BarChart3, Layers } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { RANGE_OPTIONS } from "../dashboard-components";
 import type { AdminStats, RevenuePoint } from "../dashboard-types";
+import { formatINR } from "@/lib/money";
 
 export function RevenueAndOperationsSection({
   chartRange,
@@ -67,7 +68,7 @@ export function RevenueAndOperationsSection({
                 <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false}
                   tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
                 <Tooltip
-                  formatter={(value: number) => [`₹${value.toLocaleString("en-IN")}`, "Revenue"]}
+                  formatter={(value: number) => [formatINR(value, { decimals: 0 }), "Revenue"]}
                   contentStyle={{ fontSize: 12, borderRadius: 8, backgroundColor: "hsl(var(--card))", borderColor: "hsl(var(--border))" }}
                 />
                 <Area type="monotone" dataKey="amount" stroke="oklch(0.55 0.22 260)"

@@ -13,7 +13,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
-import { parseOptInPage, setTotalCount } from "../lib/pagination";
+import { parseOptInPage, setTotalCount, selectListFields } from "../lib/pagination";
 import { generateInvoiceMasterExcel } from "../lib/invoiceMasterExcel";
 import { generateInvoiceMasterPdf } from "../lib/invoiceMasterPdf";
 import { generateInvoiceMasterHtml } from "../lib/invoiceMasterHtml";
@@ -353,7 +353,7 @@ router.get("/", requirePermission("invoices.view"), asyncHandler(async (req, res
     .orderBy(desc(invoicesTable.createdAt), desc(invoicesTable.id));
   const rows = page.requested ? await query.limit(page.limit).offset(page.offset) : await query;
   setTotalCount(res, Number(total) || 0);
-  return res.json(rows.map(withBalance));
+  return res.json(selectListFields(req, rows.map(withBalance)));
 }));
 
 router.get("/:id", requirePermission("invoices.view"), asyncHandler(async (req, res) => {

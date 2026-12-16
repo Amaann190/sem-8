@@ -10,10 +10,11 @@ import { requirePermission } from "../middleware/auth";
 import { logger } from "../lib/logger";
 import { createError } from "../middleware/errorHandler";
 import { resolveUploadExtension, mimeForExtension, uploadResponseHeaders } from "../lib/uploadPolicy";
+import { resolveUploadsDir } from "../lib/uploadsDir";
 
 const router = Router();
 
-export const UPLOADS_DIR = process.env.UPLOADS_DIR || (process.env.VERCEL ? "/tmp/uploads" : path.resolve(process.cwd(), "uploads"));
+export const UPLOADS_DIR = resolveUploadsDir();
 try {
   if (!fs.existsSync(UPLOADS_DIR)) {
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -47,9 +48,9 @@ export const upload = multer({
 });
 
 /**
- * Public file serving handler with Serverless /tmp cache fallback.
- * Checks local disk (/tmp/uploads) first. If missing (container recycle),
- * fetches from the PostgreSQL `stored_files` table, restores to disk, and streams.
+ * Public file serving handler. Files live on the upload disk. Legacy rows that still hold a base64 copy in
+ * `stored_files.data` (not yet moved by `npm run files:migrate`) are served from the database when the disk file is
+ * missing, and restored to disk.
  */
 export async function serveUploadedFile(req: Request, res: Response) {
   const raw = req.params.filename;
@@ -105,11 +106,13 @@ export async function serveUploadedFile(req: Request, res: Response) {
 // GET /api/uploads/:filename fallback (if reached via router)
 router.get("/:filename", serveUploadedFile);
 
-/** Keeps a small upload (avatars, thumbnails, receipts <= 2MB) in the database too, for durability across container restarts. */
+/**
+ * Records an upload's metadata (original name, type, size) in `stored_files`. The bytes are NOT copied into Postgres
+ * any more: files live on the upload disk only (D-23). Old rows that still carry a base64 `data` copy keep working
+ * until `npm run files:migrate` moves them.
+ */
 export async function persistSmallUpload(file: { filename: string; path: string; size: number; originalname: string }): Promise<void> {
-  if (file.size > 2 * 1024 * 1024) return;
   try {
-    const buffer = fs.readFileSync(file.path);
     await db
       .insert(storedFilesTable)
       .values({
@@ -118,11 +121,12 @@ export async function persistSmallUpload(file: { filename: string; path: string;
         originalName: file.originalname,
         mimeType: mimeForExtension(path.extname(file.filename).replace(/^\./, "")),
         size: file.size,
-        data: buffer.toString("base64"),
+        data: null,
+        url: `/api/uploads/${file.filename}`,
       })
       .onConflictDoNothing();
   } catch (dbErr) {
-    logger.warn({ dbErr, filename: file.filename }, "Non-fatal: could not persist upload to database fallback table");
+    logger.warn({ dbErr, filename: file.filename }, "Non-fatal: could not record upload metadata");
   }
 }
 

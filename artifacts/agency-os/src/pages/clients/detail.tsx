@@ -4,10 +4,10 @@ import { useState, useRef } from "react";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
 import {
-  useGetClient, useGetClientContracts, useListProjects, useListInvoices, useUpdateClient,
-  getGetClientQueryKey, getGetClientContractsQueryKey, getListProjectsQueryKey, getListInvoicesQueryKey,
+  useGetClient, useGetClientContracts, useUpdateClient,
+  getGetClientQueryKey, getGetClientContractsQueryKey,
 } from "@workspace/api-client-react";
-import type { ClientUpdate } from "@workspace/api-client-react";
+import type { ClientUpdate, Invoice, Project } from "@workspace/api-client-react";
 import { useQueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Badge } from "@/components/ui/badge";
@@ -106,11 +106,16 @@ export default function ClientDetailPage({ id }: { id: string }) {
   const { data: contracts } = useGetClientContracts(id, {
     query: { enabled: canViewFinance, queryKey: getGetClientContractsQueryKey(id) },
   });
-  const { data: allProjects } = useListProjects({
-    query: { enabled: canViewProjects, queryKey: getListProjectsQueryKey() },
+  // This client's projects and invoices only: the server filters by `clientId`, so the whole company is not downloaded.
+  const { data: projects = [] } = useQuery<Project[]>({
+    queryKey: ["/api/projects", { clientId: id }],
+    queryFn: () => apiJson<Project[]>(`/api/projects?clientId=${encodeURIComponent(id)}`),
+    enabled: canViewProjects,
   });
-  const { data: allInvoices } = useListInvoices(undefined, {
-    query: { enabled: canViewFinance, queryKey: getListInvoicesQueryKey() },
+  const { data: clientInvoices = [] } = useQuery<Invoice[]>({
+    queryKey: ["/api/invoices", { clientId: id }],
+    queryFn: () => apiJson<Invoice[]>(`/api/invoices?clientId=${encodeURIComponent(id)}`),
+    enabled: canViewFinance,
   });
 
   const { data: activityLogs, refetch: refetchActivity } = useQuery<ActivityLog[]>({
@@ -162,9 +167,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
     onError: (err: unknown) => toast.error(serverMessage(err, "Failed to log activity")),
   });
 
-  const projects = (allProjects ?? []).filter(p => p.clientId === id);
-  const invoices = (allInvoices ?? [])
-    .filter(inv => inv.clientId === id)
+  const invoices = [...clientInvoices]
     // Newest first: the list endpoint's order is not guaranteed to be by date.
     .sort((a, b) => String(b.invoiceDate ?? "").localeCompare(String(a.invoiceDate ?? "")));
 
@@ -216,13 +219,13 @@ export default function ClientDetailPage({ id }: { id: string }) {
     return (
       <div className="p-6">
         <p className="text-muted-foreground">Client not found.</p>
-        <Link href="/clients" className="text-primary text-sm mt-2 inline-block">Back to Clients</Link>
+        <Link href="/clients" className="link-hit text-primary text-sm mt-2 inline-block">Back to Clients</Link>
       </div>
     );
   }
 
   if (!isAdmin && client.assignedTo !== user?.id) {
-    const isAssignedToProject = (allProjects ?? []).some(p => p.clientId === id && p.assignedTo === user?.id);
+    const isAssignedToProject = projects.some(p => p.assignedTo === user?.id);
     if (!isAssignedToProject) {
       return (
         <div className="p-12 text-center">
@@ -244,7 +247,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
     <div className="p-6 space-y-6 animated-fade-in">
       {/* Back + header */}
       <div>
-        <Link href="/clients" className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-3 w-fit">
+        <Link href="/clients" className="link-hit flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-3 w-fit">
           <ArrowLeft className="h-3.5 w-3.5" /> Back to Clients
         </Link>
         <div className="flex items-start gap-4">
@@ -370,7 +373,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                       <div className="flex items-center gap-2 text-muted-foreground text-xs pt-1">
                         <Globe className="h-4 w-4 shrink-0" />
                         {safeHttpUrl(client.websiteUrl) ? (
-                          <a href={safeHttpUrl(client.websiteUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-primary truncate hover:underline">
+                          <a href={safeHttpUrl(client.websiteUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="link-hit text-primary truncate hover:underline">
                             {client.websiteUrl}
                           </a>
                         ) : (

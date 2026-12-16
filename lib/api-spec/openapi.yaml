@@ -362,6 +362,37 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /users/{id}/reset-password:
+    post:
+      operationId: resetUserPassword
+      tags:
+        - users
+      summary: Reset a user's password (administrator)
+      description: >-
+        Needs users.manage. Sets a random temporary password and returns it once in this response (it is never shown
+        again and never logged), signs the user out everywhere and requires a new password at next sign-in. Only a
+        Super Admin may reset an administrator account. No email is sent. 400 for your own account (use change password).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordResetResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /roles:
     get:
       operationId: listRoles
@@ -15228,6 +15259,20 @@ components:
         - userId
         - net
       additionalProperties: true
+    PasswordResetResult:
+      type: object
+      properties:
+        userId:
+          type: string
+        temporaryPassword:
+          type: string
+          description: Shown once. Give it to the user in person; they must change it at next sign-in.
+        mustChangePassword:
+          type: boolean
+      required:
+        - userId
+        - temporaryPassword
+        - mustChangePassword
     PayrollSummary:
       type: object
       properties:
@@ -15260,6 +15305,11 @@ components:
           type: number
         totalOvertimePay:
           type: number
+        notes:
+          type: array
+          description: Notes to show with the payroll, for example that statutory deductions (PF/ESI/PT/TDS) are not calculated.
+          items:
+            type: string
         employees:
           type: array
           items:
@@ -15379,6 +15429,10 @@ components:
             - object
             - "null"
           additionalProperties: true
+        notes:
+          type: array
+          items:
+            type: string
       required:
         - month
         - finalized

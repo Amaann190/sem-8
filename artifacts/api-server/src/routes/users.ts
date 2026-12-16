@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import { usersTable, auditLogsTable } from "@workspace/db/schema";
 import { and, eq, desc, isNull, sql } from "drizzle-orm";
 import { hash } from "bcryptjs";
+import crypto from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
@@ -429,6 +430,77 @@ router.delete("/:id", requirePermission("users.manage"), asyncHandler(async (req
     details: JSON.stringify({ role: target.systemRole, allowedModules: target.allowedModules || [], softDelete: true }),
   });
   return res.status(204).send();
+}));
+
+// 5.7-7: admin-initiated password reset (there is no email flow). Sets a random temporary password, shows it ONCE in
+// this response, signs the user out everywhere (tokenVersion bump + refresh sessions cleared) and flags the account
+// so the person must pick a new password. Needs users.manage; only a Super Admin may reset a Super Admin, an
+// admin-class account or a delegated admin (otherwise users.manage would be an account takeover).
+const TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+export function generateTemporaryPassword(length = 14): string {
+  let out = "";
+  for (let i = 0; i < length; i++) out += TEMP_PASSWORD_ALPHABET[crypto.randomInt(TEMP_PASSWORD_ALPHABET.length)];
+  return out;
+}
+
+router.post("/:id/reset-password", requirePermission("users.manage"), asyncHandler(async (req, res) => {
+  const targetId = req.params.id as string;
+  if (!isValidUUID(targetId)) throw createError("Invalid user ID format", 400);
+  const actorId = (req as any).userId as string;
+  const isRootAdmin = (req as any).userSystemRole === "SUPER_ADMIN";
+
+  if (targetId === actorId) {
+    throw createError("Use Change password for your own account.", 400);
+  }
+
+  const [target] = await db
+    .select({
+      id: usersTable.id,
+      name: usersTable.name,
+      systemRole: usersTable.systemRole,
+      role: usersTable.role,
+      isDelegatedAdmin: usersTable.isDelegatedAdmin,
+    })
+    .from(usersTable)
+    .where(and(eq(usersTable.id, targetId), isNull(usersTable.deletedAt)));
+  if (!target) throw createError("User not found", 404);
+
+  if (!isRootAdmin && (isRootUser(target) || target.isDelegatedAdmin || isElevatedRoleName(target.systemRole) || isElevatedRoleName(target.role))) {
+    throw createError("Forbidden: Only a Super Admin can reset the password of an administrator account.", 403);
+  }
+
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await hash(temporaryPassword, 12);
+  const [actor] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, actorId));
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(usersTable)
+      .set({
+        password: passwordHash,
+        mustChangePassword: true,
+        tokenVersion: sql`${usersTable.tokenVersion} + 1`,
+        refreshSessions: [],
+        updatedAt: new Date(),
+        updatedBy: actorId,
+      })
+      .where(eq(usersTable.id, targetId));
+    // The password itself is never written to the audit log.
+    await tx.insert(auditLogsTable).values({
+      adminUserId: actorId,
+      adminUserName: actor?.name || "Administrator",
+      targetUserId: target.id,
+      targetUserName: target.name,
+      action: "USER_PASSWORD_RESET",
+      permissionsAdded: [],
+      permissionsRemoved: [],
+      reason: "Administrator reset the password; the user must choose a new one at next sign-in",
+      details: JSON.stringify({ sessionsRevoked: true, mustChangePassword: true }),
+    });
+  });
+
+  res.setHeader("Cache-Control", "no-store");
+  return res.json({ userId: targetId, temporaryPassword, mustChangePassword: true });
 }));
 
 export default router;

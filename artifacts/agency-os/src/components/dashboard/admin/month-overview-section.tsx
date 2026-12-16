@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Calendar, Sparkles, Plus } from "lucide-react";
 import type { AdminStats } from "../dashboard-types";
+import { formatINR } from "@/lib/money";
 
 export function MonthOverviewAndInsightsSection({ stats, navigate }: { stats: AdminStats; navigate: (path: string) => void }) {
   return (
@@ -44,7 +45,7 @@ export function MonthOverviewAndInsightsSection({ stats, navigate }: { stats: Ad
           </div>
           <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-center">
             <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Collected MTD</p>
-            <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 mt-2 truncate">₹{(stats.thisMonthOverview?.revenueCollected ?? 0).toLocaleString("en-IN")}</p>
+            <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 mt-2 truncate">{formatINR(stats.thisMonthOverview?.revenueCollected ?? 0, { decimals: 0 })}</p>
           </div>
         </CardContent>
       </Card>

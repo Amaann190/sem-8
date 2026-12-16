@@ -1,7 +1,7 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import {
-  useListClients, useCreateClient, useUpdateClient, useDeleteClient, useListUsers,
+  useCreateClient, useUpdateClient, useDeleteClient, useListUsers,
   getListClientsQueryKey, getListUsersQueryKey,
 } from "@workspace/api-client-react";
 import type { Client, ClientInput } from "@workspace/api-client-react";
@@ -32,6 +32,9 @@ import { apiJson } from "@/lib/api-fetch";
 import { serverMessage } from "@/lib/server-error";
 import { clientCategoryLabel } from "@/components/clients/client-labels";
 import { isValidPhone, PHONE_ERROR } from "@/lib/phone";
+import { usePagedList, usePageState } from "@/hooks/use-paged-list";
+import { Pagination } from "@/components/common/pagination";
+import { paginate } from "@/lib/paging";
 
 const HEALTH_MAP: Record<string, { label: string; className: string }> = {
   GREEN: { label: "Healthy", className: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
@@ -132,10 +135,13 @@ export default function ClientsPage() {
     }
   };
 
-  const { data: clients, isLoading, isError } = useListClients({
-    search: search || undefined,
-    category: category !== "ALL" ? category : undefined,
+  // The status tabs, the health filter and the stat chips are computed in the browser, so every client is loaded
+  // (200 per request) and shown 50 at a time. Search and billing type are filtered by the server.
+  const { items: clients, isLoading, isError } = usePagedList<Client>("/api/clients", {
+    params: { search: search || undefined, category: category !== "ALL" ? category : undefined },
+    all: true,
   });
+  const [page, setPage] = usePageState(`${search}|${category}|${health}|${contractFilter}`);
   const { data: users } = useListUsers({
     query: { enabled: canManageModule(user, "team"), queryKey: getListUsersQueryKey() },
   });
@@ -400,7 +406,7 @@ export default function ClientsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filtered.map((c) => {
+          {paginate(filtered, page).map((c) => {
             const healthInfo = HEALTH_MAP[c.health ?? "GREEN"] ?? HEALTH_MAP.GREEN;
             const borderAccent = c.health === "GREEN" ? "border-l-emerald-500" : c.health === "YELLOW" ? "border-l-amber-400" : "border-l-rose-500";
             return (
@@ -420,7 +426,7 @@ export default function ClientsPage() {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <Link href={`/clients/${c.id}`} className="font-semibold text-foreground hover:text-primary transition-colors line-clamp-1 text-sm">
+                        <Link href={`/clients/${c.id}`} className="link-hit font-semibold text-foreground hover:text-primary transition-colors line-clamp-1 text-sm">
                           {c.companyName}
                         </Link>
                         {c.contactPerson && (
@@ -541,6 +547,7 @@ export default function ClientsPage() {
           })}
         </div>
       )}
+      <Pagination page={page} total={filtered.length} onPageChange={setPage} noun="clients" />
 
       {/* Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

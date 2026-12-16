@@ -1,7 +1,7 @@
 import { useConfirm, usePromptText } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import {
-  useListInvoices, useGetFinancialSummary,
+  useGetFinancialSummary,
   getListInvoicesQueryKey, getGetFinancialSummaryQueryKey,
 } from "@workspace/api-client-react";
 import type { Invoice } from "@workspace/api-client-react";
@@ -24,6 +24,9 @@ import { RecordPaymentDialog, type PaymentFormValues } from "@/components/invoic
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { currentMonthIST } from "@/lib/ist";
 import { STATUS_CONFIG } from "@/components/invoices/invoice-helpers";
+import { usePagedList, usePageState } from "@/hooks/use-paged-list";
+import { Pagination } from "@/components/common/pagination";
+import { paginate } from "@/lib/paging";
 
 /** The generated `Invoice` allows null line fields; the print/export model wants undefined. Same data, wider null handling. */
 const toPrintable = (inv: Invoice) => inv as unknown as InvoiceData;
@@ -41,7 +44,15 @@ export default function InvoicesPage() {
   const [generatingRetainers, setGeneratingRetainers] = useState(false);
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
 
-  const { data: invoices, isLoading, isError } = useListInvoices();
+  // Status goes to the server. The Tax / Proforma / Delayed views are worked out in the browser (and sorted by due date),
+  // so those load every invoice; the "All" view pages on the server (50 per page, newest first).
+  const browserFilter = typeFilter !== "ALL";
+  const [page, setPage] = usePageState(`${statusFilter}|${typeFilter}`);
+  const { items: invoices, total: invoiceTotal, isLoading, isError, isPageChanging } = usePagedList<Invoice>("/api/invoices", {
+    params: { status: statusFilter !== "ALL" ? statusFilter : undefined },
+    all: browserFilter,
+    page,
+  });
   const { data: summary, isLoading: summaryLoading } = useGetFinancialSummary();
 
   const editInvoice = editInvoiceState ? (invoices ?? []).find((inv) => inv.id === editInvoiceState.id) ?? editInvoiceState : null;
@@ -187,6 +198,7 @@ export default function InvoicesPage() {
     })
     .slice()
     .sort((a, b) => {
+      if (!browserFilter) return 0; // server order (newest first) on the paged "All" view
       const aDue = a.dueDate ? new Date(a.dueDate).getTime() : Number.POSITIVE_INFINITY;
       const bDue = b.dueDate ? new Date(b.dueDate).getTime() : Number.POSITIVE_INFINITY;
       if (aDue !== bDue) return aDue - bDue;
@@ -265,7 +277,7 @@ export default function InvoicesPage() {
             onClick={() => setTypeFilter("ALL")}
             className="text-xs h-7 rounded-lg"
           >
-            All Invoices ({invoices?.length ?? 0})
+            All Invoices ({invoiceTotal})
           </Button>
           <Button
             size="sm"
@@ -281,7 +293,7 @@ export default function InvoicesPage() {
             onClick={() => setTypeFilter("PROFORMA")}
             className="text-xs h-7 rounded-lg"
           >
-            Proforma (PI) ({proformaCount})
+            Proforma (PI){browserFilter ? ` (${proformaCount})` : ""}
           </Button>
           <Button
             size="sm"
@@ -289,7 +301,7 @@ export default function InvoicesPage() {
             onClick={() => setTypeFilter("DELAYED")}
             className={cn("text-xs h-7 rounded-lg", delayedCount > 0 && "text-rose-700 dark:text-rose-400 font-semibold")}
           >
-            Delayed Payments ({delayedCount})
+            Delayed Payments{browserFilter ? ` (${delayedCount})` : ""}
           </Button>
         </div>
 
@@ -333,7 +345,7 @@ export default function InvoicesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.map((inv) => (
+              {(browserFilter ? paginate(filtered, page) : filtered).map((inv) => (
                 <InvoiceRow
                   key={inv.id}
                   inv={inv}
@@ -352,6 +364,13 @@ export default function InvoicesPage() {
           </table>
         </div>
       )}
+      <Pagination
+        page={page}
+        total={browserFilter ? filtered.length : invoiceTotal}
+        onPageChange={setPage}
+        noun="invoices"
+        busy={isPageChanging}
+      />
 
       <RecordPaymentDialog invoice={paymentTargetInvoice} onClose={() => setPaymentTargetInvoice(null)} onSubmit={handleRecordPayment} />
     </div>

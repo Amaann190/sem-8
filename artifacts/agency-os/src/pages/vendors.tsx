@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { SearchBar } from "@/components/common/SearchBar";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,9 @@ import { useLocation } from "wouter";
 import { apiJson } from "@/lib/api-fetch";
 import { serverMessage } from "@/lib/server-error";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
+import { usePagedList, usePageState } from "@/hooks/use-paged-list";
+import { Pagination } from "@/components/common/pagination";
+import { paginate } from "@/lib/paging";
 
 type VendorType = "INFLUENCER" | "FREELANCER" | "VENDOR";
 
@@ -92,17 +95,23 @@ export default function VendorsPage() {
     setAddOpen(true);
   };
 
-  // The server filters by `type`; search is matched on the client (it also covers niche).
-  const { data: vendors = [], isLoading, isError: vendorsError, error: vendorsErr, refetch: refetchVendors } = useQuery<Vendor[]>({
-    queryKey: ["vendors", activeTab],
-    queryFn: () => apiJson<Vendor[]>(`/api/vendors${activeTab !== "ALL" ? `?type=${activeTab}` : ""}`),
+  // The server filters by `type` and pages the list (50 per page). A search is matched in the browser (it also covers
+  // niche), so while a search is typed every partner of the tab is loaded and paged locally.
+  const [page, setPage] = usePageState(`${activeTab}|${search}`);
+  const searching = search.trim() !== "";
+  const {
+    items: vendors, total: vendorTotal, isLoading, isError: vendorsError, error: vendorsErr, refetch: refetchVendors, isPageChanging,
+  } = usePagedList<Vendor>("/api/vendors", {
+    params: { type: activeTab !== "ALL" ? activeTab : undefined },
+    all: searching,
+    page,
   });
 
   const createMutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) => apiJson<Vendor>("/api/vendors", { method: "POST", body: payload }),
     onSuccess: () => {
       toast.success("Vendor / Creator added successfully!");
-      qc.invalidateQueries({ queryKey: ["vendors"] });
+      qc.invalidateQueries({ queryKey: ["/api/vendors"] });
       setAddOpen(false);
     },
     onError: (err: unknown) => toast.error(serverMessage(err, "Failed to create vendor/creator")),
@@ -192,7 +201,7 @@ export default function VendorsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((v) => (
+          {(searching ? paginate(filtered, page) : filtered).map((v) => (
             <Card key={v.id} className="scale-hover border border-border overflow-hidden">
               <CardContent className="p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2">
@@ -225,7 +234,7 @@ export default function VendorsPage() {
                           href={`https://instagram.com/${encodeURIComponent(v.instagramHandle.replace("@", ""))}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex items-center gap-1.5 text-pink-600 hover:underline font-semibold"
+                          className="link-hit flex items-center gap-1.5 text-pink-600 hover:underline font-semibold"
                         >
                           <Instagram className="h-3.5 w-3.5" />
                           @{v.instagramHandle.replace("@", "")}
@@ -280,6 +289,13 @@ export default function VendorsPage() {
           ))}
         </div>
       )}
+      <Pagination
+        page={page}
+        total={searching ? filtered.length : vendorTotal}
+        onPageChange={setPage}
+        noun="partners"
+        busy={isPageChanging}
+      />
 
       {/* Add Creator / Vendor Modal */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>

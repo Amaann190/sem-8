@@ -2,7 +2,7 @@ import { buildProposalShareUrl } from "@/lib/share-url";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import {
-  useListProposals, useCreateProposal, useUpdateProposal, useDeleteProposal,
+  useCreateProposal, useUpdateProposal, useDeleteProposal,
   useListClients, getListProposalsQueryKey, getListClientsQueryKey,
 } from "@workspace/api-client-react";
 import type { Proposal, ProposalInput } from "@workspace/api-client-react";
@@ -25,6 +25,9 @@ import { useForm, Controller } from "react-hook-form";
 import { Plus, Trash2, ClipboardList, Pencil, Download, Link2 } from "lucide-react";
 import { openPrintWindow, buildProposalHtml, type ProposalPdfData } from "@/lib/pdf-print";
 import { ensureCompanySettings } from "@/hooks/use-company-settings";
+import { usePagedList, usePageState } from "@/hooks/use-paged-list";
+import { Pagination } from "@/components/common/pagination";
+import { paginate } from "@/lib/paging";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/App";
@@ -62,7 +65,12 @@ export default function ProposalsPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  const { data: proposals, isLoading, isError: proposalsError, error: proposalsErr, refetch: refetchProposals } = useListProposals();
+  // "All statuses" pages on the server (50 per page); a status filter is applied in the browser, so it loads every row.
+  const browserFilter = statusFilter !== "ALL";
+  const [page, setPage] = usePageState(statusFilter);
+  const {
+    items: proposals, total: proposalTotal, isLoading, isError: proposalsError, error: proposalsErr, refetch: refetchProposals, isPageChanging,
+  } = usePagedList<Proposal>("/api/proposals", { all: browserFilter, page });
   const { data: clients } = useListClients(undefined, {
     query: { enabled: canManageModule(user, "clients"), queryKey: getListClientsQueryKey() },
   });
@@ -142,7 +150,7 @@ export default function ProposalsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold font-heading">Proposals</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">{proposals?.length ?? 0} proposals</p>
+          <p className="text-sm text-muted-foreground mt-0.5">{browserFilter ? proposals.length : proposalTotal} proposals</p>
         </div>
         <Button onClick={openAdd} className="gap-2 btn-micro-anim" data-testid="add-proposal-btn">
           <Plus className="h-4 w-4" /> New Proposal
@@ -159,7 +167,7 @@ export default function ProposalsPage() {
         </SelectContent>
       </Select>
 
-      {proposalsError && !proposals ? (
+      {proposalsError && proposals.length === 0 ? (
         <LoadErrorState title="Could not load proposals" error={proposalsErr} onRetry={() => void refetchProposals()} />
       ) : isLoading ? (
         <div className="space-y-2">
@@ -184,7 +192,7 @@ export default function ProposalsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.map((p) => {
+              {(browserFilter ? paginate(filtered, page) : filtered).map((p) => {
                 const sc = STATUS_CONFIG[p.status ?? "DRAFT"] ?? STATUS_CONFIG.DRAFT;
                 return (
                   <tr key={p.id} className="hover:bg-muted/20 transition-colors">
@@ -351,6 +359,13 @@ export default function ProposalsPage() {
           </form>
         </DialogContent>
       </Dialog>
+      <Pagination
+        page={page}
+        total={browserFilter ? filtered.length : proposalTotal}
+        onPageChange={setPage}
+        noun="proposals"
+        busy={isPageChanging}
+      />
     </div>
   );
 }

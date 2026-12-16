@@ -1,7 +1,7 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import {
-  useListQuotations, useDeleteQuotation, useUpdateQuotation,
+  useDeleteQuotation, useUpdateQuotation,
   useConvertQuotationToInvoice, getListQuotationsQueryKey, getListInvoicesQueryKey,
 } from "@workspace/api-client-react";
 import type { Quotation } from "@workspace/api-client-react";
@@ -12,7 +12,6 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Trash2, FileText, ArrowRight, Download } from "lucide-react";
-import { format } from "date-fns";
 import { cn, formatDateOnly } from "@/lib/utils";
 import { openPrintWindow, buildQuotationHtml, type QuotationData } from "@/lib/pdf-print";
 import { formatINR, pluralize } from "@/lib/money";
@@ -21,6 +20,9 @@ import { QuotationEditor } from "@/components/quotations/quotation-editor";
 import { STATUS_CONFIG } from "@/components/quotations/quotation-helpers";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { clickableRow } from "@/lib/a11y";
+import { usePagedList, usePageState } from "@/hooks/use-paged-list";
+import { Pagination } from "@/components/common/pagination";
+import { paginate } from "@/lib/paging";
 
 export default function QuotationsPage() {
   const qc = useQueryClient();
@@ -28,7 +30,13 @@ export default function QuotationsPage() {
   const [editingRowState, setEditingRow] = useState<Quotation | undefined>(undefined);
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  const { data: quotations, isLoading, isError } = useListQuotations();
+  // "All statuses" pages on the server (50 per page); a status filter is applied in the browser, so it loads every row.
+  const browserFilter = statusFilter !== "ALL";
+  const [page, setPage] = usePageState(statusFilter);
+  const { items: quotations, total: quotationTotal, isLoading, isError, isPageChanging } = usePagedList<Quotation>("/api/quotations", {
+    all: browserFilter,
+    page,
+  });
 
   const editingRow = editingRowState ? (quotations ?? []).find((q) => q.id === editingRowState.id) ?? editingRowState : undefined;
 
@@ -99,7 +107,7 @@ export default function QuotationsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold font-heading">Quotations</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">{pluralize(quotations?.length ?? 0, "quotation")}</p>
+          <p className="text-sm text-muted-foreground mt-0.5">{pluralize(browserFilter ? quotations.length : quotationTotal, "quotation")}</p>
         </div>
         <Button
           onClick={() => { setEditingRow(undefined); setView("editor"); }}
@@ -149,7 +157,7 @@ export default function QuotationsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.map((q) => {
+              {(browserFilter ? paginate(filtered, page) : filtered).map((q) => {
                 const sc = STATUS_CONFIG[q.status ?? "DRAFT"] ?? STATUS_CONFIG.DRAFT;
                 
                 return (
@@ -161,7 +169,7 @@ export default function QuotationsPage() {
                     <td className="px-4 py-3 font-medium font-mono text-xs">{q.number ?? "—"}</td>
                     <td className="px-4 py-3">{q.clientName ?? "—"}</td>
                     <td className="px-4 py-3 text-muted-foreground text-xs">
-                      {q.createdAt ? format(new Date(q.createdAt), "dd MMM yy") : "—"}
+                      {formatDateOnly(q.quotationDate ?? q.createdAt, "dd MMM yy")}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground text-xs">
                       {formatDateOnly(q.validUntil, "dd MMM yy")}
@@ -193,7 +201,7 @@ export default function QuotationsPage() {
                         {q.status === "APPROVED" && (
                           <>
                             <Button
-                              size="sm" variant="outline" className="h-7 text-xs gap-1 border-purple-300 text-purple-700 hover:bg-purple-50"
+                              size="sm" variant="outline" className="h-7 text-xs gap-1 border-purple-300 text-purple-700 hover:bg-purple-50 dark:border-purple-700 dark:text-purple-300 dark:hover:bg-purple-950/30"
                               onClick={() => convertToProforma(q.id)}
                               disabled={convertingProformaId === q.id}
                             >
@@ -242,6 +250,13 @@ export default function QuotationsPage() {
           </table>
         </div>
       )}
+      <Pagination
+        page={page}
+        total={browserFilter ? filtered.length : quotationTotal}
+        onPageChange={setPage}
+        noun="quotations"
+        busy={isPageChanging}
+      />
     </div>
   );
 }

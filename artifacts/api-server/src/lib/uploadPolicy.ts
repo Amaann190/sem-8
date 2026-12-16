@@ -92,6 +92,20 @@ export function mimeForExtension(ext: string): string {
   return ALLOWED_UPLOAD_EXTENSIONS[ext.toLowerCase()] ?? "application/octet-stream";
 }
 
+/**
+ * The allow-listed extension for a MIME type (used when a file arrives as a data URL, which has a type but no name),
+ * or null when the type is not allowed (SVG, HTML, XML, JS and anything unknown).
+ */
+export function extensionForMime(mimeType: string): string | null {
+  const mime = String(mimeType || "").split(";")[0].trim().toLowerCase();
+  if (!mime || DANGEROUS_MIME.test(mime)) return null;
+  if (Object.prototype.hasOwnProperty.call(MIME_TO_EXT, mime)) return MIME_TO_EXT[mime];
+  for (const [ext, known] of Object.entries(ALLOWED_UPLOAD_EXTENSIONS)) {
+    if (known === mime) return ext;
+  }
+  return null;
+}
+
 export function isInlineExtension(ext: string): boolean {
   return INLINE_EXTENSIONS.has(ext.toLowerCase());
 }

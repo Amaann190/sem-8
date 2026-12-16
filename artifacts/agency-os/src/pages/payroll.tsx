@@ -2,6 +2,8 @@ import { openAuthenticatedHtml } from "@/lib/secure-open";
 import { formatINR } from "@/lib/money";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { currentMonthIST } from "@/lib/ist";
+import { payrollNotes } from "@/lib/payroll-notes";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 import { firstDayOfNextMonthLabel, monthLabel } from "@/lib/month-labels";
 import { useAuth } from "@/App";
 import { useState } from "react";
@@ -68,6 +70,8 @@ interface PayrollSummary {
   workingDaysInMonth?: number;
   finalized?: boolean;
   finalizedAt?: string | null;
+  /** Notes to print with the figures (for example that statutory deductions are not calculated). */
+  notes?: string[];
 }
 
 const num = (v: unknown) => Number(v) || 0;
@@ -87,7 +91,7 @@ export default function PayrollPage() {
   const monthIsValid = MONTH_RE.test(selectedMonth);
   const isRoot = String(user?.systemRole ?? user?.role ?? "").toUpperCase() === "SUPER_ADMIN";
 
-  const { data: summary, isLoading, error } = useQuery({
+  const { data: summary, isLoading, error, refetch: refetchSummary } = useQuery({
     queryKey: ["payroll-summary", selectedMonth],
     enabled: monthIsValid,
     queryFn: ({ signal }) => apiJson<PayrollSummary>(`/api/payroll/summary?month=${encodeURIComponent(selectedMonth)}`, { signal }),
@@ -107,6 +111,7 @@ export default function PayrollPage() {
   };
 
   const finalized = Boolean(summary?.finalized ?? run?.finalized);
+  const notes = payrollNotes(summary?.notes);
 
   const employees: PayrollEmployee[] = summary?.employees || [];
   const totalOutflow = summary?.totalOutflow ?? summary?.totalGrossPayout ?? 0;
@@ -185,9 +190,7 @@ export default function PayrollPage() {
       {isLoading ? (
         <div className="p-8 text-center text-muted-foreground text-sm">Loading payroll summary...</div>
       ) : error ? (
-        <div className="p-8 text-center text-destructive text-sm flex items-center justify-center gap-2">
-          <AlertCircle className="h-4 w-4" /> {errorMessage(error, "Could not load the payroll summary")}
-        </div>
+        <LoadErrorState title="Could not load the payroll summary" error={error} onRetry={() => void refetchSummary()} className="m-4 py-10" />
       ) : employees.length === 0 ? (
         <div className="p-12 text-center text-muted-foreground text-sm">
           No active employees found for this pay cycle.
@@ -299,6 +302,13 @@ export default function PayrollPage() {
           )}
         </Table>
       )}
+      <div className="px-4 py-3 border-t border-border bg-muted/20 text-xs text-muted-foreground space-y-0.5" data-testid="payroll-notes">
+        {notes.map((n) => (
+          <p key={n} className="flex items-start gap-1.5">
+            <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" aria-hidden="true" /> <span>Note: {n}</span>
+          </p>
+        ))}
+      </div>
     </div>
   );
 

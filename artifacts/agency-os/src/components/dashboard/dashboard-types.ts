@@ -41,6 +41,8 @@ export interface DeadlineItem {
   type?: string | null;
   title?: string | null;
   extraInfo?: string | null;
+  /** Project deadlines on the admin dashboard carry their client's name (the server also writes it into `extraInfo`). */
+  clientName?: string | null;
   date?: string | null;
   overdue?: boolean;
 }

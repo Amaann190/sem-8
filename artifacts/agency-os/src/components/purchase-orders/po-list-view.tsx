@@ -8,6 +8,9 @@ import { Download, Eye, Loader2, Plus, Receipt, ShoppingCart } from "lucide-reac
 import type { PurchaseOrder } from "@workspace/api-client-react";
 import { formatINR } from "@/lib/money";
 import { cn, formatDateOnly } from "@/lib/utils";
+import { Pagination } from "@/components/common/pagination";
+import { usePageState } from "@/hooks/use-paged-list";
+import { paginate } from "@/lib/paging";
 import { PoStatusSelect } from "./po-status-select";
 import { COUNTED_STATUSES, STATUS_CONFIG, canLogReceipt, isItcClaimable } from "./po-common";
 
@@ -45,6 +48,7 @@ export function PoListView({
   const eligibleItcTotal = countedOrders.filter(isItcClaimable).reduce((acc, o) => acc + (Number(o.taxAmount) || 0), 0);
   const receiptsLoggedCount = orders.filter((o) => Boolean(o.receiptNumber)).length;
   const filtered = orders.filter((po) => statusFilter === "ALL" || po.status === statusFilter);
+  const [page, setPage] = usePageState(statusFilter);
 
   return (
     <div className="p-6 space-y-5 animated-fade-in">
@@ -136,7 +140,7 @@ export function PoListView({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((po) => {
+              {paginate(filtered, page).map((po) => {
                 const hasReceipt = Boolean(po.receiptNumber);
                 const itcClaim = isItcClaimable(po);
                 return (
@@ -155,7 +159,7 @@ export function PoListView({
                           {po.receiptDate && <span className="block text-xs text-muted-foreground">{formatDateOnly(po.receiptDate, "dd MMM yyyy")}</span>}
                         </div>
                       ) : canLogReceipt(po) ? (
-                        <Button size="sm" variant="ghost" className="h-6 text-xs text-amber-700 dark:text-amber-400 hover:text-amber-700 p-0" onClick={() => onLogReceipt(po)}>
+                        <Button size="sm" variant="ghost" className="link-hit h-6 text-xs text-amber-700 dark:text-amber-400 hover:text-amber-700 p-0" onClick={() => onLogReceipt(po)}>
                           + Log Receipt
                         </Button>
                       ) : (
@@ -176,7 +180,7 @@ export function PoListView({
                     <TableCell onClick={(e) => e.stopPropagation()} className="text-right">
                       <div className="flex items-center gap-1 justify-end">
                         {canLogReceipt(po) && (
-                          <Button size="sm" variant="ghost" className="h-7 text-xs text-slate-600 hover:text-foreground" title="Log Vendor Bill & Receipt" aria-label="Log vendor bill and receipt" onClick={() => onLogReceipt(po)}>
+                          <Button size="sm" variant="ghost" className="h-7 text-xs text-slate-600 dark:text-slate-300 hover:text-foreground" title="Log Vendor Bill & Receipt" aria-label="Log vendor bill and receipt" onClick={() => onLogReceipt(po)}>
                             <Receipt className="h-3.5 w-3.5" />
                           </Button>
                         )}
@@ -195,6 +199,7 @@ export function PoListView({
           </Table>
         </Card>
       )}
+      <Pagination page={page} total={filtered.length} onPageChange={setPage} noun="purchase orders" />
     </div>
   );
 }

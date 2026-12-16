@@ -23,7 +23,7 @@ import { assertClientAccess } from "../lib/clientAccess";
 import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
 import { round2, toMoney } from "../lib/money";
 import { todayIST } from "../lib/ist";
-import { parseOptInPage, setTotalCount, countWhere } from "../lib/pagination";
+import { parseOptInPage, setTotalCount, countWhere, selectListFields } from "../lib/pagination";
 import { validateBody } from "../middleware/validate";
 import { CreateClientBody, UpdateClientBody } from "@workspace/api-zod";
 
@@ -163,10 +163,10 @@ router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res)
       ...withoutPortalToken(req, client),
       budgetRange: undefined,
     }));
-    return res.json(sanitizedRows);
+    return res.json(selectListFields(req, sanitizedRows));
   }
 
-  return res.json(rows.map((row) => withoutPortalToken(req, row)));
+  return res.json(selectListFields(req, rows.map((row) => withoutPortalToken(req, row))));
 }));
 
 router.post("/", requirePermission("clients.create"), validateBody(CreateClientBody), asyncHandler(async (req, res) => {
