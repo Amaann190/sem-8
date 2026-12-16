@@ -327,6 +327,8 @@ import type {
   TodayAttendance,
   TooManyRequestsResponse,
   UnauthorizedResponse,
+  UploadAttachmentBody,
+  UploadAttachmentParams,
   UploadFileBody,
   UploadResult,
   User,
@@ -1714,6 +1716,7 @@ export const getListClientsUrl = (params?: ListClientsParams,) => {
 }
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List clients
  */
 export const listClients = async (params?: ListClientsParams, options?: RequestInit): Promise<Client[]> => {
@@ -2686,6 +2689,7 @@ export const getListLeadsUrl = () => {
 }
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List leads
  */
 export const listLeads = async ( options?: RequestInit): Promise<Lead[]> => {
@@ -3203,6 +3207,7 @@ export const getListProjectsUrl = () => {
 }
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before. Optional filter: `clientId`.
  * @summary List projects
  */
 export const listProjects = async ( options?: RequestInit): Promise<Project[]> => {
@@ -4530,6 +4535,7 @@ export const getListTasksUrl = () => {
 }
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before. Optional filters: `projectId`, `subprojectId`, `assigneeId`, `clientId` (a bad id is 400). Deleted tasks are hidden. X-Total-Count is always sent.
  * @summary List tasks
  */
 export const listTasks = async ( options?: RequestInit): Promise<Task[]> => {
@@ -5953,7 +5959,7 @@ export const getListInvoicesUrl = (params?: ListInvoicesParams,) => {
 }
 
 /**
- * Returns every invoice unless `limit`/`offset` (or 1-based `page`) are sent; X-Total-Count always carries the total. `limit` is capped at 500.
+ * Returns every invoice unless `limit`/`offset` (or 1-based `page`) are sent; X-Total-Count always carries the total. `limit` is capped at 200. Optional filters: `clientId`, `status`.
  * @summary List invoices
  */
 export const listInvoices = async (params?: ListInvoicesParams, options?: RequestInit): Promise<Invoice[]> => {
@@ -6990,6 +6996,7 @@ export const getListQuotationsUrl = () => {
 }
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List quotations
  */
 export const listQuotations = async ( options?: RequestInit): Promise<Quotation[]> => {
@@ -7498,6 +7505,7 @@ export const getListProposalsUrl = () => {
 }
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before. Optional filter: `clientId`.
  * @summary List proposals
  */
 export const listProposals = async ( options?: RequestInit): Promise<Proposal[]> => {
@@ -7865,6 +7873,7 @@ export const getListPurchaseOrdersUrl = () => {
 }
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List purchase orders
  */
 export const listPurchaseOrders = async ( options?: RequestInit): Promise<PurchaseOrder[]> => {
@@ -8914,6 +8923,7 @@ export const getListVendorsUrl = (params?: ListVendorsParams,) => {
 }
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List vendors and creators
  */
 export const listVendors = async (params?: ListVendorsParams, options?: RequestInit): Promise<Vendor[]> => {
@@ -19313,6 +19323,90 @@ export const useCreateAttachment = <TError = ErrorType<BadRequestResponse | Unau
       return useMutation(getCreateAttachmentMutationOptions(options));
     }
 
+export const getUploadAttachmentUrl = (params: UploadAttachmentParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/attachments/upload?${stringifiedParams}` : `/api/attachments/upload`
+}
+
+/**
+ * Multipart form with one file field named `file`; the record comes from the query (entityType and entityId, same values as GET /attachments). Needs attachments.upload plus access to the record. The record is checked before the file is stored, and if saving the attachment fails the stored file is removed again, so no orphan file is left behind. File type and size limits are those of POST /uploads. Returns the attachment (201).
+ * @summary Upload a file and attach it to a record in one step
+ */
+export const uploadAttachment = async (uploadAttachmentBody: UploadAttachmentBody,
+    params: UploadAttachmentParams, options?: RequestInit): Promise<Attachment> => {
+    const formData = new FormData();
+if(uploadAttachmentBody.file !== undefined) {
+ formData.append(`file`, uploadAttachmentBody.file);
+ }
+
+  return customFetch<Attachment>(getUploadAttachmentUrl(params),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body:
+      formData,
+  }
+);}
+
+
+
+
+export const getUploadAttachmentMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadAttachment>>, TError,{data: BodyType<UploadAttachmentBody>;params: UploadAttachmentParams}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof uploadAttachment>>, TError,{data: BodyType<UploadAttachmentBody>;params: UploadAttachmentParams}, TContext> => {
+
+const mutationKey = ['uploadAttachment'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof uploadAttachment>>, {data: BodyType<UploadAttachmentBody>;params: UploadAttachmentParams}> = (props) => {
+          const {data,params} = props ?? {};
+
+          return  uploadAttachment(data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UploadAttachmentMutationResult = NonNullable<Awaited<ReturnType<typeof uploadAttachment>>>
+    export type UploadAttachmentMutationBody = BodyType<UploadAttachmentBody>
+    export type UploadAttachmentMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ErrorResponse>
+
+    /**
+ * @summary Upload a file and attach it to a record in one step
+ */
+export const useUploadAttachment = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadAttachment>>, TError,{data: BodyType<UploadAttachmentBody>;params: UploadAttachmentParams}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof uploadAttachment>>,
+        TError,
+        {data: BodyType<UploadAttachmentBody>;params: UploadAttachmentParams},
+        TContext
+      > => {
+      return useMutation(getUploadAttachmentMutationOptions(options));
+    }
+
 export const getDeleteAttachmentUrl = (id: string,) => {
 
 
@@ -20668,7 +20762,7 @@ export const getAiGenerateCalendarUrl = () => {
 }
 
 /**
- * Needs content.create and access to the client. Creates up to 40 content posts (status IDEA, approval PENDING) and returns them. If the AI is unavailable or its reply is unusable, placeholder posts are created instead. 400 for a bad month or counts (each 0 to 31, 40 in total at most); 404 when the client does not exist; 429 when rate limited.
+ * Needs content.create and access to the client. Creates up to 40 content posts (status IDEA, approval PENDING) and returns them. If the AI is not configured the answer is 503; if it fails or its reply is unusable the answer is 502 with a clear message and nothing is saved (no placeholder posts are ever created). 400 for a bad month or counts (each 0 to 31, 40 in total at most); 404 when the client does not exist; 429 when rate limited.
  * @summary Generate a month of content posts for a client
  */
 export const aiGenerateCalendar = async (aiGenerateCalendarInput: AiGenerateCalendarInput, options?: RequestInit): Promise<AiGenerateCalendarResponse> => {

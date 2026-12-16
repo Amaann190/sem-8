@@ -44,6 +44,8 @@ function fromClient(client: Client): FormState {
   };
 }
 
+import { isValidPhone, PHONE_ERROR } from "@/lib/phone";
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Blank optional fields are sent as null so they are really cleared; `undefined` would leave the old value. */
@@ -71,6 +73,7 @@ export function validateClientForm(f: FormState): Partial<Record<keyof FormState
   const errors: Partial<Record<keyof FormState, string>> = {};
   if (!f.companyName.trim()) errors.companyName = "Company name is required";
   if (f.email.trim() && !EMAIL_PATTERN.test(f.email.trim())) errors.email = "Enter a valid email address";
+  if (!isValidPhone(f.phone)) errors.phone = PHONE_ERROR;
   if (f.websiteUrl.trim() && !safeHttpUrl(f.websiteUrl.trim())) errors.websiteUrl = "Enter a full address starting with http:// or https://";
   return errors;
 }
@@ -130,7 +133,7 @@ export function EditClientDialog({
             />
             {errors.companyName && <p className="text-xs text-destructive">{errors.companyName}</p>}
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="edit-contact-person">Contact Person</Label>
               <Input id="edit-contact-person" value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} placeholder="Contact name" />
@@ -147,7 +150,7 @@ export function EditClientDialog({
               </Select>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="edit-email">Email</Label>
               <Input
@@ -162,10 +165,11 @@ export function EditClientDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="edit-phone">Phone</Label>
-              <Input id="edit-phone" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+91..." />
+              <Input id="edit-phone" type="tel" inputMode="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+91..." aria-invalid={!!errors.phone} />
+              {errors.phone && <p className="text-xs text-destructive">{errors.phone}</p>}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="edit-service">Service</Label>
               <Input id="edit-service" value={form.serviceType} onChange={(e) => set("serviceType", e.target.value)} placeholder="e.g. Social Media Management" />
@@ -179,7 +183,7 @@ export function EditClientDialog({
             <Label htmlFor="edit-target-audience">Target Audience</Label>
             <Input id="edit-target-audience" value={form.targetAudience} onChange={(e) => set("targetAudience", e.target.value)} placeholder="e.g. Gen Z, B2B Professionals" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="edit-health">Health Status</Label>
               <Select value={form.health} onValueChange={(v) => set("health", v ?? "GREEN")}>

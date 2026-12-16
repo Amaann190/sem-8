@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiJson } from "@/lib/api-fetch";
 import { WORK_REPORTS_KEY } from "@/components/reports/use-work-reports";
 import type { WorkReport } from "@/components/reports/report-types";
@@ -30,10 +31,23 @@ export function useEmployeeDashboardData(
   userId: string | undefined,
   access: { invoices: boolean; quotations: boolean; purchaseOrders: boolean },
 ) {
+  const qc = useQueryClient();
+  // The notifications bell is the one notification poller; it broadcasts each fresh list and this card reuses it.
+  useEffect(() => {
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ unreadCount?: number } | undefined>).detail;
+      if (detail && typeof detail.unreadCount === "number") {
+        qc.setQueryData(["/api/notifications", "unread-count"], { unreadCount: detail.unreadCount });
+      }
+    };
+    window.addEventListener("agency_notifications_updated", onUpdated);
+    return () => window.removeEventListener("agency_notifications_updated", onUpdated);
+  }, [qc]);
+
   const attendanceToday = useQuery<TodayAttendance>({
     queryKey: ["/api/attendance/today"],
     queryFn: () => apiJson<TodayAttendance>("/api/attendance/today"),
-    refetchInterval: 10_000,
+    // Check-in state matters when the user comes back to the tab, so it refreshes on focus instead of a 10 s poll.
     refetchOnWindowFocus: true,
   });
 
@@ -44,7 +58,6 @@ export function useEmployeeDashboardData(
       return (Array.isArray(rows) ? rows : []).filter((r) => r.userId === userId);
     },
     enabled: !!userId,
-    refetchInterval: 30_000,
   });
 
   const myLeaves = useQuery<MyLeave[]>({
@@ -54,34 +67,29 @@ export function useEmployeeDashboardData(
       return (Array.isArray(rows) ? rows : []).filter((l) => l.userId === userId);
     },
     enabled: !!userId,
-    refetchInterval: 30_000,
   });
 
   const unreadNotifications = useQuery<{ unreadCount?: number }>({
     queryKey: ["/api/notifications", "unread-count"],
-    queryFn: () => apiJson<{ unreadCount?: number }>("/api/notifications"),
-    refetchInterval: 15_000,
+    queryFn: () => apiJson<{ unreadCount?: number }>("/api/notifications?limit=1"),
   });
 
   const financeSummary = useQuery<FinanceSummary>({
     queryKey: ["/api/invoices/financial-summary"],
     queryFn: () => apiJson<FinanceSummary>("/api/invoices/financial-summary"),
     enabled: access.invoices,
-    refetchInterval: 60_000,
   });
 
   const purchaseOrders = useQuery<unknown[]>({
     queryKey: ["/api/purchase-orders", "dashboard-count"],
     queryFn: () => apiJson<unknown[]>("/api/purchase-orders"),
     enabled: access.purchaseOrders,
-    refetchInterval: 60_000,
   });
 
   const quotations = useQuery<unknown[]>({
     queryKey: ["/api/quotations", "dashboard-count"],
     queryFn: () => apiJson<unknown[]>("/api/quotations"),
     enabled: access.quotations,
-    refetchInterval: 60_000,
   });
 
   return { attendanceToday, myWorkReports, myLeaves, unreadNotifications, financeSummary, purchaseOrders, quotations };

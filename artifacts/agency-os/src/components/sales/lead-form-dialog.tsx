@@ -28,7 +28,7 @@ export function LeadFormDialog({
   const isEdit = !!lead;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {isEdit && <Edit2 className="h-4 w-4" />}

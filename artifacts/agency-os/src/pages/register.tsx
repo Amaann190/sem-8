@@ -48,7 +48,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center premium-gradient-bg p-4">
+    <div className="min-h-dvh flex items-center justify-center premium-gradient-bg p-4">
       <div className="w-full max-w-md space-y-6 animated-fade-in">
         <div className="flex justify-center pb-2">
           <CompanyLogo variant="login" size={60} />

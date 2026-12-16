@@ -53,7 +53,7 @@ export function ProjectEntriesCard({
       <CardContent className="p-6">
         {projects.length === 0 ? (
           <div className="text-center py-10 border border-dashed rounded-xl text-muted-foreground text-sm space-y-2 bg-muted/20">
-            <Building className="h-8 w-8 text-muted-foreground/50 mx-auto" />
+            <Building className="h-8 w-8 text-muted-foreground mx-auto" />
             <p className="font-medium">No project entries added yet.</p>
             {isEditable && <p className="text-xs">Click &quot;Add Project Entry&quot; above to log your work deliverables.</p>}
           </div>

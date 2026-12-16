@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { tasksTable, projectsTable, subprojectsTable, usersTable, contentPostsTable, clientsTable, fileAttachmentsTable, taskDependenciesTable, taskChecklistsTable, taskEventsTable } from "@workspace/db/schema";
-import { and, eq, or, sql, desc, asc, isNull, inArray } from "drizzle-orm";
+import { and, eq, or, sql, desc, asc, isNull, isNotNull, inArray, notInArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
@@ -16,12 +16,30 @@ import { canEmployeeAccessTask } from "../middleware/taskAccess";
 import { NotificationService } from "../services/notificationService";
 import { logger, notificationLogger } from "../lib/logger";
 import { istDate } from "../lib/ist";
+import { parsePagination, setTotalCount } from "../lib/pagination";
 import { hideItemForUser, getHiddenEntityIds, deleteHiddenItemsForEntity } from "../services/hiddenItemsService";
 
 const requesterTable = alias(usersTable, "requester_users");
 const approvedByTable = alias(usersTable, "approved_by_users");
 
 const router = Router();
+
+/**
+ * One content post per task (the newest), so the client lookup cannot multiply a task row when several posts
+ * link to the same task (FG-59).
+ */
+const linkedPost = db
+  .selectDistinctOn([contentPostsTable.linkedTaskId], {
+    linkedTaskId: contentPostsTable.linkedTaskId,
+    clientId: contentPostsTable.clientId,
+  })
+  .from(contentPostsTable)
+  .where(isNotNull(contentPostsTable.linkedTaskId))
+  .orderBy(contentPostsTable.linkedTaskId, desc(contentPostsTable.createdAt))
+  .as("linked_post");
+
+/** Soft-deleted tasks (D-07) are invisible everywhere; this is the one filter every task query uses. */
+const liveTask = isNull(tasksTable.deletedAt);
 
 const DONE_TASK_STATUSES = new Set(["DONE", "COMPLETED"]);
 
@@ -145,10 +163,39 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
         ),
       )
     : undefined;
-  // Tasks of a soft-deleted client are hidden (client reached via project or content post).
-  const clientAliveClause = isNull(clientsTable.deletedAt);
+  // Tasks of a soft-deleted client are hidden (client reached via project or content post), and so are
+  // soft-deleted tasks.
+  const clientAliveClause = and(isNull(clientsTable.deletedAt), liveTask)!;
+  // Optional filters so a screen can ask for just one client's, project's or assignee's tasks (FA-33).
+  const filters = [clientAliveClause];
+  const qProject = typeof req.query.projectId === "string" ? req.query.projectId : "";
+  const qClient = typeof req.query.clientId === "string" ? req.query.clientId : "";
+  const qSub = typeof req.query.subprojectId === "string" ? req.query.subprojectId : "";
+  const qAssignee = typeof req.query.assigneeId === "string" ? req.query.assigneeId : "";
+  if (qProject) {
+    if (!isValidUUID(qProject)) throw createError("projectId must be a valid ID", 400, "VALIDATION_ERROR", "projectId");
+    filters.push(eq(tasksTable.projectId, qProject));
+  }
+  if (qSub) {
+    if (!isValidUUID(qSub)) throw createError("subprojectId must be a valid ID", 400, "VALIDATION_ERROR", "subprojectId");
+    filters.push(eq(tasksTable.subprojectId, qSub));
+  }
+  if (qAssignee) {
+    if (!isValidUUID(qAssignee)) throw createError("assigneeId must be a valid ID", 400, "VALIDATION_ERROR", "assigneeId");
+    filters.push(eq(tasksTable.assigneeId, qAssignee));
+  }
+  if (qClient) {
+    if (!isValidUUID(qClient)) throw createError("clientId must be a valid ID", 400, "VALIDATION_ERROR", "clientId");
+    filters.push(eq(clientsTable.id, qClient));
+  }
+  const page = parsePagination(req, { defaultLimit: null, maxLimit: 200 });
 
-  const rows = await db
+  // Items this user hid are dropped in SQL, so paging and X-Total-Count agree with what the screen shows.
+  const hiddenIds = await getHiddenEntityIds(requesterId, "tasks");
+  if (hiddenIds.length > 0) filters.push(notInArray(tasksTable.id, hiddenIds));
+  const whereAll = whereClause ? and(whereClause, ...filters) : and(...filters);
+
+  const listQuery = db
     .select({
       id: tasksTable.id,
       title: tasksTable.title,
@@ -182,22 +229,39 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
       assignmentNote: tasksTable.assignmentNote,
       managerApprovedBy: tasksTable.managerApprovedBy,
       managerApprovedAt: tasksTable.managerApprovedAt,
+      createdAt: tasksTable.createdAt,
+      createdBy: tasksTable.createdBy,
+      updatedAt: tasksTable.updatedAt,
     })
     .from(tasksTable)
     .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
-    .leftJoin(contentPostsTable, eq(contentPostsTable.linkedTaskId, tasksTable.id))
-    .leftJoin(clientsTable, sql`${clientsTable.id} = COALESCE(${projectsTable.clientId}, ${contentPostsTable.clientId})`)
+    .leftJoin(linkedPost, eq(linkedPost.linkedTaskId, tasksTable.id))
+    .leftJoin(clientsTable, sql`${clientsTable.id} = COALESCE(${projectsTable.clientId}, ${linkedPost.clientId})`)
     .leftJoin(subprojectsTable, eq(tasksTable.subprojectId, subprojectsTable.id))
     .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
     .leftJoin(requesterTable, eq(tasksTable.requestedBy, requesterTable.id))
     .leftJoin(approvedByTable, eq(tasksTable.approvedBy, approvedByTable.id))
-    .where(whereClause ? and(whereClause, clientAliveClause) : clientAliveClause)
+    .where(whereAll)
     .orderBy(
       sql`CASE WHEN ${tasksTable.dueDate} IS NULL THEN 1 ELSE 0 END`,
       tasksTable.dueDate,
-      desc(tasksTable.createdAt)
-    );
-  const hiddenIds = await getHiddenEntityIds(requesterId, "tasks");
+      desc(tasksTable.createdAt),
+      tasksTable.id,
+    )
+    .$dynamic();
+  const rows = await (page.requested ? listQuery.limit(page.limit).offset(page.offset) : listQuery);
+  let totalCount = rows.length;
+  if (page.requested) {
+    const [counted] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(tasksTable)
+      .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
+      .leftJoin(linkedPost, eq(linkedPost.linkedTaskId, tasksTable.id))
+      .leftJoin(clientsTable, sql`${clientsTable.id} = COALESCE(${projectsTable.clientId}, ${linkedPost.clientId})`)
+      .where(whereAll);
+    totalCount = Number(counted?.total ?? 0);
+  }
+  setTotalCount(res, totalCount);
   const canViewProjects =
     isManagerRole(requesterSystemRole) ||
     requesterSystemRole === "SUPER_ADMIN" ||
@@ -206,7 +270,7 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
   const scopedRows = canViewProjects
     ? rows
     : rows.map((row) => ({ ...row, projectId: null, projectName: null, subprojectId: null, subprojectName: null }));
-  const visibleRows = hiddenIds.length > 0 ? scopedRows.filter((r) => !hiddenIds.includes(r.id)) : scopedRows;
+  const visibleRows = scopedRows;
 
   // Batch query task attachments (uploaded graphics, designs, files)
   const taskIds = visibleRows.map((r) => r.id);
@@ -392,11 +456,13 @@ router.get("/:id", requirePermission("tasks.view"), asyncHandler(async (req, res
       coAssignees: tasksTable.coAssignees,
       assignmentNote: tasksTable.assignmentNote,
       parentId: tasksTable.parentId,
+      createdAt: tasksTable.createdAt,
+      updatedAt: tasksTable.updatedAt,
     })
     .from(tasksTable)
     .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
-    .leftJoin(contentPostsTable, eq(contentPostsTable.linkedTaskId, tasksTable.id))
-    .leftJoin(clientsTable, sql`${clientsTable.id} = COALESCE(${projectsTable.clientId}, ${contentPostsTable.clientId})`)
+    .leftJoin(linkedPost, eq(linkedPost.linkedTaskId, tasksTable.id))
+    .leftJoin(clientsTable, sql`${clientsTable.id} = COALESCE(${projectsTable.clientId}, ${linkedPost.clientId})`)
     .leftJoin(subprojectsTable, eq(tasksTable.subprojectId, subprojectsTable.id))
     .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
     .leftJoin(requesterTable, eq(tasksTable.requestedBy, requesterTable.id))
@@ -437,7 +503,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeTask(body, true);
 
-  const [task] = await db.select().from(tasksTable).where(eq(tasksTable.id, req.params.id as string));
+  const [task] = await db.select().from(tasksTable).where(and(eq(tasksTable.id, req.params.id as string), liveTask));
   if (!task) throw createError("Not found", 404);
 
   const requesterId = (req as any).userId;
@@ -547,7 +613,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
       })
       .from(taskDependenciesTable)
       .innerJoin(tasksTable, eq(taskDependenciesTable.dependsOnTaskId, tasksTable.id))
-      .where(eq(taskDependenciesTable.taskId, task.id));
+      .where(and(eq(taskDependenciesTable.taskId, task.id), liveTask));
 
     const blocking = deps.filter(
       (d) => !["DONE", "COMPLETED"].includes(String(d.predStatus || "")) && !d.overrideReason,
@@ -563,7 +629,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
   const [row] = await db
     .update(tasksTable)
     .set({ ...sanitized, updatedAt: new Date(), updatedBy: requesterId })
-    .where(eq(tasksTable.id, (req.params.id as string)))
+    .where(and(eq(tasksTable.id, (req.params.id as string)), liveTask))
     .returning();
   if (!row) throw createError("Not found", 404);
 
@@ -675,7 +741,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
         postUpdates.assigneeId = row.assigneeId || null;
       }
       if ((task.dueDate?.getTime?.() || null) !== (row.dueDate?.getTime?.() || null) && row.dueDate) {
-        postUpdates.taskDueDate = row.dueDate.toISOString().slice(0, 10);
+        postUpdates.taskDueDate = istDate(row.dueDate);
       }
 
       if (attachedUrls.length > 0) {
@@ -953,7 +1019,9 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
 }));
 
 router.delete("/:id", requirePermission("tasks.delete"), asyncHandler(async (req, res) => {
-  const [task] = await db.select().from(tasksTable).where(eq(tasksTable.id, req.params.id as string));
+  const taskId = req.params.id as string;
+  if (!isValidUUID(taskId)) throw createError("Invalid task ID format", 400);
+  const [task] = await db.select().from(tasksTable).where(and(eq(tasksTable.id, taskId), liveTask));
   if (!task) throw createError("Not found", 404);
 
   const requesterId = (req as any).userId;
@@ -969,7 +1037,25 @@ router.delete("/:id", requirePermission("tasks.delete"), asyncHandler(async (req
     }
   }
 
-  await db.delete(tasksTable).where(eq(tasksTable.id, (req.params.id as string)));
+  // Soft delete (D-07): the task and its subtasks stay in the table (time entries, events and reports that
+  // reference them keep their history) but disappear from every list, count and report.
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    // The task and every live descendant (subtasks used to be removed by the parent FK cascade).
+    const subtree = await tx.execute(sql`
+      WITH RECURSIVE tree AS (
+        SELECT id FROM tasks WHERE id = ${taskId}
+        UNION
+        SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id
+      )
+      SELECT id FROM tree`);
+    const ids = (subtree.rows as Array<{ id: string }>).map((r) => r.id);
+    await tx
+      .update(tasksTable)
+      .set({ deletedAt: now, deletedBy: requesterId, updatedAt: now, updatedBy: requesterId })
+      .where(and(inArray(tasksTable.id, ids), liveTask));
+  });
+  logger.info({ taskId, deletedBy: requesterId }, "[Task Workflow] Task soft-deleted");
   return res.status(204).send();
 }));
 
@@ -981,7 +1067,7 @@ router.get("/:id/subtasks", requirePermission("tasks.view"), asyncHandler(async 
 
   if (!isPrivileged) {
     if (!isValidUUID(req.params.id as string)) throw createError("Invalid task ID format", 400);
-    const [parentTask] = await db.select().from(tasksTable).where(eq(tasksTable.id, req.params.id as string));
+    const [parentTask] = await db.select().from(tasksTable).where(and(eq(tasksTable.id, req.params.id as string), liveTask));
     if (!parentTask || !canEmployeeAccessTask(parentTask, requesterId)) {
       throw createError("Forbidden: You do not have permission to view subtasks for this task", 403);
     }
@@ -1033,18 +1119,18 @@ router.post("/notify-daily-summary", requirePermission("tasks.view"), asyncHandl
     .where(isNull(tasksTable.deletedAt));
 
   // "Today" is the agency's calendar day (IST), not the UTC day.
-  const todayStr = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().split("T")[0];
+  const todayStr = istDate();
   const todaysTasks = allTasks.filter((t) => {
     if (t.status === "DONE" || t.status === "COMPLETED") return false;
     if (!t.dueDate) return false;
-    const dueStr = t.dueDate instanceof Date ? t.dueDate.toISOString().split("T")[0] : String(t.dueDate).split("T")[0];
+    const dueStr = istDate(t.dueDate);
     return dueStr === todayStr;
   });
 
   const pendingOverdueTasks = allTasks.filter((t) => {
     if (t.status === "DONE" || t.status === "COMPLETED") return false;
     if (!t.dueDate) return false;
-    const dueStr = t.dueDate instanceof Date ? t.dueDate.toISOString().split("T")[0] : String(t.dueDate).split("T")[0];
+    const dueStr = istDate(t.dueDate);
     return dueStr < todayStr;
   });
 
@@ -1096,7 +1182,7 @@ router.get("/:id/dependencies", requirePermission("tasks.view"), asyncHandler(as
     })
     .from(taskDependenciesTable)
     .innerJoin(tasksTable, eq(taskDependenciesTable.dependsOnTaskId, tasksTable.id))
-    .where(eq(taskDependenciesTable.taskId, taskId));
+    .where(and(eq(taskDependenciesTable.taskId, taskId), liveTask));
 
   return res.json(rows);
 }));

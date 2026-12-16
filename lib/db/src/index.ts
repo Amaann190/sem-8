@@ -17,22 +17,43 @@ console.log(
   }`,
 );
 
-const poolConfig: pg.PoolConfig = {
+/**
+ * Every session runs in UTC. Timestamps are timestamptz; this keeps date_trunc / ::date / now() in raw SQL
+ * independent of the server's own time zone.
+ *
+ * The SET runs inside connect(), before the pool hands the client out. (A `pool.on("connect")` listener cannot be
+ * awaited, so the first real query used to be queued behind it, which made pg 8 print "Calling client.query() when
+ * the client is already executing a query" at startup and will fail on pg 9.) It is a plain query instead of the
+ * `options=-c TimeZone=UTC` startup parameter because managed poolers (Neon, PgBouncer) reject that parameter.
+ */
+class UtcClient extends pg.Client {
+  // pg-pool calls connect(callback); direct callers may use the promise form.
+  connect(...args: any[]): any {
+    const callback = args[0] as ((err?: Error | null) => void) | undefined;
+    const connectThenSetTimeZone = (cb: (err?: Error | null) => void) => {
+      super.connect((err?: Error | null) => {
+        if (err) return cb(err);
+        super.query("SET TIME ZONE 'UTC'", (setErr: Error | null) => cb(setErr));
+      });
+    };
+    if (typeof callback === "function") return connectThenSetTimeZone(callback);
+    return new Promise<void>((resolve, reject) => {
+      connectThenSetTimeZone((err) => (err ? reject(err) : resolve()));
+    });
+  }
+}
+
+const poolConfig: pg.PoolConfig & { Client: typeof pg.Client } = {
   connectionString: connection.connectionString,
   connectionTimeoutMillis: 15000,
   // Small by default: the managed pooler in front of Postgres has a low connection cap shared by every instance.
   max: parseInt(process.env.DB_POOL_MAX || "10", 10),
   idleTimeoutMillis: 30000,
   ssl: connection.ssl,
+  Client: UtcClient as unknown as typeof pg.Client,
 };
 
 const pool = new Pool(poolConfig);
-
-// Every session runs in UTC. Timestamps are timestamptz; this keeps date_trunc / ::date / now() in raw SQL
-// independent of the server's own time zone.
-pool.on("connect", (client) => {
-  client.query("SET TIME ZONE 'UTC'").catch(() => {});
-});
 
 pool.on("error", (err) => {
   console.warn("[Database] Suppressed pg pool background error:", err?.message || err);

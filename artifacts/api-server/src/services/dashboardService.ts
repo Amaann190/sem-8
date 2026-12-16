@@ -56,10 +56,10 @@ export async function getDashboardStatsService(userId: string) {
         approvedAt: tasksTable.approvedAt,
       })
       .from(tasksTable)
-      .where(or(
+      .where(and(isNull(tasksTable.deletedAt), or(
         eq(tasksTable.assigneeId, userId),
         sql`${tasksTable.coAssignees}::text LIKE ${`%"${userId}"%`}`
-      ));
+      )));
 
     const employeeTaskRequests = await db
       .select({
@@ -78,7 +78,7 @@ export async function getDashboardStatsService(userId: string) {
         approvedAt: tasksTable.approvedAt,
       })
       .from(tasksTable)
-      .where(eq(tasksTable.requestedBy, userId));
+      .where(and(eq(tasksTable.requestedBy, userId), isNull(tasksTable.deletedAt)));
 
     const activeEmployeeTasks = employeeTasks.filter((t) =>
       t.approvalStatus === "APPROVED" ||
@@ -114,7 +114,7 @@ export async function getDashboardStatsService(userId: string) {
         projectId: tasksTable.projectId,
       })
       .from(tasksTable)
-      .where(sql`${tasksTable.projectId} is not null`) : [];
+      .where(and(sql`${tasksTable.projectId} is not null`, isNull(tasksTable.deletedAt))) : [];
 
     const myProjectsWithCompletion = myProjects.map((p) => {
       const projectTasks = allProjectTasks.filter((t) => t.projectId === p.id);
@@ -303,7 +303,7 @@ export async function getDashboardStatsService(userId: string) {
         .from(tasksTable)
         .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
         .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
-        .where(eq(tasksTable.status, "IN_REVIEW"))
+        .where(and(eq(tasksTable.status, "IN_REVIEW"), isNull(tasksTable.deletedAt)))
         .orderBy(desc(tasksTable.updatedAt));
 
       const inReviewTaskIds = inReviewRows.map((t) => t.id);
@@ -339,6 +339,7 @@ export async function getDashboardStatsService(userId: string) {
 
     return {
       isEmployee: true,
+      employeeName: user?.name ?? null,
       isManager,
       tasksInReview: managerTasksInReview,
       employeeSummary: {
@@ -508,10 +509,12 @@ export async function getDashboardStatsService(userId: string) {
     total: quotations.length,
     draft: quotations.filter((q) => q.status === "DRAFT").length,
     sent: quotations.filter((q) => q.status === "SENT").length,
-    accepted: quotations.filter((q) => q.status === "ACCEPTED").length,
-    rejected: quotations.filter((q) => q.status === "REJECTED").length,
+    // The app uses two vocabularies for the same outcome (ACCEPTED / APPROVED, REJECTED / DECLINED), and converting a
+    // quotation leaves it APPROVED with convertedInvoiceId set, so each count covers both words (FA-30).
+    accepted: quotations.filter((q) => q.status === "ACCEPTED" || q.status === "APPROVED").length,
+    rejected: quotations.filter((q) => q.status === "REJECTED" || q.status === "DECLINED").length,
     expired: quotations.filter((q) => q.status === "EXPIRED").length,
-    converted: quotations.filter((q) => q.status === "CONVERTED").length,
+    converted: quotations.filter((q) => q.status === "CONVERTED" || Boolean(q.convertedInvoiceId)).length,
     totalValue: quotationValue,
   };
 
@@ -568,6 +571,7 @@ export async function getDashboardStatsService(userId: string) {
 
   // Upcoming Deadlines
   const upcomingDeadlines: any[] = [];
+  const clientNameById = new Map(clients.map((c) => [c.id, c.companyName] as const));
     for (const p of projects) {
       if (p.dueDate && !isProjectCompleted(p.status)) {
         const d = new Date(p.dueDate);
@@ -579,7 +583,8 @@ export async function getDashboardStatsService(userId: string) {
             date: d.toISOString(),
             status: p.status,
             overdue: d < now,
-            extraInfo: `Client ID: ${p.clientId ?? "Internal"}`,
+            clientName: p.clientId ? clientNameById.get(p.clientId) ?? null : null,
+            extraInfo: `Client: ${p.clientId ? clientNameById.get(p.clientId) ?? "Unknown client" : "Internal"}`,
           });
         }
       }
@@ -675,7 +680,7 @@ export async function getDashboardStatsService(userId: string) {
     .from(tasksTable)
     .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
     .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
-    .where(eq(tasksTable.status, "IN_REVIEW"))
+    .where(and(eq(tasksTable.status, "IN_REVIEW"), isNull(tasksTable.deletedAt)))
     .orderBy(desc(tasksTable.updatedAt));
 
   const adminReviewTaskIds = adminTasksInReviewRows.map((t) => t.id);

@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { proposalsTable, proposalItemsTable, clientsTable } from "@workspace/db/schema";
-import { eq, desc, and, isNull } from "drizzle-orm";
+import { eq, desc, and, isNull, inArray, sql } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
+import { parseOptInPage, setTotalCount } from "../lib/pagination";
 import { createError } from "../middleware/errorHandler";
 import { syncParentInsert, syncParentUpdate } from "../lib/dbSync";
 import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/validation";
@@ -59,8 +60,15 @@ const proposalSyncConfig = {
 };
 
 router.get("/", requirePermission("proposals.view"), asyncHandler(async (req, res) => {
-  const [rows, allItems] = await Promise.all([
-    db
+  const page = parseOptInPage(req);
+  const clientIdFilter = typeof req.query.clientId === "string" ? req.query.clientId : "";
+  if (clientIdFilter && !isValidUUID(clientIdFilter)) {
+    throw createError("clientId must be a valid id", 400, "VALIDATION_ERROR", "clientId");
+  }
+  const where = clientIdFilter
+    ? and(isNull(clientsTable.deletedAt), eq(proposalsTable.clientId, clientIdFilter))
+    : isNull(clientsTable.deletedAt);
+  const listQuery = db
       .select({
         id: proposalsTable.id,
         title: proposalsTable.title,
@@ -79,10 +87,26 @@ router.get("/", requirePermission("proposals.view"), asyncHandler(async (req, re
       })
       .from(proposalsTable)
       .leftJoin(clientsTable, eq(proposalsTable.clientId, clientsTable.id))
-      .where(isNull(clientsTable.deletedAt))
-      .orderBy(desc(proposalsTable.createdAt)),
-    db.select().from(proposalItemsTable),
-  ]);
+      .where(where)
+      .orderBy(desc(proposalsTable.createdAt), proposalsTable.id)
+      .$dynamic();
+  const rows = await (page.requested ? listQuery.limit(page.limit).offset(page.offset) : listQuery);
+  if (page.requested) {
+    const [counted] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(proposalsTable)
+      .leftJoin(clientsTable, eq(proposalsTable.clientId, clientsTable.id))
+      .where(where);
+    setTotalCount(res, Number(counted?.total ?? 0));
+  } else {
+    setTotalCount(res, rows.length);
+  }
+  // Only the line items of the proposals being returned (a page needs a handful, not the whole table).
+  const allItems = rows.length === 0
+    ? []
+    : page.requested
+      ? await db.select().from(proposalItemsTable).where(inArray(proposalItemsTable.proposalId, rows.map((r) => r.id)))
+      : await db.select().from(proposalItemsTable);
 
   const itemsByProposal = new Map<string, any[]>();
   for (const item of allItems) {

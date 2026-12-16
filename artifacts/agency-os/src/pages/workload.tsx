@@ -112,7 +112,7 @@ export default function WorkloadPage() {
         </Card>
         <Card>
           <CardContent className="p-4">
-            <div className="text-2xl font-bold text-amber-600">{data?.underutilizedCount ?? 0}</div>
+            <div className="text-2xl font-bold text-amber-700 dark:text-amber-400">{data?.underutilizedCount ?? 0}</div>
             <div className="text-xs text-muted-foreground">Underutilized (&lt;40% capacity)</div>
           </CardContent>
         </Card>
@@ -129,7 +129,7 @@ export default function WorkloadPage() {
         <CardContent className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
           <div>
             <Label className="text-xs">Task</Label>
-            <select
+            <select aria-label="Task"
               value={reassignTaskId}
               onChange={(e) => setReassignTaskId(e.target.value)}
               className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -142,7 +142,7 @@ export default function WorkloadPage() {
           </div>
           <div>
             <Label className="text-xs">New Assignee</Label>
-            <select
+            <select aria-label="New Assignee"
               value={newAssigneeId}
               onChange={(e) => setNewAssigneeId(e.target.value)}
               className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -157,7 +157,7 @@ export default function WorkloadPage() {
           </div>
           <div>
             <Label className="text-xs">Reassignment Reason *</Label>
-            <Input
+            <Input aria-label="Reassignment Reason"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="e.g. Balancing reel edit deadline"
@@ -218,7 +218,7 @@ export default function WorkloadPage() {
                       <Fragment key={e.userId}>
                         {isUnassigned && prevHasWork && (
                           <tr className="bg-muted/40">
-                            <td colSpan={8} className="py-1.5 px-2 text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+                            <td colSpan={8} className="py-1.5 px-2 text-xs font-medium text-muted-foreground uppercase tracking-wider">
                               Unassigned / No Active Tasks
                             </td>
                           </tr>
@@ -226,9 +226,9 @@ export default function WorkloadPage() {
                         <tr className={isUnassigned ? "opacity-65 hover:bg-muted/20" : "hover:bg-muted/20"}>
                           <td className="py-2.5 px-2">
                             <div className="font-semibold">{e.name}</div>
-                            <div className="text-[11px] text-muted-foreground">{e.department}</div>
+                            <div className="text-xs text-muted-foreground">{e.department}</div>
                           </td>
-                          <td className="py-2.5 px-2"><Badge variant="outline" className="text-[10px]">{e.role}</Badge></td>
+                          <td className="py-2.5 px-2"><Badge variant="outline" className="text-xs">{e.role}</Badge></td>
                           <td className="py-2.5 px-2 text-right font-mono">{e.activeAssignments}</td>
                           <td className="py-2.5 px-2 text-right font-mono">{e.pendingTasks}</td>
                           <td className="py-2.5 px-2 text-right font-mono">
@@ -249,7 +249,7 @@ export default function WorkloadPage() {
                                   ? "secondary"
                                   : "default"
                               }
-                              className="text-[10px]"
+                              className="text-xs"
                             >
                               {isUnassigned ? "NO TASKS" : e.loadStatus}
                             </Badge>

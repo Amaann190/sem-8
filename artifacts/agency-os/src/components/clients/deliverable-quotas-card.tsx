@@ -7,10 +7,10 @@ import { Video, Layers, CheckCircle2, Sparkles, ExternalLink, Image as ImageIcon
 import type { QuotaKind, QuotaSummary } from "./deliverable-quotas";
 
 const ICONS: Record<QuotaKind, { Icon: typeof Video; color: string }> = {
-  REEL: { Icon: Video, color: "text-rose-500" },
-  CAROUSEL: { Icon: Layers, color: "text-violet-500" },
-  STORY: { Icon: CheckCircle2, color: "text-amber-500" },
-  STATIC: { Icon: ImageIcon, color: "text-sky-500" },
+  REEL: { Icon: Video, color: "text-rose-600 dark:text-rose-400" },
+  CAROUSEL: { Icon: Layers, color: "text-violet-600 dark:text-violet-400" },
+  STORY: { Icon: CheckCircle2, color: "text-amber-700 dark:text-amber-400" },
+  STATIC: { Icon: ImageIcon, color: "text-sky-700 dark:text-sky-400" },
 };
 
 export function DeliverableQuotasCard({ summary, monthLabel }: { summary: QuotaSummary; monthLabel?: string }) {
@@ -47,7 +47,7 @@ export function DeliverableQuotasCard({ summary, monthLabel }: { summary: QuotaS
                   {row.label}
                 </span>
                 <span className="font-bold text-foreground">
-                  <span className="text-emerald-600 dark:text-emerald-400">{row.approved}</span>
+                  <span className="text-emerald-700 dark:text-emerald-400">{row.approved}</span>
                   {row.target != null ? (
                     <>
                       {" "}/ {row.target}

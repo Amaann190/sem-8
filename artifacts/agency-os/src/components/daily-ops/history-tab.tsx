@@ -45,7 +45,7 @@ export function DailyOpsHistoryTab({
             ))}
           </div>
           <div className="pt-3 border-t space-y-2">
-            <input
+            <input aria-label="Correction reason"
               type="text"
               placeholder="Correction reason..."
               value={correctionReason}
@@ -112,7 +112,7 @@ export function DailyOpsHistoryTab({
                         <span>
                           {l.recipientName} ({l.channel} • {l.messageType})
                         </span>
-                        <span className={l.status === "SENT" ? "text-emerald-600 font-semibold" : "text-red-600 font-semibold"}>
+                        <span className={l.status === "SENT" ? "text-emerald-700 dark:text-emerald-400 font-semibold" : "text-red-600 font-semibold"}>
                           {l.status} (Attempts: {l.attemptCount}) {l.errorMessage ? `— ${l.errorMessage}` : ""}
                         </span>
                       </div>

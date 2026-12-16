@@ -40,8 +40,8 @@ export function FinanceQuickAccess({
       value: invoiceCount ?? "—",
       path: "/invoices",
       hover: "hover:border-emerald-500/50",
-      captionTone: "text-emerald-600 dark:text-emerald-400",
-      iconTone: "bg-emerald-500/10 text-emerald-500",
+      captionTone: "text-emerald-700 dark:text-emerald-400",
+      iconTone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
       icon: <Receipt className="h-5 w-5" />,
     });
   }
@@ -53,8 +53,8 @@ export function FinanceQuickAccess({
       value: quotationCount ?? "—",
       path: "/quotations",
       hover: "hover:border-sky-500/50",
-      captionTone: "text-sky-600 dark:text-sky-400",
-      iconTone: "bg-sky-500/10 text-sky-500",
+      captionTone: "text-sky-700 dark:text-sky-400",
+      iconTone: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
       icon: <FileText className="h-5 w-5" />,
     });
   }
@@ -67,7 +67,7 @@ export function FinanceQuickAccess({
       path: "/purchase-orders",
       hover: "hover:border-violet-500/50",
       captionTone: "text-violet-600 dark:text-violet-400",
-      iconTone: "bg-violet-500/10 text-violet-500",
+      iconTone: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
       icon: <ShoppingCart className="h-5 w-5" />,
     });
   }
@@ -77,7 +77,7 @@ export function FinanceQuickAccess({
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold font-heading flex items-center gap-2 text-foreground">
-          <Receipt className="h-4 w-4 text-emerald-500" /> Finance & Documents
+          <Receipt className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /> Finance & Documents
         </h2>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -87,7 +87,7 @@ export function FinanceQuickAccess({
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{tile.label}</p>
                 <p className="text-2xl font-bold font-heading text-foreground">{tile.value}</p>
-                <p className={`text-[11px] ${tile.captionTone} font-medium flex items-center gap-1`}>
+                <p className={`text-xs ${tile.captionTone} font-medium flex items-center gap-1`}>
                   {tile.caption} <ArrowRight className="h-3 w-3" />
                 </p>
               </div>

@@ -21,6 +21,7 @@ import {
   usePublicCalendar, type ChangeRequestForm, type IdeaForm,
 } from "@/components/calendar/use-public-calendar";
 import { monthKeyToDate } from "@/components/content/page/month";
+import { clickable } from "@/lib/a11y";
 
 const APPROVAL_CONFIG: Record<string, { label: string; className: string; icon: React.ReactNode }> = {
   APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300", icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
@@ -30,13 +31,13 @@ const APPROVAL_CONFIG: Record<string, { label: string; className: string; icon: 
 };
 
 const PLATFORM_ICON: Record<string, React.ReactNode> = {
-  INSTAGRAM: <Instagram className="h-4 w-4 text-pink-500" />,
-  YOUTUBE: <Youtube className="h-4 w-4 text-red-500" />,
+  INSTAGRAM: <Instagram className="h-4 w-4 text-pink-700 dark:text-pink-400" />,
+  YOUTUBE: <Youtube className="h-4 w-4 text-red-600 dark:text-red-400" />,
   FACEBOOK: <Facebook className="h-4 w-4 text-blue-600" />,
   LINKEDIN: <Linkedin className="h-4 w-4 text-blue-700" />,
-  TIKTOK: <span className="h-4 w-4 text-[10px] font-black leading-none flex items-center justify-center bg-black text-white rounded">TK</span>,
-  TWITTER: <span className="h-4 w-4 text-[11px] font-black leading-none flex items-center justify-center bg-slate-900 text-white rounded">𝕏</span>,
-  PINTEREST: <span className="h-4 w-4 text-[11px] font-bold leading-none text-red-600 flex items-center justify-center">P</span>,
+  TIKTOK: <span className="h-4 w-4 text-xs font-black leading-none flex items-center justify-center bg-black text-white rounded">TK</span>,
+  TWITTER: <span className="h-4 w-4 text-xs font-black leading-none flex items-center justify-center bg-slate-900 text-white rounded">𝕏</span>,
+  PINTEREST: <span className="h-4 w-4 text-xs font-bold leading-none text-red-600 flex items-center justify-center">P</span>,
 };
 
 const CATEGORY_OPTIONS = [
@@ -95,7 +96,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+      <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
         <div className="text-center space-y-3">
           <div className="h-10 w-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-sm font-medium text-muted-foreground animate-pulse">Loading Content Calendar...</p>
@@ -106,9 +107,9 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
 
   if (error || !data) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+      <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
         <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-border p-8 text-center space-y-4">
-          <div className="p-4 bg-red-50 dark:bg-red-950/50 text-red-600 rounded-full w-16 h-16 mx-auto flex items-center justify-center">
+          <div className="p-4 bg-red-50 dark:bg-red-950/50 text-red-700 rounded-full w-16 h-16 mx-auto flex items-center justify-center">
             <ShieldAlert className="h-8 w-8" />
           </div>
           <h2 className="text-xl font-bold font-heading">Link Unavailable</h2>
@@ -203,7 +204,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       {/* ─── Top Header ────────────────────────────────────────── */}
       <header className="bg-white dark:bg-slate-900 border-b border-border sticky top-0 z-30 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -218,7 +219,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-bold font-heading">{data.clientName}</h1>
-                <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 font-medium border-slate-300">Client Portal</Badge>
+                <Badge variant="outline" className="text-xs bg-slate-100 text-slate-700 font-medium border-slate-300 dark:bg-slate-500/15 dark:text-slate-300 dark:border-slate-500/30">Client Portal</Badge>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
                 {data.label} • {data.posts?.length ?? 0} total posts
@@ -229,7 +230,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
           <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
             {/* Month Selector */}
             <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 rounded-lg p-1 border border-border">
-              <button
+              <button aria-label="Previous Month"
                 onClick={() => setCurrentMonth((m) => subMonths(m, 1))}
                 className="p-1.5 hover:bg-white dark:hover:bg-slate-700 rounded-md transition-colors"
                 title="Previous Month"
@@ -239,7 +240,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
               <span className="text-xs font-semibold px-2 min-w-[110px] text-center">
                 {format(currentMonth, "MMMM yyyy")}
               </span>
-              <button
+              <button aria-label="Next Month"
                 onClick={() => setCurrentMonth((m) => addMonths(m, 1))}
                 className="p-1.5 hover:bg-white dark:hover:bg-slate-700 rounded-md transition-colors"
                 title="Next Month"
@@ -330,7 +331,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
                       {day}
                     </span>
                     {hasPosts && (
-                      <span className="text-[10px] text-muted-foreground font-medium">
+                      <span className="text-xs text-muted-foreground font-medium">
                         {dayPosts.length} {dayPosts.length === 1 ? "post" : "posts"}
                       </span>
                     )}
@@ -340,12 +341,12 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
                   <div className="space-y-1.5 flex-1 overflow-y-auto max-h-[100px] scrollbar-none">
                     {dayPosts.map((post) => {
                       const appConfig = APPROVAL_CONFIG[post.approvalStatus ?? "PENDING"] ?? APPROVAL_CONFIG.PENDING;
-                      const platformIcon = PLATFORM_ICON[post.platform ?? "INSTAGRAM"] || <CalendarIcon className="h-3.5 w-3.5 text-slate-500" />;
+                      const platformIcon = PLATFORM_ICON[post.platform ?? "INSTAGRAM"] || <CalendarIcon className="h-3.5 w-3.5 text-slate-600 dark:text-slate-400" />;
 
                       return (
                         <div
                           key={post.id}
-                          onClick={() => setViewPost(post)}
+                          {...clickable(() => setViewPost(post))}
                           onMouseEnter={() => setHoveredPost(post)}
                           onMouseLeave={() => setHoveredPost(null)}
                           className={cn(
@@ -356,14 +357,14 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
                           <div className="flex items-center justify-between gap-1">
                             <div className="flex items-center gap-1.5 truncate">
                               {platformIcon}
-                              <span className="font-semibold text-[11px] truncate text-slate-800 dark:text-slate-100">
+                              <span className="font-semibold text-xs truncate text-slate-800 dark:text-slate-100">
                                 {post.title || post.caption?.slice(0, 22) || post.contentType}
                               </span>
                             </div>
                             <span className="shrink-0">{appConfig.icon}</span>
                           </div>
 
-                          <div className="flex items-center justify-between gap-1 mt-1 text-[10px] text-muted-foreground">
+                          <div className="flex items-center justify-between gap-1 mt-1 text-xs text-muted-foreground">
                             <span className="truncate uppercase tracking-wider font-semibold">{post.contentType || "POST"}</span>
                             {formatScheduleTime(post.scheduledAt) && (
                               <span>{formatScheduleTime(post.scheduledAt)}</span>
@@ -373,18 +374,18 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
                           {/* Hover Preview Tooltip Card */}
                           {hoveredPost?.id === post.id && (
                             <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-64 p-3 bg-slate-900 text-white rounded-xl shadow-2xl border border-slate-700 z-50 pointer-events-none animated-fade-in space-y-2">
-                              <div className="flex items-center justify-between text-[11px]">
+                              <div className="flex items-center justify-between text-xs">
                                 <div className="flex items-center gap-1.5 font-bold">
                                   {platformIcon}
                                   <span>{post.platform}</span>
                                 </div>
-                                <Badge variant="outline" className="text-[9px] bg-slate-800 border-slate-700 text-slate-300">
+                                <Badge variant="outline" className="text-xs bg-slate-800 border-slate-700 text-slate-300">
                                   {post.contentType}
                                 </Badge>
                               </div>
                               <p className="font-semibold text-xs text-slate-100 line-clamp-1">{post.title || "Scheduled Post"}</p>
-                              {post.caption && <p className="text-[11px] text-slate-300 line-clamp-2 italic">"{post.caption}"</p>}
-                              <div className="pt-1.5 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
+                              {post.caption && <p className="text-xs text-slate-300 line-clamp-2 italic">"{post.caption}"</p>}
+                              <div className="pt-1.5 border-t border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
                                 <span>Status: {appConfig.label}</span>
                                 <span>Click to inspect</span>
                               </div>
@@ -426,7 +427,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
                       <span className="font-semibold truncate">{post.title || post.caption?.slice(0, 40) || "Untitled idea"}</span>
                       <span className="shrink-0">{cfg.icon}</span>
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+                    <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground uppercase tracking-wider font-semibold">
                       <span>{post.platform} • {post.contentType || "POST"}</span>
                       <span>{cfg.label}</span>
                     </div>

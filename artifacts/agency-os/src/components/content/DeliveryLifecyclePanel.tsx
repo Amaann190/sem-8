@@ -186,34 +186,34 @@ export function DeliveryLifecyclePanel({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-2 text-[11px]">
+          <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1">
               <div className="text-muted-foreground font-medium">Creative</div>
-              <Badge variant={creativeOk ? "default" : "secondary"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
+              <Badge variant={creativeOk ? "default" : "secondary"} className="w-fit max-w-full truncate text-xs px-2 py-0.5">
                 {label(lc.internalApprovalStatus || lc.approvalStatus, "PENDING")}
               </Badge>
             </div>
             <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1">
               <div className="text-muted-foreground font-medium">Client</div>
-              <Badge variant={clientOk ? "default" : "secondary"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
+              <Badge variant={clientOk ? "default" : "secondary"} className="w-fit max-w-full truncate text-xs px-2 py-0.5">
                 {label(lc.clientApprovalStatus, "NOT_REQUIRED")}
               </Badge>
             </div>
             <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1">
               <div className="text-muted-foreground font-medium">Final Upload</div>
-              <Badge variant={uploadedOk ? "default" : "outline"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
+              <Badge variant={uploadedOk ? "default" : "outline"} className="w-fit max-w-full truncate text-xs px-2 py-0.5">
                 {label(lc.finalUploadStatus, "PENDING")}
               </Badge>
             </div>
             <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1">
               <div className="text-muted-foreground font-medium">Publishing</div>
-              <Badge variant={publishedOk ? "default" : "outline"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
+              <Badge variant={publishedOk ? "default" : "outline"} className="w-fit max-w-full truncate text-xs px-2 py-0.5">
                 {label(lc.publishingStatus, "NOT_ASSIGNED")}
               </Badge>
             </div>
-            <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1 col-span-2">
+            <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1 sm:col-span-2">
               <div className="text-muted-foreground font-medium">Verification</div>
-              <Badge variant={verifiedOk ? "default" : "secondary"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
+              <Badge variant={verifiedOk ? "default" : "secondary"} className="w-fit max-w-full truncate text-xs px-2 py-0.5">
                 {label(lc.verificationStatus, "UNVERIFIED")}
               </Badge>
             </div>
@@ -233,14 +233,14 @@ export function DeliveryLifecyclePanel({
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="space-y-2">
-            <Input
+            <Input aria-label="File URL *"
               placeholder="File URL *"
               value={verForm.fileUrl}
               onChange={(e) => setVerForm((p) => ({ ...p, fileUrl: e.target.value }))}
               className="h-8 text-xs w-full"
             />
             <div className="flex flex-col sm:flex-row gap-2">
-              <Input
+              <Input aria-label="Version note"
                 placeholder="Version note (e.g. Revised CTA)"
                 value={verForm.note}
                 onChange={(e) => setVerForm((p) => ({ ...p, note: e.target.value }))}
@@ -257,8 +257,8 @@ export function DeliveryLifecyclePanel({
               <div key={v.id} className="border rounded-lg p-2.5 text-xs space-y-2 bg-muted/20">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="font-mono text-[10px]">V{v.versionNumber}</Badge>
-                    <Badge variant={v.isInvalidated ? "destructive" : "secondary"} className="text-[10px]">
+                    <Badge variant="outline" className="font-mono text-xs">V{v.versionNumber}</Badge>
+                    <Badge variant={v.isInvalidated ? "destructive" : "secondary"} className="text-xs">
                       {v.isInvalidated ? "INVALIDATED" : v.approvalStatus}
                     </Badge>
                     <span className="text-muted-foreground">by {v.uploadedByName}</span>
@@ -269,33 +269,33 @@ export function DeliveryLifecyclePanel({
                 </div>
                 {v.note && <div className="text-muted-foreground">{v.note}</div>}
                 {v.invalidatedReason && (
-                  <div className="text-rose-600 flex items-center gap-1 text-[11px]">
+                  <div className="text-rose-700 dark:text-rose-400 flex items-center gap-1 text-xs">
                     <AlertTriangle className="h-3 w-3" /> {v.invalidatedReason}
                   </div>
                 )}
                 {v.comments?.length > 0 && (
                   <div className="pl-2 border-l-2 space-y-1">
                     {v.comments.map((c) => (
-                      <div key={c.id} className="text-[11px]">
+                      <div key={c.id} className="text-xs">
                         <strong>{c.userName}</strong>{c.timestampSec != null ? ` @${c.timestampSec}s` : ""}: {c.comment}
                       </div>
                     ))}
                   </div>
                 )}
                 <div className="flex gap-1.5">
-                  <Input
+                  <Input aria-label="Time (s)"
                     placeholder="Time (s)"
                     value={commentDraft[v.id]?.ts || ""}
                     onChange={(e) => setCommentDraft((p) => ({ ...p, [v.id]: { text: p[v.id]?.text || "", ts: e.target.value } }))}
-                    className="h-7 w-20 text-[11px]"
+                    className="h-7 w-20 text-xs"
                   />
-                  <Input
+                  <Input aria-label="Add review comment"
                     placeholder="Add review comment..."
                     value={commentDraft[v.id]?.text || ""}
                     onChange={(e) => setCommentDraft((p) => ({ ...p, [v.id]: { text: e.target.value, ts: p[v.id]?.ts || "" } }))}
-                    className="h-7 text-[11px] flex-1"
+                    className="h-7 text-xs flex-1"
                   />
-                  <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={busy} onClick={() => addPinnedComment(v.id)}>
+                  <Button size="sm" variant="outline" className="h-7 text-xs gap-1" disabled={busy} onClick={() => addPinnedComment(v.id)}>
                     <MessageSquare className="h-3 w-3" /> Pin
                   </Button>
                 </div>
@@ -312,19 +312,19 @@ export function DeliveryLifecyclePanel({
             <CardTitle className="text-xs uppercase tracking-wider">1. Final Asset Upload</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <Label className="text-[11px]">File Name *</Label>
-                <Input value={uploadForm.finalFileName} onChange={(e) => setUploadForm((p) => ({ ...p, finalFileName: e.target.value }))} className="h-8 text-xs mt-1" />
+                <Label className="text-xs">File Name *</Label>
+                <Input aria-label="File Name" value={uploadForm.finalFileName} onChange={(e) => setUploadForm((p) => ({ ...p, finalFileName: e.target.value }))} className="h-8 text-xs mt-1" />
               </div>
               <div>
-                <Label className="text-[11px]">File Type / Version *</Label>
-                <Input value={uploadForm.finalFileVersion} onChange={(e) => setUploadForm((p) => ({ ...p, finalFileVersion: e.target.value }))} placeholder="V4-FINAL" className="h-8 text-xs mt-1" />
+                <Label className="text-xs">File Type / Version *</Label>
+                <Input aria-label="File Type / Version" value={uploadForm.finalFileVersion} onChange={(e) => setUploadForm((p) => ({ ...p, finalFileVersion: e.target.value }))} placeholder="V4-FINAL" className="h-8 text-xs mt-1" />
               </div>
             </div>
             <div>
-              <Label className="text-[11px]">Storage URL / Drive Location *</Label>
-              <Input value={uploadForm.finalStorageLocation} onChange={(e) => setUploadForm((p) => ({ ...p, finalStorageLocation: e.target.value }))} className="h-8 text-xs mt-1" />
+              <Label className="text-xs">Storage URL / Drive Location *</Label>
+              <Input aria-label="Storage URL / Drive Location" value={uploadForm.finalStorageLocation} onChange={(e) => setUploadForm((p) => ({ ...p, finalStorageLocation: e.target.value }))} className="h-8 text-xs mt-1" />
             </div>
             <Button size="sm" variant="outline" className="w-full h-8 text-xs" disabled={busy} onClick={recordFinalUpload}>
               Mark Final Asset Uploaded
@@ -339,30 +339,30 @@ export function DeliveryLifecyclePanel({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <Label className="text-[11px]">Platform *</Label>
-                <Input value={pubForm.publishedPlatform} onChange={(e) => setPubForm((p) => ({ ...p, publishedPlatform: e.target.value }))} className="h-8 text-xs mt-1" />
+                <Label className="text-xs">Platform *</Label>
+                <Input aria-label="Platform" value={pubForm.publishedPlatform} onChange={(e) => setPubForm((p) => ({ ...p, publishedPlatform: e.target.value }))} className="h-8 text-xs mt-1" />
               </div>
               <div>
-                <Label className="text-[11px]">Client Account *</Label>
-                <Input value={pubForm.publishedAccount} onChange={(e) => setPubForm((p) => ({ ...p, publishedAccount: e.target.value }))} placeholder="@clienthandle" className="h-8 text-xs mt-1" />
+                <Label className="text-xs">Client Account *</Label>
+                <Input aria-label="Client Account" value={pubForm.publishedAccount} onChange={(e) => setPubForm((p) => ({ ...p, publishedAccount: e.target.value }))} placeholder="@clienthandle" className="h-8 text-xs mt-1" />
               </div>
             </div>
             <div>
-              <Label className="text-[11px]">Live Published URL *</Label>
-              <Input value={pubForm.publishedUrl} onChange={(e) => setPubForm((p) => ({ ...p, publishedUrl: e.target.value }))} placeholder="https://instagram.com/p/..." className="h-8 text-xs mt-1" />
+              <Label className="text-xs">Live Published URL *</Label>
+              <Input aria-label="Live Published URL" value={pubForm.publishedUrl} onChange={(e) => setPubForm((p) => ({ ...p, publishedUrl: e.target.value }))} placeholder="https://instagram.com/p/..." className="h-8 text-xs mt-1" />
             </div>
             <div>
-              <Label className="text-[11px]">Proof Screenshot URL *</Label>
-              <Input value={pubForm.publicationProofUrl} onChange={(e) => setPubForm((p) => ({ ...p, publicationProofUrl: e.target.value }))} placeholder="https://..." className="h-8 text-xs mt-1" />
+              <Label className="text-xs">Proof Screenshot URL *</Label>
+              <Input aria-label="Proof Screenshot URL" value={pubForm.publicationProofUrl} onChange={(e) => setPubForm((p) => ({ ...p, publicationProofUrl: e.target.value }))} placeholder="https://..." className="h-8 text-xs mt-1" />
             </div>
             <div className="flex gap-2">
               <Button size="sm" className="flex-1 h-8 text-xs" disabled={busy} onClick={submitPublication}>
                 Submit Live URL
               </Button>
               {((publishedOk && !verifiedOk) || !known) && (
-                <Button size="sm" variant="outline" className="h-8 text-xs text-emerald-600 gap-1" disabled={busy} onClick={verifyPublication}>
+                <Button size="sm" variant="outline" className="h-8 text-xs text-emerald-700 dark:text-emerald-400 gap-1" disabled={busy} onClick={verifyPublication}>
                   <CheckCircle2 className="h-3.5 w-3.5" /> Verify
                 </Button>
               )}

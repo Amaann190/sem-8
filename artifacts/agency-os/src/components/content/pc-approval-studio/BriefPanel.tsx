@@ -14,14 +14,14 @@ export function BriefPanel() {
       {/* Visual & Verbal Hook */}
       <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4">
         <div className="flex items-center justify-between mb-1">
-          <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
+          <span className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
             🎯 3-Second Visual + Verbal Hook
           </span>
           <Button
             size="sm"
             variant="ghost"
             onClick={openTeleprompter}
-            className="h-6 text-[11px] gap-1 text-primary hover:bg-primary/10"
+            className="h-6 text-xs gap-1 text-primary hover:bg-primary/10"
           >
             <Film className="h-3 w-3" /> Teleprompter Mode
           </Button>
@@ -36,14 +36,14 @@ export function BriefPanel() {
         <div className="p-3 border-b bg-muted/30 flex items-center justify-between">
           <span className="text-xs font-bold">🎬 Scene-by-Scene Script Breakdown</span>
           <div className="flex items-center gap-2">
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {scenes.length} Scenes
             </span>
             <Button
               size="sm"
               variant="outline"
               onClick={openScriptTemplate}
-              className="h-6 text-[11px] text-primary"
+              className="h-6 text-xs text-primary"
             >
               <Sparkles className="h-3 w-3 mr-1" /> Insert Template
             </Button>
@@ -53,7 +53,7 @@ export function BriefPanel() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b bg-muted/10 text-muted-foreground text-[10px] uppercase font-bold">
+                <tr className="border-b bg-muted/10 text-muted-foreground text-xs uppercase font-bold">
                   <th className="p-2.5 w-10 text-center">#</th>
                   <th className="p-2.5 w-24">Time</th>
                   <th className="p-2.5">Visual Direction</th>
@@ -65,7 +65,7 @@ export function BriefPanel() {
                 {scenes.map((sc, idx) => (
                   <tr key={sc.id || idx} className="hover:bg-muted/30 transition-colors">
                     <td className="p-2.5 text-center font-bold text-muted-foreground">{sc.sceneNo || idx + 1}</td>
-                    <td className="p-2.5 font-mono text-[11px] text-muted-foreground">{sc.timecode || "0:00"}</td>
+                    <td className="p-2.5 font-mono text-xs text-muted-foreground">{sc.timecode || "0:00"}</td>
                     <td className="p-2.5 font-medium text-foreground">{sc.visualDirection}</td>
                     <td className="p-2.5 text-muted-foreground italic">"{sc.spokenAudio}"</td>
                     <td className="p-2.5 font-bold text-primary">{sc.onScreenText || "—"}</td>

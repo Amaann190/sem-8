@@ -31,21 +31,21 @@ export function ProjectsCard({ projects, navigate }: { projects: MyProject[]; na
                     <p className="text-xs font-bold text-foreground truncate">{project.name}</p>
                     <div className="flex items-center gap-2 mt-1">
                       {project.priority && (
-                        <Badge variant="outline" className={cn("text-[9px] px-1.5 py-0 uppercase", PRIORITY_COLOR[project.priority] ?? "")}>
+                        <Badge variant="outline" className={cn("text-xs px-1.5 py-0 uppercase", PRIORITY_COLOR[project.priority] ?? "")}>
                           {project.priority}
                         </Badge>
                       )}
-                      <span className="text-[10px] text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         {project.dueDate ? `Due ${format(new Date(project.dueDate), "dd MMM yyyy")}` : "No due date"}
                       </span>
                     </div>
                   </div>
-                  <Badge className={cn("text-[10px] uppercase shrink-0", project.status === "COMPLETED" ? "bg-emerald-500/10 text-emerald-500" : "bg-primary/10 text-primary")}>
+                  <Badge className={cn("text-xs uppercase shrink-0", project.status === "COMPLETED" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-primary/10 text-primary")}>
                     {project.status?.replace(/_/g, " ")}
                   </Badge>
                 </div>
                 <div className="space-y-1">
-                  <div className="flex justify-between text-[10px]">
+                  <div className="flex justify-between text-xs">
                     <span className="text-muted-foreground">Progress</span>
                     <span className="font-bold">{pct}%</span>
                   </div>

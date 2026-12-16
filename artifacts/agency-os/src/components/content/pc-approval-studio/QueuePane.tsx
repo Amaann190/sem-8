@@ -18,6 +18,7 @@ import {
   shiftMonth,
 } from "./studio-logic";
 import type { StudioFilters } from "./use-studio-filters";
+import { clickable } from "@/lib/a11y";
 
 interface Props {
   filters: StudioFilters;
@@ -45,7 +46,7 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
       <div className="p-2.5 border-b space-y-2 shrink-0 bg-background/50">
         {/* Month Navigator Header (Month-Wise View) */}
         <div className="flex items-center justify-between bg-muted/70 p-1 rounded-lg border text-xs">
-          <Button
+          <Button aria-label="Previous Month"
             size="icon"
             variant="ghost"
             className="h-6 w-6 shrink-0 hover:bg-muted"
@@ -56,7 +57,7 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
           </Button>
 
           <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-            <SelectTrigger className="h-6 text-xs font-bold border-0 bg-transparent shadow-none px-2 focus:ring-0 text-center justify-center">
+            <SelectTrigger aria-label="Month" className="h-6 text-xs font-bold border-0 bg-transparent shadow-none px-2 focus:ring-0 text-center justify-center">
               <SelectValue placeholder="Month" />
             </SelectTrigger>
             <SelectContent>
@@ -69,7 +70,7 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
             </SelectContent>
           </Select>
 
-          <Button
+          <Button aria-label="Next Month"
             size="icon"
             variant="ghost"
             className="h-6 w-6 shrink-0 hover:bg-muted"
@@ -104,10 +105,10 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
                 )}
               >
                 <span className="flex items-center gap-2 truncate">
-                  <span className="text-[11px]">{st.icon}</span>
+                  <span className="text-xs">{st.icon}</span>
                   <span className="truncate">{st.label}</span>
                 </span>
-                <span className={cn("text-[10px] px-1.5 py-0.2 rounded-full font-bold", isActive ? "bg-background/80" : "bg-muted text-muted-foreground")}>
+                <span className={cn("text-xs px-1.5 py-0.2 rounded-full font-bold", isActive ? "bg-background/80" : "bg-muted text-muted-foreground")}>
                   {st.count}
                 </span>
               </button>
@@ -116,9 +117,9 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
         </div>
 
         {/* Quick Filter Selectors */}
-        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
           <Select value={clientFilter} onValueChange={setClientFilter}>
-            <SelectTrigger className="h-7 text-[11px] bg-background"><SelectValue placeholder="All Clients" /></SelectTrigger>
+            <SelectTrigger aria-label="All Clients" className="h-7 text-xs bg-background"><SelectValue placeholder="All Clients" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All Clients</SelectItem>
               {clients.map(c => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
@@ -126,7 +127,7 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
           </Select>
 
           <Select value={platformFilter} onValueChange={setPlatformFilter}>
-            <SelectTrigger className="h-7 text-[11px] bg-background"><SelectValue placeholder="All Platforms" /></SelectTrigger>
+            <SelectTrigger aria-label="All Platforms" className="h-7 text-xs bg-background"><SelectValue placeholder="All Platforms" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All Platforms</SelectItem>
               <SelectItem value="INSTAGRAM">Instagram</SelectItem>
@@ -140,7 +141,7 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
         {/* Search within queue */}
         <div className="relative pt-0.5">
           <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
+          <Input aria-label="Search queue"
             placeholder="Search queue..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -166,7 +167,7 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
             return (
               <div
                 key={p.id}
-                onClick={() => setSelectedPostId(p.id)}
+                {...clickable(() => setSelectedPostId(p.id))}
                 className={cn(
                   "p-2.5 rounded-lg border text-left cursor-pointer transition-all relative group flex gap-2.5 items-start",
                   isSelected
@@ -193,12 +194,12 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-1">
-                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider truncate">
+                    <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider truncate">
                       {p.clientName || "AGENCYOS Client"}
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
                       {PLATFORM_ICON[p.platform || "INSTAGRAM"]}
-                      <Badge variant="secondary" className={cn("text-[9px] px-1 py-0 font-semibold", statusCfg.className)}>
+                      <Badge variant="secondary" className={cn("text-xs px-1 py-0 font-semibold", statusCfg.className)}>
                         {statusCfg.label}
                       </Badge>
                     </div>
@@ -208,19 +209,19 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
                     {p.title || p.conceptHook || "Untitled Post"}
                   </h4>
 
-                  <div className="flex items-center justify-between gap-1 mt-1.5 text-[10px] text-muted-foreground">
+                  <div className="flex items-center justify-between gap-1 mt-1.5 text-xs text-muted-foreground">
                     <span>{p.format || p.contentType || "Reel"}</span>
                     <span>{dateKeyOf(p.scheduledAt) ?? (p.shootDate ? `Shoot: ${p.shootDate}` : "Unscheduled")}</span>
                   </div>
 
                   {isOverdueApproval(p) ? (
-                    <div className="mt-1 flex items-center gap-1 text-[9px] font-bold text-rose-700 dark:text-rose-300 bg-rose-500/15 px-1.5 py-0.5 rounded border border-rose-500/30">
-                      <AlertTriangle className="h-2.5 w-2.5 shrink-0 text-rose-600" />
+                    <div className="mt-1 flex items-center gap-1 text-xs font-bold text-rose-700 dark:text-rose-300 bg-rose-500/15 px-1.5 py-0.5 rounded border border-rose-500/30">
+                      <AlertTriangle className="h-2.5 w-2.5 shrink-0 text-rose-700 dark:text-rose-400" />
                       <span>⚠️ Overdue Approval</span>
                     </div>
                   ) : isApprovalDue(p) ? (
-                    <div className="mt-1 flex items-center gap-1 text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30">
-                      <Clock className="h-2.5 w-2.5 shrink-0 text-amber-600" />
+                    <div className="mt-1 flex items-center gap-1 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30">
+                      <Clock className="h-2.5 w-2.5 shrink-0 text-amber-700 dark:text-amber-400" />
                       <span>Manager Approval Due (≤ 2d)</span>
                     </div>
                   ) : null}
@@ -235,11 +236,11 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
       {selectedIds.length > 0 && (
         <div className="p-3 border-t bg-primary/10 flex items-center justify-between gap-2 shrink-0">
           {isManagerOrAdmin ? (
-            <Button size="sm" onClick={() => actions.batchApprove(selectedIds, onClearSelection)} disabled={isSubmitting} className="h-8 flex-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">
+            <Button size="sm" onClick={() => actions.batchApprove(selectedIds, onClearSelection)} disabled={isSubmitting} className="h-8 flex-1 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white">
               <Check className="h-3.5 w-3.5 mr-1" /> Approve Selected ({selectedIds.length})
             </Button>
           ) : (
-            <div className="flex-1 text-[11px] text-muted-foreground flex items-center gap-1.5 font-medium px-2 py-1 bg-muted/70 rounded border border-border">
+            <div className="flex-1 text-xs text-muted-foreground flex items-center gap-1.5 font-medium px-2 py-1 bg-muted/70 rounded border border-border">
               <span>🔒 Manager approval required</span>
             </div>
           )}

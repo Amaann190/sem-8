@@ -28,7 +28,7 @@ export function RejectTaskDialog({ open, onOpenChange, taskTitle, reason, onReas
           </p>
           <div className="space-y-1.5">
             <Label>Rejection Remarks</Label>
-            <Textarea
+            <Textarea aria-label="Rejection Remarks"
               placeholder="Remarks why this is rejected..."
               value={reason}
               onChange={(e) => onReasonChange(e.target.value)}

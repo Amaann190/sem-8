@@ -175,7 +175,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto space-y-6">
+        <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto space-y-6">
           <DialogHeader>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
               <div>
@@ -271,7 +271,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
               )}
 
               {currentStatus === "IN_PROGRESS" && (
-                <Button onClick={openCompleteModal} disabled={updateMutation.isPending} className="w-full gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+                <Button onClick={openCompleteModal} disabled={updateMutation.isPending} className="w-full gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold">
                   <CheckCircle2 className="h-4 w-4" /> Mark as Completed
                 </Button>
               )}
@@ -279,7 +279,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
               {currentStatus === "COMPLETED" && (
                 <div className="w-full flex items-center justify-between p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
                   <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                     Project is Completed
                   </span>
                   {isAdmin && (
@@ -330,7 +330,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
 
             <div className="p-3 rounded-xl bg-card border border-border">
               <p className="text-muted-foreground font-medium flex items-center gap-1">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> Completed On
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" /> Completed On
               </p>
               <p className="font-bold text-foreground mt-1">{project.completedAt ? formatDateOnly(project.completedAt, "dd MMM yyyy") : "Pending"}</p>
             </div>
@@ -369,7 +369,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
 
             {editingNotes ? (
               <div className="space-y-2">
-                <Textarea
+                <Textarea aria-label="Project notes"
                   rows={3}
                   value={notesInput}
                   onChange={(e) => setNotesInput(e.target.value)}
@@ -409,14 +409,14 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
                   <div>
                     <p className="font-semibold text-foreground">{evt.message || evt.type}</p>
                     {evt.actorName && (
-                      <p className="text-[11px] text-muted-foreground">By {evt.actorName}</p>
+                      <p className="text-xs text-muted-foreground">By {evt.actorName}</p>
                     )}
                     {evt.notes && (
-                      <p className="mt-1 p-2 rounded bg-muted/40 text-[11px] italic text-foreground/90">{evt.notes}</p>
+                      <p className="mt-1 p-2 rounded bg-muted/40 text-xs italic text-foreground/90">{evt.notes}</p>
                     )}
                   </div>
                   {evt.timestamp && (
-                    <span className="text-[10px] text-muted-foreground shrink-0">
+                    <span className="text-xs text-muted-foreground shrink-0">
                       {formatDateOnly(evt.timestamp, "dd MMM yyyy, HH:mm")}
                     </span>
                   )}
@@ -439,7 +439,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
       <Dialog open={completeModalOpen} onOpenChange={setCompleteModalOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-lg font-heading text-emerald-600 dark:text-emerald-400">
+            <DialogTitle className="flex items-center gap-2 text-lg font-heading text-emerald-700 dark:text-emerald-400">
               <CheckCircle2 className="h-5 w-5" /> Mark Project as Completed
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground mt-1">
@@ -450,16 +450,16 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
           <div className="space-y-3 my-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-bold text-foreground">
-                Completion Summary / Notes <span className="text-rose-500">*</span>
+                Completion Summary / Notes <span className="text-rose-600 dark:text-rose-400">*</span>
               </Label>
-              <Textarea
+              <Textarea aria-label="Completion Summary / Notes"
                 rows={3}
                 value={completionNotesText}
                 onChange={(e) => setCompletionNotesText(e.target.value)}
                 placeholder="e.g. Completed all assigned reels. Uploaded final creatives. Delivered source files."
                 className="text-xs"
               />
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Summarize what was accomplished. This will be visible to managers.
               </p>
             </div>
@@ -473,7 +473,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
               size="sm"
               onClick={handleConfirmComplete}
               disabled={updateMutation.isPending}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-1.5"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold gap-1.5"
             >
               <Check className="h-4 w-4" /> Confirm & Complete
             </Button>

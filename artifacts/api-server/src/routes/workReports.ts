@@ -12,6 +12,7 @@ import {
   projectsTable,
   clientsTable,
   auditLogsTable,
+  attendanceTable,
 } from "@workspace/db/schema";
 import { eq, desc, and, or, gte, lt, sql, isNull, isNotNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
@@ -21,12 +22,39 @@ import { parseConfiguredModules } from "../middleware/moduleAccess";
 import { sendSandboxedHtml, safeHttpUrl } from "../lib/htmlSafety";
 import { getCompanySettings } from "../lib/companySettings";
 import { assertTransition, assertOneOf, type TransitionTable } from "../lib/stateMachine";
-import { parsePagination, setTotalCount } from "../lib/pagination";
+import { parsePagination, setTotalCount, MAX_PAGE_SIZE } from "../lib/pagination";
 import { addDays, startOfDayIST, todayIST } from "../lib/ist";
 import { logger } from "../lib/logger";
 
 const router = Router();
 router.use(requirePermission("reports.view"));
+
+/**
+ * The attendance line of the report PDF, derived from the employee's attendance rows in the reporting window
+ * (it used to print a fixed "Present & Active Logged" whatever the data said, FG-47).
+ */
+export function summarizeAttendance(rows: Array<{ status?: string | null }>): string {
+  if (rows.length === 0) return "No attendance recorded for this period";
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    const key = String(r.status || "PRESENT").toUpperCase();
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const label: Record<string, string> = {
+    PRESENT: "present",
+    HALF_DAY: "half day",
+    ABSENT: "absent",
+    ON_LEAVE: "on leave",
+    LEAVE: "on leave",
+    HOLIDAY: "holiday",
+  };
+  const merged = new Map<string, number>();
+  for (const [key, n] of counts) {
+    const name = label[key] ?? key.toLowerCase().replace(/_/g, " ");
+    merged.set(name, (merged.get(name) || 0) + n);
+  }
+  return Array.from(merged, ([name, n]) => `${n} ${name}`).join(", ");
+}
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type WorkReportRow = typeof workReportsTable.$inferSelect;
@@ -428,7 +456,7 @@ router.get(
   asyncHandler(async (req: any, res) => {
     const user = req.user;
     const isManager = isManagerOrAdmin(user);
-    const page = parsePagination(req, { defaultLimit: 200, maxLimit: 500 });
+    const page = parsePagination(req, { defaultLimit: 200, maxLimit: MAX_PAGE_SIZE });
     const notDeleted = isNull(workReportsTable.deletedAt);
     const scope = isManager ? notDeleted : and(notDeleted, eq(workReportsTable.userId, user.id));
 
@@ -1250,6 +1278,15 @@ router.get(
     const empName = r.employeeName || report.userName || "Employee";
     const empEmail = report.userEmail || "N/A";
 
+    const attendanceRows =
+      r.userId && r.startDate && r.endDate
+        ? await db
+            .select({ status: attendanceTable.status })
+            .from(attendanceTable)
+            .where(and(eq(attendanceTable.userId, r.userId), gte(attendanceTable.date, String(r.startDate)), sql`${attendanceTable.date} <= ${String(r.endDate)}`))
+        : [];
+    const attendanceSummary = summarizeAttendance(attendanceRows);
+
     const totalHours = projects.reduce((acc: number, p: any) => acc + (Number(p.hoursSpent) || 0), 0);
     const completedProjects = projects.filter((p: any) => p.status === "Completed" || Number(p.completionPercentage) === 100);
     const pendingProjects = projects.filter((p: any) => p.status !== "Completed" && Number(p.completionPercentage) < 100);
@@ -1763,7 +1800,7 @@ router.get(
                   </div>
                   <div>
                     <span style="color:#64748b">Attendance Status:</span>
-                    <div style="font-weight:600;color:#059669;margin-top:2px">Present &amp; Active Logged</div>
+                    <div style="font-weight:600;color:#0f172a;margin-top:2px">${esc(attendanceSummary)}</div>
                   </div>
                 </div>
               </div>

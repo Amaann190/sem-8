@@ -36,10 +36,10 @@ export function ReportMetricsRow({ counts }: { counts: Counts }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
       <Metric label="Total Reports" value={counts.total} icon={<FileText className="h-6 w-6" />} tone="bg-primary/10 text-primary" hover="hover:border-primary/30" />
-      <Metric label="Pending Review" value={counts.pendingReview} icon={<Clock className="h-6 w-6" />} tone="bg-blue-500/10 text-blue-500" hover="hover:border-blue-500/30" />
-      <Metric label="Needs Changes" value={counts.needsChanges} icon={<AlertTriangle className="h-6 w-6" />} tone="bg-amber-500/10 text-amber-500" hover="hover:border-amber-500/30" />
-      <Metric label="Approved" value={counts.approved} icon={<CheckCircle2 className="h-6 w-6" />} tone="bg-emerald-500/10 text-emerald-500" hover="hover:border-emerald-500/30" />
-      <Metric label="Drafts" value={counts.draft} icon={<Edit3 className="h-6 w-6" />} tone="bg-slate-500/10 text-slate-500" hover="hover:border-slate-500/30" className="col-span-2 sm:col-span-1" />
+      <Metric label="Pending Review" value={counts.pendingReview} icon={<Clock className="h-6 w-6" />} tone="bg-blue-500/10 text-blue-600 dark:text-blue-400" hover="hover:border-blue-500/30" />
+      <Metric label="Needs Changes" value={counts.needsChanges} icon={<AlertTriangle className="h-6 w-6" />} tone="bg-amber-500/10 text-amber-700 dark:text-amber-400" hover="hover:border-amber-500/30" />
+      <Metric label="Approved" value={counts.approved} icon={<CheckCircle2 className="h-6 w-6" />} tone="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" hover="hover:border-emerald-500/30" />
+      <Metric label="Drafts" value={counts.draft} icon={<Edit3 className="h-6 w-6" />} tone="bg-slate-500/10 text-slate-600 dark:text-slate-400" hover="hover:border-slate-500/30" className="col-span-2 sm:col-span-1" />
     </div>
   );
 }

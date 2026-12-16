@@ -54,7 +54,7 @@ export function AssetsSection({ draft, setField, canManage }: Props) {
         </label>
       </div>
 
-      <Input placeholder="https://drive.google.com/… or /api/uploads/…" value={draft.assetsLink} onChange={(e) => setField("assetsLink", e.target.value)} />
+      <Input aria-label="Asset link" placeholder="https://drive.google.com/… or /api/uploads/…" value={draft.assetsLink} onChange={(e) => setField("assetsLink", e.target.value)} />
 
       {draft.assetsLink ? (
         <div className="flex items-center justify-between bg-muted/60 p-2.5 rounded-lg border border-border">
@@ -72,7 +72,7 @@ export function AssetsSection({ draft, setField, canManage }: Props) {
         </div>
       ) : (
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground italic bg-muted/30 p-2 rounded-lg border border-dashed border-border">
-          <FileX className="h-3.5 w-3.5 text-muted-foreground/70" />
+          <FileX className="h-3.5 w-3.5 text-muted-foreground" />
           No File Available — upload a media file or paste an asset link above
         </div>
       )}
@@ -80,7 +80,7 @@ export function AssetsSection({ draft, setField, canManage }: Props) {
 
     <div className="space-y-1.5">
       <Label className="text-xs font-semibold">Caption / Copy Notes</Label>
-      <Textarea
+      <Textarea aria-label="Caption / Copy Notes"
         placeholder="Write your caption or content copy here…"
         rows={4}
         value={draft.caption}

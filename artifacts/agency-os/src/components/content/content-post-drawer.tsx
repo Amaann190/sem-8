@@ -77,14 +77,14 @@ export function ContentPostDrawer({
               {panel.mode === "create" ? "New Content Post" : canManage ? "Edit Content Post" : "Post Deliverables & Specifications"}
             </SheetTitle>
             {!canManage && (
-              <p className="text-[11px] text-muted-foreground mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Read-only post specifications • Upload deliverables & comments below
               </p>
             )}
           </SheetHeader>
           <div className="flex items-center gap-2">
             {panel.mode === "edit" && canManage && (
-              <Button
+              <Button aria-label="Delete post"
                 size="icon" variant="ghost" className="h-8 w-8 text-destructive hover:text-destructive"
                 disabled={isDeleting}
                 onClick={async () => {

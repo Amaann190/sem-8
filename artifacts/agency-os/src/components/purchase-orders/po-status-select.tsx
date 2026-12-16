@@ -20,7 +20,7 @@ export function PoStatusSelect({
   const locked = current === "RECEIVED" || current === "CANCELLED";
   return (
     <Select value={current} disabled={disabled || locked} onValueChange={(v) => { if (v && v !== current) onChange(v); }}>
-      <SelectTrigger className={cn("h-7 text-xs border-0 bg-transparent p-0 shadow-none focus:ring-0", widthClass)}>
+      <SelectTrigger aria-label="Purchase order status" className={cn("h-7 text-xs border-0 bg-transparent p-0 shadow-none focus:ring-0", widthClass)}>
         <Badge className={cn("text-xs border cursor-pointer", sc.className)}>{sc.label}</Badge>
       </SelectTrigger>
       <SelectContent>

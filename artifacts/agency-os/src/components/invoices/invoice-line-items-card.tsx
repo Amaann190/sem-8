@@ -38,7 +38,7 @@ export function LineItemsCard({ register, control, fields, append, remove, total
   <Card>
     <CardContent className="p-5">
       {linesLocked && (
-        <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
           This invoice is issued, so its lines, discount and tax cannot be edited. To change them, cancel it (with a reason) and issue a new invoice.
         </div>
       )}
@@ -83,21 +83,21 @@ export function LineItemsCard({ register, control, fields, append, remove, total
                 <tr key={field.id} className="align-middle">
                   <td className="py-2.5 pr-2 text-muted-foreground text-xs font-semibold">{idx + 1}</td>
                   <td className="py-2.5 pr-2">
-                    <Input
+                    <Input aria-label="Description"
                       {...register(`lineItems.${idx}.description`)}
                       placeholder="e.g. Social media management, May"
                       className="text-xs h-9 min-w-[200px]"
                     />
                   </td>
                   <td className="py-2.5 pr-2">
-                    <Input
+                    <Input aria-label="HSN or SAC code"
                       {...register(`lineItems.${idx}.hsnSac`)}
                       placeholder="998361"
                       className="text-xs h-9 font-mono"
                     />
                   </td>
                   <td className="py-2.5 pr-2">
-                    <Input
+                    <Input aria-label="Quantity"
                       type="number"
                       step="any"
                       min={0}
@@ -106,7 +106,7 @@ export function LineItemsCard({ register, control, fields, append, remove, total
                     />
                   </td>
                   <td className="py-2.5 pr-2">
-                    <Input
+                    <Input aria-label="Rate"
                       type="number"
                       step="any"
                       min={0}
@@ -116,7 +116,7 @@ export function LineItemsCard({ register, control, fields, append, remove, total
                     />
                   </td>
                   <td className="py-2.5 pr-2">
-                    <Input
+                    <Input aria-label="Tax percent"
                       type="number"
                       step="any"
                       min={0}
@@ -135,10 +135,10 @@ export function LineItemsCard({ register, control, fields, append, remove, total
                     </td>
                   ) : (
                     <>
-                      <td className="py-2.5 pr-2 text-right text-xs font-mono text-emerald-600 font-medium">
+                      <td className="py-2.5 pr-2 text-right text-xs font-mono text-emerald-700 dark:text-emerald-400 font-medium">
                         {formatNumber(calc?.cgst ?? 0)}
                       </td>
-                      <td className="py-2.5 pr-2 text-right text-xs font-mono text-emerald-600 font-medium">
+                      <td className="py-2.5 pr-2 text-right text-xs font-mono text-emerald-700 dark:text-emerald-400 font-medium">
                         {formatNumber(calc?.sgst ?? 0)}
                       </td>
                     </>
@@ -182,7 +182,7 @@ export function LineItemsCard({ register, control, fields, append, remove, total
 
         <div className="flex items-center gap-2">
           <Label className="text-xs text-muted-foreground shrink-0">Discount (Optional):</Label>
-          <Input
+          <Input aria-label="Discount (Optional)"
             {...register("discount", { valueAsNumber: true })}
             type="number"
             step="any"
@@ -195,7 +195,7 @@ export function LineItemsCard({ register, control, fields, append, remove, total
             name="discountType"
             render={({ field }) => (
               <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger className="w-28 h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Discount type" className="w-28 h-8 text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="FIXED">Fixed ({s})</SelectItem>
                   <SelectItem value="PERCENT">Percent (%)</SelectItem>
@@ -234,11 +234,11 @@ export function LineItemsCard({ register, control, fields, append, remove, total
             </div>
           ) : (
             <>
-              <div className="flex justify-between items-center text-xs text-emerald-600">
+              <div className="flex justify-between items-center text-xs text-emerald-700 dark:text-emerald-400">
                 <span>Central Tax (CGST{rateLabel(true)})</span>
                 <span className="font-mono font-medium">{formatINR(totals.cgst, { currency })}</span>
               </div>
-              <div className="flex justify-between items-center text-xs text-emerald-600">
+              <div className="flex justify-between items-center text-xs text-emerald-700 dark:text-emerald-400">
                 <span>State Tax (SGST{rateLabel(true)})</span>
                 <span className="font-mono font-medium">{formatINR(totals.sgst, { currency })}</span>
               </div>

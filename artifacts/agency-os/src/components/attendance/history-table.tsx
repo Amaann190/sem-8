@@ -88,7 +88,7 @@ export function AttendanceHistoryTable({
               <TableCell>{r.checkOutAt ? format(new Date(r.checkOutAt), "HH:mm") : "—"}</TableCell>
               <TableCell>
                 {(r.breakDurationMin || 0) > 0 ? (
-                  <span className="text-amber-600 dark:text-amber-400 font-medium">{r.breakDurationMin} mins</span>
+                  <span className="text-amber-700 dark:text-amber-400 font-medium">{r.breakDurationMin} mins</span>
                 ) : (
                   "—"
                 )}
@@ -107,7 +107,7 @@ export function AttendanceHistoryTable({
                 <div className="flex flex-col items-end gap-1">
                   <StatusBadge status={r.status} />
                   {r.isLate && r.status !== "ABSENT" && (
-                    <span className="text-[10px] text-rose-500 font-semibold flex items-center gap-0.5">
+                    <span className="text-xs text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-0.5">
                       <AlertTriangle className="h-2.5 w-2.5" /> Late
                     </span>
                   )}

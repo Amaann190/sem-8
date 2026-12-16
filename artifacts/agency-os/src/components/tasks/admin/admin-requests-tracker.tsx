@@ -27,13 +27,13 @@ export function AdminRequestsTracker({ tasks, onEdit }: Props) {
                   <div className="space-y-1 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <TaskApprovalBadge status={task.approvalStatus} />
-                      <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0.5", pc.className)}>
+                      <Badge variant="outline" className={cn("text-xs px-1.5 py-0.5", pc.className)}>
                         {pc.label}
                       </Badge>
                     </div>
                     <h3 className="text-sm font-semibold leading-snug pt-1">{task.title}</h3>
                   </div>
-                  <Button
+                  <Button aria-label="Edit request"
                     size="icon" variant="ghost"
                     className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
                     onClick={() => onEdit(task)}
@@ -49,7 +49,7 @@ export function AdminRequestsTracker({ tasks, onEdit }: Props) {
                     {task.description}
                   </p>
                 )}
-                <div className="space-y-1 text-[11px] text-muted-foreground">
+                <div className="space-y-1 text-xs text-muted-foreground">
                   {task.projectName && (
                     <p className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-semibold text-foreground">Project:</span> {task.projectName}
@@ -66,12 +66,12 @@ export function AdminRequestsTracker({ tasks, onEdit }: Props) {
                   <p><span className="font-semibold text-foreground">Requested At:</span> {formatTaskDateTime(task.requestedAt)}</p>
                   {task.approvalStatus === "REJECTED" && task.rejectionReason && (
                     <div className="mt-2 p-2 rounded bg-rose-50/50 dark:bg-rose-950/10 border border-rose-100 text-rose-700 dark:text-rose-300">
-                      <span className="font-bold block text-[10px] uppercase tracking-wider mb-0.5">Rejection remarks:</span>
+                      <span className="font-bold block text-xs uppercase tracking-wider mb-0.5">Rejection remarks:</span>
                       {task.rejectionReason}
                     </div>
                   )}
                   {(task.approvalStatus === "APPROVED" || task.approvalStatus === "MODIFIED") && task.approvedByName && (
-                    <p className="text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
+                    <p className="text-emerald-700 dark:text-emerald-400 font-semibold mt-1">
                       Approved by {task.approvedByName} {task.approvedAt ? `on ${formatTaskDateTime(task.approvedAt, false)}` : ""}
                     </p>
                   )}

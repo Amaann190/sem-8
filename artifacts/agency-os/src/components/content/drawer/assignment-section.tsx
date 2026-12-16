@@ -25,7 +25,7 @@ export function AssignmentSection({ draft, setField, canManage, users }: Props) 
         <UserCheck className="h-3.5 w-3.5 text-primary" /> Task Assignment & Ownership
       </h3>
       {draft.assigneeId && draft.assigneeId !== "none" && (
-        <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 text-[10px] font-semibold gap-1">
+        <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 text-xs font-semibold gap-1">
           <CheckCircle2 className="h-3 w-3" /> Auto-syncs with Task Board
         </Badge>
       )}
@@ -35,7 +35,7 @@ export function AssignmentSection({ draft, setField, canManage, users }: Props) 
       <div className="flex items-center justify-between">
         <Label className="text-xs font-semibold">Assign Task Directly To</Label>
         {!canManage && (
-          <span className="text-[10px] text-muted-foreground italic font-medium">Manager only</span>
+          <span className="text-xs text-muted-foreground italic font-medium">Manager only</span>
         )}
       </div>
       <Select
@@ -43,7 +43,7 @@ export function AssignmentSection({ draft, setField, canManage, users }: Props) 
         value={draft.assigneeId || "__none__"}
         onValueChange={(val: string) => setField("assigneeId", val === "__none__" ? "" : val)}
       >
-        <SelectTrigger className={cn("text-xs", !canManage && "opacity-75 cursor-not-allowed bg-muted/50")}>
+        <SelectTrigger aria-label="Assign Task Directly To" className={cn("text-xs", !canManage && "opacity-75 cursor-not-allowed bg-muted/50")}>
           <SelectValue placeholder="Select team member to assign…" />
         </SelectTrigger>
         <SelectContent>
@@ -56,11 +56,11 @@ export function AssignmentSection({ draft, setField, canManage, users }: Props) 
         </SelectContent>
       </Select>
       {!canManage ? (
-        <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+        <p className="text-xs text-amber-700 dark:text-amber-400 font-medium">
           Only managers and administrators can assign or unassign team members.
         </p>
       ) : (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Assigning an employee automatically creates and updates a linked task on their Task Board with deadlines synced directly from this post.
         </p>
       )}
@@ -75,7 +75,7 @@ export function AssignmentSection({ draft, setField, canManage, users }: Props) 
         value={draft.publisherId || "__none__"}
         onValueChange={(val: string) => setField("publisherId", val === "__none__" ? "" : val)}
       >
-        <SelectTrigger className={cn("text-xs", !canManage && "opacity-75 cursor-not-allowed bg-muted/50")}>
+        <SelectTrigger aria-label="Publisher / Upload Authority (Who Posts Live)" className={cn("text-xs", !canManage && "opacity-75 cursor-not-allowed bg-muted/50")}>
           <SelectValue placeholder="Select who will upload & post live…" />
         </SelectTrigger>
         <SelectContent>

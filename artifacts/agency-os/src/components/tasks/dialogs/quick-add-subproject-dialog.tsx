@@ -70,7 +70,7 @@ export function QuickAddSubprojectDialog({ open, onOpenChange, project, onCreate
           </p>
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold">Subproject Name *</Label>
-            <Input
+            <Input aria-label="Subproject Name"
               placeholder="e.g. Video Editing, Color Grading, Sprint 1"
               value={name}
               onChange={(e) => setName(e.target.value)}

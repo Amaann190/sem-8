@@ -141,14 +141,14 @@ export function AdminTasksView() {
             <Button variant={viewTab === "pending" ? "secondary" : "ghost"} size="sm" onClick={() => setViewTab("pending")} className={cn(TAB_BUTTON, "relative")} id="admin-tab-pending">
               Approval Queue
               {pendingTasks.length > 0 && (
-                <span className="ml-1.5 bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{pendingTasks.length}</span>
+                <span className="ml-1.5 bg-rose-500 text-white text-xs font-bold px-1.5 py-0.5 rounded-full">{pendingTasks.length}</span>
               )}
             </Button>
             <Button variant={viewTab === "team-workload" ? "secondary" : "ghost"} size="sm" onClick={() => setViewTab("team-workload")} className={cn(TAB_BUTTON, "relative flex items-center gap-1.5")} id="admin-tab-team-workload">
               <Users className="h-3.5 w-3.5 text-primary" />
               Team Workload & Daily Tasks
               {counts.dueToday > 0 && (
-                <span className="ml-1 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">{counts.dueToday} today</span>
+                <span className="ml-1 bg-amber-700 text-white text-xs font-bold px-1.5 py-0.2 rounded-full">{counts.dueToday} today</span>
               )}
             </Button>
             <Button variant={viewTab === "requests" ? "secondary" : "ghost"} size="sm" onClick={() => setViewTab("requests")} className={TAB_BUTTON} id="admin-tab-requests">
@@ -158,7 +158,7 @@ export function AdminTasksView() {
 
           <SearchBar placeholder="Search tasks…" value={searchQuery} onChange={setSearchQuery} className="max-w-xs" />
           <Select value={priorityFilter} onValueChange={(val: string) => setPriorityFilter(val ?? "ALL")}>
-            <SelectTrigger className="w-32">
+            <SelectTrigger aria-label="Priority" className="w-32">
               <SelectValue placeholder="Priority" />
             </SelectTrigger>
             <SelectContent>

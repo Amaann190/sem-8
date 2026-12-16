@@ -124,7 +124,7 @@ export function ContentShareDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-w-[calc(100%-1.5rem)] w-full max-h-[85vh] sm:max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5">
+      <DialogContent className="sm:max-w-2xl max-w-[calc(100%-1.5rem)] w-full max-h-[85dvh] sm:max-h-[90dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5">
         <DialogHeader className="pr-6">
           <DialogTitle className="text-base sm:text-xl font-bold flex items-center gap-2 text-foreground break-words leading-snug">
             <Share2 className="h-5 w-5 text-primary shrink-0" />
@@ -141,7 +141,7 @@ export function ContentShareDialog({
               setShareFormLabel("");
             }}
           >
-            <SelectTrigger disabled={clientsLoading || clients.length === 0}>
+            <SelectTrigger aria-label="Client calendar" disabled={clientsLoading || clients.length === 0}>
               <SelectValue placeholder={clientsLoading ? "Loading clients…" : "Choose a client"} />
             </SelectTrigger>
             <SelectContent>
@@ -151,11 +151,11 @@ export function ContentShareDialog({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Each secure link is limited to one client’s calendar.
           </p>
           {!clientsLoading && clients.length === 0 && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               No clients are available to share. Enable Clients access or add existing client content first.
             </p>
           )}
@@ -172,7 +172,7 @@ export function ContentShareDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
             <div className="space-y-1.5 min-w-0 w-full">
               <Label className="text-xs font-semibold">Link Label</Label>
-              <Input
+              <Input aria-label="Link Label"
                 className="text-xs w-full"
                 placeholder={`${clientName || "Client"} Content Calendar`}
                 value={shareFormLabel}
@@ -181,7 +181,7 @@ export function ContentShareDialog({
             </div>
             <div className="space-y-1.5 min-w-0 w-full">
               <Label className="text-xs font-semibold">Expiration Date (Optional)</Label>
-              <Input
+              <Input aria-label="Expiration Date (Optional)"
                 className="text-xs w-full"
                 type="date"
                 value={shareFormExpiry}
@@ -203,7 +203,7 @@ export function ContentShareDialog({
         <div className="space-y-3 min-w-0 w-full overflow-hidden">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between gap-2 flex-wrap">
             <span>Active Share Link ({existingShares?.length ?? 0})</span>
-            <span className="text-[10px] text-muted-foreground font-normal">No login required for clients</span>
+            <span className="text-xs text-muted-foreground font-normal">No login required for clients</span>
           </h3>
 
           {!clientId ? (
@@ -231,10 +231,10 @@ export function ContentShareDialog({
                           {share.label || "Shared Calendar"}
                         </p>
                         {isRevoked && (
-                          <Badge variant="destructive" className="text-[9px] px-1.5 py-0 shrink-0">Revoked</Badge>
+                          <Badge variant="destructive" className="text-xs px-1.5 py-0 shrink-0">Revoked</Badge>
                         )}
                         {share.expiresAt && (
-                          <Badge variant="outline" className="text-[9px] px-1.5 py-0 shrink-0">
+                          <Badge variant="outline" className="text-xs px-1.5 py-0 shrink-0">
                             Expires: {format(new Date(share.expiresAt), "MMM d, yyyy")}
                           </Badge>
                         )}
@@ -243,7 +243,7 @@ export function ContentShareDialog({
 
                     {/* URL display box with break-all to prevent horizontal overflow */}
                     <div className="bg-slate-100/80 dark:bg-slate-900/90 border border-border/70 rounded-lg p-2 sm:p-2.5 w-full min-w-0 overflow-hidden">
-                      <p className="text-[11px] sm:text-xs text-muted-foreground font-mono break-all select-all leading-normal">
+                      <p className="text-xs sm:text-xs text-muted-foreground font-mono break-all select-all leading-normal">
                         {shareUrl || "Link hidden: only managers can see the share link."}
                       </p>
                     </div>
@@ -257,7 +257,7 @@ export function ContentShareDialog({
                         onClick={() => handleCopy(share.id, shareUrl)}
                         className="h-8 px-2.5 text-xs gap-1.5 flex-1 sm:flex-none"
                       >
-                        {copiedShareId === share.id ? <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
+                        {copiedShareId === share.id ? <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
                         Copy Link
                       </Button>
 
@@ -278,7 +278,7 @@ export function ContentShareDialog({
                         variant="ghost"
                         onClick={() => handleToggleRevokeShare(share.id, isRevoked)}
                         disabled={shareActions.setRevoked.isPending}
-                        className={cn("h-8 px-2.5 text-xs gap-1.5 flex-1 sm:flex-none", isRevoked ? "text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" : "text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30")}
+                        className={cn("h-8 px-2.5 text-xs gap-1.5 flex-1 sm:flex-none", isRevoked ? "text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" : "text-amber-700 dark:text-amber-400 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30")}
                       >
                         <Power className="h-3.5 w-3.5 shrink-0" />
                         {isRevoked ? "Enable" : "Revoke"}
@@ -294,7 +294,7 @@ export function ContentShareDialog({
                         Open
                       </a>
 
-                      <Button
+                      <Button aria-label="Delete Share Link"
                         size="sm"
                         variant="ghost"
                         disabled={shareActions.remove.isPending}

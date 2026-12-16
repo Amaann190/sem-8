@@ -164,7 +164,7 @@ export default function AttendancePage() {
             />
             {isUserAdminOrManager && (
               <Select value={selectedUserId} onValueChange={setSelectedUserId}>
-                <SelectTrigger className="h-8 text-xs w-52 bg-background">
+                <SelectTrigger aria-label="All Team Members" className="h-8 text-xs w-52 bg-background">
                   <SelectValue placeholder="All Team Members" />
                 </SelectTrigger>
                 <SelectContent>

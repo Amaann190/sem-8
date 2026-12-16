@@ -20,6 +20,7 @@ import { ensureCompanySettings } from "@/hooks/use-company-settings";
 import { QuotationEditor } from "@/components/quotations/quotation-editor";
 import { STATUS_CONFIG } from "@/components/quotations/quotation-helpers";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { clickableRow } from "@/lib/a11y";
 
 export default function QuotationsPage() {
   const qc = useQueryClient();
@@ -109,7 +110,7 @@ export default function QuotationsPage() {
       </div>
 
       <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v ?? "ALL")}>
-        <SelectTrigger className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
+        <SelectTrigger aria-label="Status" className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
         <SelectContent>
           <SelectItem value="ALL">All Statuses</SelectItem>
           {Object.entries(STATUS_CONFIG).map(([k, v]) => (
@@ -155,7 +156,7 @@ export default function QuotationsPage() {
                   <tr
                     key={q.id}
                     className="hover:bg-muted/20 transition-colors cursor-pointer"
-                    onClick={() => { setEditingRow(q); setView("editor"); }}
+                    {...clickableRow(() => { setEditingRow(q); setView("editor"); })}
                   >
                     <td className="px-4 py-3 font-medium font-mono text-xs">{q.number ?? "—"}</td>
                     <td className="px-4 py-3">{q.clientName ?? "—"}</td>
@@ -172,7 +173,7 @@ export default function QuotationsPage() {
                           if (v && v !== q.status && !updateMutation.isPending) updateMutation.mutate({ id: q.id, data: { status: v } });
                         }}
                       >
-                        <SelectTrigger className="h-7 text-xs w-32 border-0 bg-transparent p-0 shadow-none focus:ring-0">
+                        <SelectTrigger aria-label="Quotation status" className="h-7 text-xs w-32 border-0 bg-transparent p-0 shadow-none focus:ring-0">
                           <Badge variant="secondary" className={cn("text-xs cursor-pointer", sc.className)}>
                             {sc.label}
                           </Badge>
@@ -207,7 +208,7 @@ export default function QuotationsPage() {
                             </Button>
                           </>
                         )}
-                        <Button
+                        <Button aria-label="Download PDF"
                           size="icon" variant="ghost" className="h-7 w-7"
                           title="Download PDF"
                           onClick={async () => {

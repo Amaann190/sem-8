@@ -7761,7 +7761,7 @@ clientId?: string;
 
 export type ListInvoicesParams = {
 /**
- * Page size (1-500). Omit to get every invoice.
+ * Page size (1-200). Omit to get every invoice.
  */
 limit?: number;
 offset?: number;
@@ -8098,6 +8098,15 @@ export type ListAttachmentsParams = {
  */
 entityType: string;
 entityId: string;
+};
+
+export type UploadAttachmentParams = {
+entityType: string;
+entityId: string;
+};
+
+export type UploadAttachmentBody = {
+  file?: string;
 };
 
 export type UploadFileBody = {

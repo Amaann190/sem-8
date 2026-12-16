@@ -33,6 +33,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Calendar, Plus, Check, X, User } from "lucide-react";
 import { format, differenceInCalendarDays } from "date-fns";
 import { useForm, Controller } from "react-hook-form";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 /** The API rejects ranges longer than this (routes/leaves.ts MAX_LEAVE_RANGE_DAYS). */
 const MAX_LEAVE_RANGE_DAYS = 60;
@@ -51,9 +52,9 @@ const LEAVE_TYPE_MAP: Record<string, string> = {
 };
 
 const LEAVE_STATUS_MAP: Record<string, { label: string; className: string }> = {
-  PENDING: { label: "Pending", className: "bg-amber-100 text-amber-700 border-amber-200" },
-  APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-700 border-emerald-200" },
-  REJECTED: { label: "Rejected", className: "bg-rose-100 text-rose-700 border-rose-200" },
+  PENDING: { label: "Pending", className: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" },
+  APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
+  REJECTED: { label: "Rejected", className: "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30" },
 };
 
 export default function LeavesPage() {
@@ -65,7 +66,7 @@ export default function LeavesPage() {
   const isUserAdminOrManager = canManageModule(user, "leaves") || canManageModule(user, "leave");
 
   // List of current user's leave requests
-  const { data: myLeaves, isLoading: myLeavesLoading } = useListLeaveRequests(
+  const { data: myLeaves, isLoading: myLeavesLoading, isError: myLeavesError, error: myLeavesErr, refetch: refetchMyLeaves } = useListLeaveRequests(
     { userId: user?.id },
     {
       query: {
@@ -76,7 +77,7 @@ export default function LeavesPage() {
   );
 
   // List of all leave requests (for approvals tab)
-  const { data: allLeaves, isLoading: allLeavesLoading } = useListLeaveRequests(
+  const { data: allLeaves, isLoading: allLeavesLoading, isError: allLeavesError, error: allLeavesErr, refetch: refetchAllLeaves } = useListLeaveRequests(
     { status: "PENDING" },
     {
       query: {
@@ -203,7 +204,9 @@ export default function LeavesPage() {
               <CardTitle className="text-base font-semibold">Leave History</CardTitle>
             </CardHeader>
             <CardContent>
-              {myLeavesLoading ? (
+              {myLeavesError && !myLeaves ? (
+                <LoadErrorState title="Could not load your leave requests" error={myLeavesErr} onRetry={() => void refetchMyLeaves()} />
+              ) : myLeavesLoading ? (
                 <div className="space-y-2">
                   {Array.from({ length: 4 }).map((_, i) => (
                     <Skeleton key={i} className="h-10 w-full" />
@@ -227,7 +230,7 @@ export default function LeavesPage() {
                   </TableHeader>
                   <TableBody>
                     {(myLeaves ?? []).map((l) => {
-                      const statusInfo = LEAVE_STATUS_MAP[l.status ?? "PENDING"] ?? { label: l.status, className: "bg-slate-100 text-slate-800" };
+                      const statusInfo = LEAVE_STATUS_MAP[l.status ?? "PENDING"] ?? { label: l.status, className: "bg-slate-100 text-slate-800 dark:bg-slate-500/15 dark:text-slate-300" };
                       const days = calculateDays(l.startDate, l.endDate);
                       return (
                         <TableRow key={l.id}>
@@ -264,7 +267,9 @@ export default function LeavesPage() {
                 <CardDescription>Review and action leave requests submitted by staff members</CardDescription>
               </CardHeader>
               <CardContent>
-                {allLeavesLoading ? (
+                {allLeavesError && !allLeaves ? (
+                  <LoadErrorState title="Could not load pending approvals" error={allLeavesErr} onRetry={() => void refetchAllLeaves()} />
+                ) : allLeavesLoading ? (
                   <div className="space-y-2">
                     {Array.from({ length: 3 }).map((_, i) => (
                       <Skeleton key={i} className="h-12 w-full" />
@@ -303,23 +308,23 @@ export default function LeavesPage() {
                             </TableCell>
                             <TableCell className="text-right">
                               <div className="flex justify-end gap-1.5">
-                                <Button
+                                <Button aria-label="Approve leave request"
                                   size="sm"
                                   variant="ghost"
                                   onClick={() => handleApprove(l.id)}
                                   disabled={reviewBusy}
-                                  className="h-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
+                                  className="h-8 text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50"
                                   title={reviewingId === l.id ? "Working..." : "Approve"}
                                   data-testid={`approve-leave-${l.id}`}
                                 >
                                   <Check className="h-4 w-4" />
                                 </Button>
-                                <Button
+                                <Button aria-label="Reject leave request"
                                   size="sm"
                                   variant="ghost"
                                   onClick={() => handleReject(l.id)}
                                   disabled={reviewBusy}
-                                  className="h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                                  className="h-8 text-rose-700 dark:text-rose-400 hover:text-rose-700 hover:bg-rose-50"
                                   title={reviewingId === l.id ? "Working..." : "Reject"}
                                   data-testid={`reject-leave-${l.id}`}
                                 >
@@ -353,7 +358,7 @@ export default function LeavesPage() {
                 name="type"
                 render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger data-testid="leave-type-select"><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label="Leave Type" data-testid="leave-type-select"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="CASUAL">Casual Leave</SelectItem>
                       <SelectItem value="SICK">Sick Leave</SelectItem>
@@ -364,10 +369,10 @@ export default function LeavesPage() {
                 )}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Start Date</Label>
-                <Input
+                <Input aria-label="Start Date"
                   {...register("startDate", { required: "Required", deps: ["endDate"] })}
                   type="date"
                   aria-invalid={!!errors.startDate}
@@ -377,7 +382,7 @@ export default function LeavesPage() {
               </div>
               <div className="space-y-1.5">
                 <Label>End Date</Label>
-                <Input
+                <Input aria-label="End Date"
                   {...register("endDate", { required: "Required", validate: validateEnd })}
                   type="date"
                   aria-invalid={!!errors.endDate}
@@ -388,7 +393,7 @@ export default function LeavesPage() {
             </div>
             <div className="space-y-1.5">
               <Label>Reason</Label>
-              <Textarea
+              <Textarea aria-label="Reason"
                 {...register("reason")}
                 placeholder="Reason for leave request..."
                 rows={3}

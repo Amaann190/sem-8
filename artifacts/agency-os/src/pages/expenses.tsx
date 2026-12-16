@@ -252,28 +252,28 @@ export default function ExpensesPage() {
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Total Expenses</p>
                 <p className="text-xl font-bold font-mono mt-1">{formatINR((summary?.totalExpenses ?? 0))}</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">{summary?.count ?? 0} total claims</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{summary?.count ?? 0} total claims</p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Approved Spends</p>
-                <p className="text-xl font-bold font-mono mt-1 text-emerald-600">{formatINR((summary?.approvedExpenses ?? 0))}</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">Ready for payroll / audit</p>
+                <p className="text-xl font-bold font-mono mt-1 text-emerald-700 dark:text-emerald-400">{formatINR((summary?.approvedExpenses ?? 0))}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Ready for payroll / audit</p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Pending Approval</p>
-                <p className="text-xl font-bold font-mono mt-1 text-amber-600">{formatINR((summary?.pendingExpenses ?? 0))}</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">Awaiting manager review</p>
+                <p className="text-xl font-bold font-mono mt-1 text-amber-700 dark:text-amber-400">{formatINR((summary?.pendingExpenses ?? 0))}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Awaiting manager review</p>
               </CardContent>
             </Card>
             <Card className="border-l-4 border-l-primary">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Eligible GST ITC</p>
                 <p className="text-xl font-bold font-mono mt-1 text-primary">{formatINR((summary?.totalItcClaimable ?? 0))}</p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">Input Tax Credit claimable</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Input Tax Credit claimable</p>
               </CardContent>
             </Card>
           </>
@@ -283,7 +283,7 @@ export default function ExpensesPage() {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-44"><SelectValue placeholder="Status Filter" /></SelectTrigger>
+          <SelectTrigger aria-label="Status Filter" className="w-44"><SelectValue placeholder="Status Filter" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All Statuses</SelectItem>
             <SelectItem value="SUBMITTED">Pending Approval</SelectItem>
@@ -294,7 +294,7 @@ export default function ExpensesPage() {
         </Select>
 
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-56"><SelectValue placeholder="Category Filter" /></SelectTrigger>
+          <SelectTrigger aria-label="Category Filter" className="w-56"><SelectValue placeholder="Category Filter" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All Categories</SelectItem>
             {Object.entries(CATEGORY_MAP).map(([key, val]) => (
@@ -361,7 +361,7 @@ export default function ExpensesPage() {
                         </p>
                       )}
                       {exp.receiptReference && (
-                        <p className="text-[11px] text-primary truncate mt-0.5">
+                        <p className="text-xs text-primary truncate mt-0.5">
                           Receipt: {exp.receiptReference}
                         </p>
                       )}
@@ -370,10 +370,10 @@ export default function ExpensesPage() {
                       {formatINR(Number(exp.amount))}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-xs whitespace-nowrap">
-                      <span className={cn(exp.itcEligible ? "text-emerald-600 font-semibold" : "text-muted-foreground")}>
+                      <span className={cn(exp.itcEligible ? "text-emerald-700 dark:text-emerald-400 font-semibold" : "text-muted-foreground")}>
                         {formatINR(Number(exp.taxAmount))}
                       </span>
-                      {exp.itcEligible && <span className="block text-[10px] text-emerald-600">ITC Claimable</span>}
+                      {exp.itcEligible && <span className="block text-xs text-emerald-700 dark:text-emerald-400">ITC Claimable</span>}
                     </td>
                     <td className="px-4 py-3 text-center whitespace-nowrap">
                       <Badge variant="outline" className={cn("text-xs border-0 font-medium", st.className)}>
@@ -384,11 +384,11 @@ export default function ExpensesPage() {
                       <div className="flex items-center justify-end gap-1">
                         {canManage && exp.status === "SUBMITTED" && (
                           <>
-                            <Button size="sm" variant="ghost" className="h-7 text-xs text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 gap-1"
+                            <Button size="sm" variant="ghost" className="h-7 text-xs text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 gap-1"
                               disabled={busyId === exp.id} onClick={() => approveExpense(exp.id)}>
                               <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                             </Button>
-                            <Button size="sm" variant="ghost" className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 gap-1"
+                            <Button size="sm" variant="ghost" className="h-7 text-xs text-rose-700 dark:text-rose-400 hover:text-rose-700 hover:bg-rose-50 gap-1"
                               disabled={busyId === exp.id} onClick={() => { setRejectId(exp.id); setRejectionReason(""); }}>
                               <XCircle className="h-3.5 w-3.5" /> Reject
                             </Button>
@@ -420,7 +420,7 @@ export default function ExpensesPage() {
 
       {/* Log Expense Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Receipt className="h-5 w-5 text-primary" /> Log Agency / Employee Expense
@@ -428,11 +428,11 @@ export default function ExpensesPage() {
           </DialogHeader>
 
           <form onSubmit={handleCreate} className="space-y-4 mt-2">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Category *</Label>
                 <Select value={category} onValueChange={setCategory}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Category"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(CATEGORY_MAP).map(([k, v]) => (
                       <SelectItem key={k} value={k}>{v.icon} {v.label}</SelectItem>
@@ -443,13 +443,13 @@ export default function ExpensesPage() {
 
               <div className="space-y-1.5">
                 <Label>Spend Date *</Label>
-                <Input type="date" value={spendDate} onChange={e => setSpendDate(e.target.value)} required />
+                <Input aria-label="Spend Date" type="date" value={spendDate} onChange={e => setSpendDate(e.target.value)} required />
               </div>
             </div>
 
             <div className="space-y-1.5">
               <Label>Description *</Label>
-              <Input
+              <Input aria-label="Description"
                 placeholder="e.g. Flight tickets to Mumbai for client shoot, Uber conveyance, lunch with client"
                 value={description}
                 onChange={e => setDescription(e.target.value)}
@@ -457,10 +457,10 @@ export default function ExpensesPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Total Amount (₹ incl. GST) *</Label>
-                <Input
+                <Input aria-label="Total Amount (₹ incl. GST)"
                   type="number"
                   step="0.01"
                   min="1"
@@ -475,7 +475,7 @@ export default function ExpensesPage() {
               <div className="space-y-1.5">
                 <Label>GST Rate (%)</Label>
                 <Select value={taxPercent} onValueChange={setTaxPercent}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="GST Rate (%)"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="0">0% (Nil / Exempt)</SelectItem>
                     <SelectItem value="5">5% (Transport / Food)</SelectItem>
@@ -495,26 +495,26 @@ export default function ExpensesPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Estimated GST Input Tax Credit (ITC):</span>
-                  <span className="font-mono font-bold text-emerald-600">{formatINR(estTax)}</span>
+                  <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{formatINR(estTax)}</span>
                 </div>
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Vendor Name</Label>
-                <Input placeholder="e.g. IndiGo Airlines, Taj Catering, Camera Rentals" value={vendorName} onChange={e => setVendorName(e.target.value)} />
+                <Input aria-label="Vendor Name" placeholder="e.g. IndiGo Airlines, Taj Catering, Camera Rentals" value={vendorName} onChange={e => setVendorName(e.target.value)} />
               </div>
 
               <div className="space-y-1.5">
                 <Label>Vendor GSTIN</Label>
-                <Input placeholder="15-character GSTIN" value={vendorGstin} aria-invalid={gstinInvalid} className="font-mono" onChange={e => setVendorGstin(e.target.value)} />
+                <Input aria-label="Vendor GSTIN" placeholder="15-character GSTIN" value={vendorGstin} aria-invalid={gstinInvalid} className="font-mono" onChange={e => setVendorGstin(e.target.value)} />
               </div>
             </div>
 
             <div className="space-y-1.5">
               <Label>Receipt Ref / Invoice Number / Bill URL</Label>
-              <Input placeholder="e.g. REC-9843 or Google Drive Link" value={receiptReference} onChange={e => setReceiptReference(e.target.value)} />
+              <Input aria-label="Receipt Ref / Invoice Number / Bill URL" placeholder="e.g. REC-9843 or Google Drive Link" value={receiptReference} onChange={e => setReceiptReference(e.target.value)} />
             </div>
 
             <div className="flex flex-col gap-2 pt-1">
@@ -530,7 +530,7 @@ export default function ExpensesPage() {
 
             <div className="space-y-1.5">
               <Label>Internal Notes</Label>
-              <Textarea rows={2} placeholder="Any additional context for accountant..." value={notes} onChange={e => setNotes(e.target.value)} />
+              <Textarea aria-label="Internal Notes" rows={2} placeholder="Any additional context for accountant..." value={notes} onChange={e => setNotes(e.target.value)} />
             </div>
 
             <DialogFooter className="pt-2">
@@ -549,7 +549,7 @@ export default function ExpensesPage() {
           </DialogHeader>
           <div className="space-y-3 mt-2">
             <Label>Reason for rejection *</Label>
-            <Input
+            <Input aria-label="Reason for rejection"
               placeholder="e.g. Missing valid GST receipt, exceeds budget limit"
               value={rejectionReason}
               aria-invalid={rejectionReason !== "" && !rejectionReason.trim()}

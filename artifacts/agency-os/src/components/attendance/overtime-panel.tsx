@@ -110,7 +110,7 @@ export function OvertimePanel({
       <CardHeader className="pb-3 flex flex-row items-center justify-between flex-wrap gap-2">
         <div>
           <CardTitle className="text-base font-semibold flex items-center gap-2">
-            <Timer className="h-4 w-4 text-violet-500" /> {title}
+            <Timer className="h-4 w-4 text-violet-600 dark:text-violet-400" /> {title}
           </CardTitle>
           <p className="text-xs text-muted-foreground mt-0.5">
             {canReview
@@ -127,7 +127,7 @@ export function OvertimePanel({
             className="h-8 rounded-md border border-border bg-background px-2 text-xs font-semibold"
           />
           <Select value={status} onValueChange={(v) => setStatus(v ?? "ALL")}>
-            <SelectTrigger className="h-8 text-xs w-36 bg-background"><SelectValue placeholder="Status" /></SelectTrigger>
+            <SelectTrigger aria-label="Status" className="h-8 text-xs w-36 bg-background"><SelectValue placeholder="Status" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All statuses</SelectItem>
               <SelectItem value="PENDING">Pending</SelectItem>
@@ -172,7 +172,7 @@ export function OvertimePanel({
                     <TableCell className="whitespace-nowrap font-medium">
                       {format(new Date(`${r.date}T00:00:00`), "MMM dd, yyyy")}
                     </TableCell>
-                    {canReview && <TableCell className="font-semibold">{r.userName}{own && <span className="ml-1 text-[10px] text-muted-foreground">(you)</span>}</TableCell>}
+                    {canReview && <TableCell className="font-semibold">{r.userName}{own && <span className="ml-1 text-xs text-muted-foreground">(you)</span>}</TableCell>}
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                       {r.overtimeCheckInAt
                         ? `${format(new Date(r.overtimeCheckInAt), "HH:mm")} - ${r.overtimeCheckOutAt ? format(new Date(r.overtimeCheckOutAt), "HH:mm") : "working"}`
@@ -210,7 +210,7 @@ export function OvertimePanel({
                             </Button>
                           </div>
                         ) : own && st === "PENDING" ? (
-                          <span className="text-[11px] text-muted-foreground">Needs another manager</span>
+                          <span className="text-xs text-muted-foreground">Needs another manager</span>
                         ) : null}
                       </TableCell>
                     )}

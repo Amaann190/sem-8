@@ -17,6 +17,7 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission, requireAnyPermission, canManageProjectWorkspace, isManagerRole } from "../middleware/auth";
 import { NotificationService } from "../services/notificationService";
+import { parseOptInPage, setTotalCount } from "../lib/pagination";
 
 const router = Router();
 
@@ -82,7 +83,15 @@ function sanitizeProject(body: any, isUpdate = false) {
 }
 
 router.get("/", requirePermission("projects.view"), asyncHandler(async (req, res) => {
-  const userId = (req as any).userId;
+  // Optional filter (FA-33) and paging; without them every project comes back as before.
+  const clientIdFilter = typeof req.query.clientId === "string" ? req.query.clientId : "";
+  if (clientIdFilter && !isValidUUID(clientIdFilter)) {
+    throw createError("clientId must be a valid id", 400, "VALIDATION_ERROR", "clientId");
+  }
+  const where = clientIdFilter
+    ? and(isNull(clientsTable.deletedAt), eq(projectsTable.clientId, clientIdFilter))
+    : isNull(clientsTable.deletedAt);
+  const page = parseOptInPage(req);
 
   const query = db
     .select({
@@ -114,14 +123,26 @@ router.get("/", requirePermission("projects.view"), asyncHandler(async (req, res
     .from(projectsTable)
     .leftJoin(clientsTable, eq(projectsTable.clientId, clientsTable.id))
     .leftJoin(assignedUserTable, eq(projectsTable.assignedTo, assignedUserTable.id))
-    .where(isNull(clientsTable.deletedAt))
+    .where(where)
     .orderBy(
       sql`CASE WHEN ${projectsTable.dueDate} IS NULL THEN 1 ELSE 0 END`,
       projectsTable.dueDate,
-      desc(projectsTable.createdAt)
-    );
+      desc(projectsTable.createdAt),
+      projectsTable.id,
+    )
+    .$dynamic();
 
-  const rows = await query;
+  const rows = await (page.requested ? query.limit(page.limit).offset(page.offset) : query);
+  if (page.requested) {
+    const [counted] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(projectsTable)
+      .leftJoin(clientsTable, eq(projectsTable.clientId, clientsTable.id))
+      .where(where);
+    setTotalCount(res, Number(counted?.total ?? 0));
+  } else {
+    setTotalCount(res, rows.length);
+  }
   return res.json(rows);
 }));
 

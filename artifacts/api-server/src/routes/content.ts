@@ -31,6 +31,17 @@ import { APPROVABLE_FROM, assertApprovable, assertContentStatusChange } from "..
 
 const router = Router();
 
+/** Explains why a conditional approve/reject matched no row: 404 for an unknown post, else the stage gate's 409. */
+async function throwNotApprovable(contentId: string, action: string): Promise<never> {
+  const [current] = await db
+    .select({ status: contentPostsTable.status })
+    .from(contentPostsTable)
+    .where(eq(contentPostsTable.id, contentId));
+  if (!current) throw createError("Not found", 404);
+  assertApprovable(current.status, action);
+  throw createError("The post changed while it was being updated; reload it and try again", 409, "CONFLICT");
+}
+
 export function isManagerOrAdmin(
   systemRole?: string | null,
   isDelegatedAdmin?: boolean,
@@ -1215,7 +1226,13 @@ router.delete("/:id", requirePermission("content.delete"), asyncHandler(async (r
 
   await db.delete(contentPostsTable).where(eq(contentPostsTable.id, contentId));
   if (existing?.linkedTaskId) {
-    await db.delete(tasksTable).where(eq(tasksTable.id, existing.linkedTaskId)).catch(() => {});
+    // The linked production task goes with the post; tasks are soft-deleted (D-07).
+    const now = new Date();
+    await db
+      .update(tasksTable)
+      .set({ deletedAt: now, deletedBy: (req as any).userId ?? null, updatedAt: now })
+      .where(and(eq(tasksTable.id, existing.linkedTaskId), isNull(tasksTable.deletedAt)))
+      .catch(() => {});
   }
   return res.status(204).send();
 }));
@@ -1281,7 +1298,11 @@ router.post("/:id/client-approve", requirePermission("content.edit"), asyncHandl
 
   const userId = (req as any).userId ?? null;
   const contentId = req.params.id as string;
+  if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
 
+  // Stage gate: only a post that is IN_REVIEW can be approved on the client's behalf. The update is conditional,
+  // so a published, scheduled or cancelled post is never pulled back to ADMIN_APPROVED and two racing calls
+  // cannot both pass.
   const [row] = await db
     .update(contentPostsTable)
     .set({
@@ -1295,10 +1316,10 @@ router.post("/:id/client-approve", requirePermission("content.edit"), asyncHandl
       needsRevision: "false",
       rejectionNote: null,
     } as any)
-    .where(eq(contentPostsTable.id, contentId))
+    .where(and(eq(contentPostsTable.id, contentId), inArray(contentPostsTable.status, [...APPROVABLE_FROM])))
     .returning();
 
-  if (!row) throw createError("Not found", 404);
+  if (!row) await throwNotApprovable(contentId, "approved by the client");
 
   // Notify Admins & Managers
   await NotificationService.notifyAdminsAndManagers({
@@ -1358,6 +1379,9 @@ router.post("/:id/approve", requirePermission("content.edit"), asyncHandler(asyn
   }
 
   const userId = (req as any).userId ?? null;
+  const contentId = req.params.id as string;
+  if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
+  // Stage gate: same as client-approve and batch-approve, only an IN_REVIEW post can be approved.
   const [row] = await db
     .update(contentPostsTable)
     .set({
@@ -1369,9 +1393,9 @@ router.post("/:id/approve", requirePermission("content.edit"), asyncHandler(asyn
       internalApprovedBy: userId,
       internalApprovedAt: new Date(),
     } as any)
-    .where(eq(contentPostsTable.id, req.params.id as string))
+    .where(and(eq(contentPostsTable.id, contentId), inArray(contentPostsTable.status, [...APPROVABLE_FROM])))
     .returning();
-  if (!row) throw createError("Not found", 404);
+  if (!row) await throwNotApprovable(contentId, "approved");
   return res.json(row);
 }));
 
@@ -1384,7 +1408,14 @@ router.post("/:id/reject", requirePermission("content.edit"), asyncHandler(async
     throw createError("Forbidden: Content rejection can only be done by a manager or administrator", 403);
   }
 
-  const { note } = req.body as { note?: string };
+  const { note } = (req.body || {}) as { note?: string };
+  const contentId = req.params.id as string;
+  if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
+  if (note !== undefined && note !== null && (typeof note !== "string" || note.length > 2000)) {
+    throw createError("note must be text of at most 2000 characters", 400, "VALIDATION_ERROR", "note");
+  }
+  // Stage gate: a rejection only makes sense while the post is waiting for approval (IN_REVIEW). A post that is
+  // still being produced, or one that is already published / posted / completed / cancelled, is not rejected.
   const [row] = await db
     .update(contentPostsTable)
     .set({
@@ -1392,9 +1423,9 @@ router.post("/:id/reject", requirePermission("content.edit"), asyncHandler(async
       internalApprovalStatus: "REJECTED",
       rejectionNote: note ?? null,
     } as any)
-    .where(eq(contentPostsTable.id, req.params.id as string))
+    .where(and(eq(contentPostsTable.id, contentId), inArray(contentPostsTable.status, [...APPROVABLE_FROM])))
     .returning();
-  if (!row) throw createError("Not found", 404);
+  if (!row) await throwNotApprovable(contentId, "rejected");
   return res.json(row);
 }));
 

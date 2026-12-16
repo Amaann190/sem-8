@@ -59,7 +59,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center premium-gradient-bg p-4">
+    <div className="min-h-dvh flex items-center justify-center premium-gradient-bg p-4">
       <div className="w-full max-w-md space-y-6 animated-fade-in">
         <div className="flex justify-center pb-2">
           <CompanyLogo variant="login" size={60} />
@@ -120,7 +120,11 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            <div className="mt-4 text-center text-sm text-muted-foreground">
+            <p className="mt-4 text-center text-xs text-muted-foreground">
+              Forgot your password? Ask your administrator to reset it for you.
+            </p>
+
+            <div className="mt-3 text-center text-sm text-muted-foreground">
               Don't have an account?{" "}
               <button
                 type="button"

@@ -1,7 +1,7 @@
 import { hash, compare } from "bcryptjs";
 import { db } from "@workspace/db";
 import { usersTable, holidaysTable } from "@workspace/db/schema";
-import { and, eq, isNull, like, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { logger, dbLogger } from "./logger";
 import { syncAllUsers } from "../services/userService";
 
@@ -163,7 +163,7 @@ export async function seedHolidays(now: Date = new Date()): Promise<number[]> {
     const existing = await db
       .select({ id: holidaysTable.id })
       .from(holidaysTable)
-      .where(like(holidaysTable.date, `${y}-%`))
+      .where(and(gte(holidaysTable.date, `${y}-01-01`), lte(holidaysTable.date, `${y}-12-31`)))
       .limit(1);
     if (existing.length > 0) continue;
     await db

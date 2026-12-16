@@ -27,12 +27,12 @@ export function DecisionPane() {
           {/* Pre-Flight Quality Check (QC) Bar */}
           <div className="border rounded-xl p-3 bg-background/50 space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Pre-Flight QC Bar</span>
+          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Pre-Flight QC Bar</span>
           <Button
             size="sm"
             variant="ghost"
             onClick={actions.passAllQc}
-            className="h-5 text-[10px] px-1.5 text-primary hover:bg-primary/10 font-bold"
+            className="h-5 text-xs px-1.5 text-primary hover:bg-primary/10 font-bold"
           >
             Pass All
           </Button>
@@ -53,13 +53,13 @@ export function DecisionPane() {
                 type="button"
                 onClick={() => actions.toggleQcItem(qc.key)}
                 className={cn(
-                  "flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-medium border text-left transition-colors",
+                  "flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border text-left transition-colors",
                   isChecked
                     ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold"
                     : "bg-card border-border/70 text-muted-foreground hover:bg-muted"
                 )}
               >
-                {isChecked ? <Check className="h-3 w-3 text-emerald-600 shrink-0" /> : <div className="h-2 w-2 rounded-full bg-muted-foreground/30 shrink-0" />}
+                {isChecked ? <Check className="h-3 w-3 text-emerald-700 dark:text-emerald-400 shrink-0" /> : <div className="h-2 w-2 rounded-full bg-muted-foreground/30 shrink-0" />}
                 <span className="truncate">{qc.label}</span>
               </button>
             );
@@ -70,11 +70,11 @@ export function DecisionPane() {
           {/* Smart Revision Routing Box with 1-Click Feedback Chips */}
       <div className="border rounded-xl p-3 bg-background/50 space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+          <span className="text-xs font-bold uppercase tracking-wider text-rose-700 dark:text-rose-400">
             Request Changes & Route
           </span>
           {pendingPin && (
-            <span className="text-[10px] bg-rose-500/10 text-rose-600 px-1.5 py-0.5 rounded font-bold">
+            <span className="text-xs bg-rose-500/10 text-rose-700 dark:text-rose-400 px-1.5 py-0.5 rounded font-bold">
               Pin @ {formatClock(pendingPin.timeSec)}
             </span>
           )}
@@ -94,14 +94,14 @@ export function DecisionPane() {
               key={chip}
               type="button"
               onClick={() => setRevisionNote(prev => prev ? `${prev}, ${chip}` : chip)}
-              className="text-[10px] px-1.5 py-0.5 rounded bg-muted hover:bg-primary/10 hover:text-primary transition-colors border border-border/50 text-muted-foreground"
+              className="text-xs px-1.5 py-0.5 rounded bg-muted hover:bg-primary/10 hover:text-primary transition-colors border border-border/50 text-muted-foreground"
             >
               + {chip}
             </button>
           ))}
         </div>
 
-        <Textarea
+        <Textarea aria-label="Review feedback notes"
           placeholder="Type feedback notes (Click video to auto-insert exact timestamp @00:14)..."
           value={revisionNote}
           onChange={(e) => setRevisionNote(e.target.value)}
@@ -109,14 +109,14 @@ export function DecisionPane() {
         />
 
         <div className="space-y-1.5 pt-0.5">
-          <span className="text-[10px] font-medium text-muted-foreground">Route Revision Directly To:</span>
+          <span className="text-xs font-medium text-muted-foreground">Route Revision Directly To:</span>
           <div className="grid grid-cols-3 gap-1">
             <Button
               size="sm"
               variant="outline"
               onClick={() => actions.routeRevision("EDITOR")}
               disabled={isSubmitting}
-              className="h-7 text-[10px] px-1 border-rose-300 hover:bg-rose-50 text-rose-700 dark:text-rose-300 font-medium"
+              className="h-7 text-xs px-1 border-rose-300 hover:bg-rose-50 text-rose-700 dark:text-rose-300 font-medium"
             >
               <Scissors className="h-3 w-3 mr-1" /> Editor
             </Button>
@@ -125,7 +125,7 @@ export function DecisionPane() {
               variant="outline"
               onClick={() => actions.routeRevision("VIDEOGRAPHER")}
               disabled={isSubmitting}
-              className="h-7 text-[10px] px-1 border-orange-300 hover:bg-orange-50 text-orange-700 dark:text-orange-300 font-medium"
+              className="h-7 text-xs px-1 border-orange-300 hover:bg-orange-50 text-orange-700 dark:text-orange-300 font-medium"
             >
               <Camera className="h-3 w-3 mr-1" /> Reshoot
             </Button>
@@ -134,7 +134,7 @@ export function DecisionPane() {
               variant="outline"
               onClick={() => actions.routeRevision("STRATEGIST")}
               disabled={isSubmitting}
-              className="h-7 text-[10px] px-1 border-blue-300 hover:bg-blue-50 text-blue-700 dark:text-blue-300 font-medium"
+              className="h-7 text-xs px-1 border-blue-300 hover:bg-blue-50 text-blue-700 dark:text-blue-300 font-medium"
             >
               <FileText className="h-3 w-3 mr-1" /> Script Fix
             </Button>
@@ -144,15 +144,15 @@ export function DecisionPane() {
 
           {/* Team Assignees & Handoff Card */}
       <div className="border rounded-xl p-3 bg-background/50 space-y-2.5">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Role Assignments</span>
+        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Role Assignments</span>
         <div className="space-y-2 text-xs">
           <div>
-            <span className="text-[10px] text-muted-foreground block mb-0.5">Strategist / Scriptwriter:</span>
+            <span className="text-xs text-muted-foreground block mb-0.5">Strategist / Scriptwriter:</span>
             <Select
               value={activePost.ideationAssignedTo || "UNASSIGNED"}
               onValueChange={(v: string) => actions.assignRole("ideationAssignedTo", v)}
             >
-              <SelectTrigger className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Strategist" /></SelectTrigger>
+              <SelectTrigger aria-label="Assign Strategist" className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Strategist" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
                 {users.map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
@@ -161,12 +161,12 @@ export function DecisionPane() {
           </div>
 
           <div>
-            <span className="text-[10px] text-muted-foreground block mb-0.5">Videographer (Shoot):</span>
+            <span className="text-xs text-muted-foreground block mb-0.5">Videographer (Shoot):</span>
             <Select
               value={activePost.videographerId || "UNASSIGNED"}
               onValueChange={(v: string) => actions.assignRole("videographerId", v)}
             >
-              <SelectTrigger className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Videographer" /></SelectTrigger>
+              <SelectTrigger aria-label="Assign Videographer" className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Videographer" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
                 {users.map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
@@ -175,12 +175,12 @@ export function DecisionPane() {
           </div>
 
           <div>
-            <span className="text-[10px] text-muted-foreground block mb-0.5">Video Editor / Designer:</span>
+            <span className="text-xs text-muted-foreground block mb-0.5">Video Editor / Designer:</span>
             <Select
               value={activePost.editorId || "UNASSIGNED"}
               onValueChange={(v: string) => actions.assignRole("editorId", v)}
             >
-              <SelectTrigger className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Editor" /></SelectTrigger>
+              <SelectTrigger aria-label="Assign Editor" className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Editor" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
                 {users.map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
@@ -192,11 +192,11 @@ export function DecisionPane() {
 
           {/* Timestamped Timeline Comments */}
       <div className="border rounded-xl p-3 bg-background/50 space-y-2">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Revision & Proofing Timeline</span>
+        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Revision & Proofing Timeline</span>
         <div className="space-y-1.5 max-h-48 overflow-y-auto">
           {comments.length > 0 ? ( comments.map((cm, idx) => (
               <div key={cm.id || idx} className="p-2 rounded bg-card text-xs border border-border/60 space-y-1">
-                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
                   {typeof cm.timestampSec === "number" ? ( <button type="button" onClick={() => seek(cm.timestampSec as number)}
                       className="font-mono text-primary font-bold hover:underline"
                     >

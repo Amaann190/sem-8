@@ -65,14 +65,14 @@ export function RequestTaskDialog({ open, onOpenChange, canViewProjects, project
           />
           <div className="space-y-1.5">
             <Label>Task Title</Label>
-            <Input {...register("title", { required: "Required" })} placeholder="What task needs to be completed?" />
+            <Input aria-label="Task Title" {...register("title", { required: "Required" })} placeholder="What task needs to be completed?" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Priority</Label>
               <Controller control={control} name="priority" render={({ field }) => (
                 <Select value={field.value ?? "MEDIUM"} onValueChange={field.onChange}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="LOW">Low</SelectItem>
                     <SelectItem value="MEDIUM">Medium</SelectItem>
@@ -85,7 +85,7 @@ export function RequestTaskDialog({ open, onOpenChange, canViewProjects, project
           </div>
 
           {canViewProjects && (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Project</Label>
                 <Controller control={control} name="projectId" render={({ field }) => (
@@ -96,7 +96,7 @@ export function RequestTaskDialog({ open, onOpenChange, canViewProjects, project
                       setValue("subprojectId", "");
                     }}
                   >
-                    <SelectTrigger><SelectValue placeholder="Select project" /></SelectTrigger>
+                    <SelectTrigger aria-label="Project"><SelectValue placeholder="Select project" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">No project</SelectItem>
                       {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
@@ -113,7 +113,7 @@ export function RequestTaskDialog({ open, onOpenChange, canViewProjects, project
                     onValueChange={(val: string) => field.onChange(val === "none" ? "" : val)}
                     disabled={!watchProjectId}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger aria-label="Subproject (Module)">
                       <SelectValue placeholder={watchProjectId ? "Select subproject" : "Select project first"} />
                     </SelectTrigger>
                     <SelectContent>
@@ -125,7 +125,7 @@ export function RequestTaskDialog({ open, onOpenChange, canViewProjects, project
               </div>
             </div>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Assignee</Label>
               <div className="h-10 px-3 py-2 rounded-md border border-input bg-muted/50 text-sm flex items-center select-none text-muted-foreground font-medium">
@@ -134,12 +134,12 @@ export function RequestTaskDialog({ open, onOpenChange, canViewProjects, project
             </div>
             <div className="space-y-1.5">
               <Label>Due Date</Label>
-              <Input {...register("dueDate")} type="date" />
+              <Input aria-label="Due Date" {...register("dueDate")} type="date" />
             </div>
           </div>
           <div className="space-y-1.5">
             <Label>Description / Motivation</Label>
-            <Textarea {...register("description")} rows={3} placeholder="Provide details or motivation for this task request..." />
+            <Textarea aria-label="Description / Motivation" {...register("description")} rows={3} placeholder="Provide details or motivation for this task request..." />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

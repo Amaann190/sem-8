@@ -27,19 +27,19 @@ export function DailyOpsSettingsTab({
           <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between p-2.5 rounded bg-muted/40">
               <span>Telegram Bot (@AgencyBot)</span>
-              <span className={settingsData?.credentialsStatus?.telegramConfigured ? "text-emerald-600 font-semibold" : "text-amber-600"}>
+              <span className={settingsData?.credentialsStatus?.telegramConfigured ? "text-emerald-700 dark:text-emerald-400 font-semibold" : "text-amber-700 dark:text-amber-400"}>
                 {settingsData?.credentialsStatus?.telegramConfigured ? "Configured on Server" : "Missing TELEGRAM_BOT_TOKEN"}
               </span>
             </div>
             <div className="flex items-center justify-between p-2.5 rounded bg-muted/40">
               <span>Meta WhatsApp Business Cloud API</span>
-              <span className={settingsData?.credentialsStatus?.whatsappConfigured ? "text-emerald-600 font-semibold" : "text-muted-foreground"}>
+              <span className={settingsData?.credentialsStatus?.whatsappConfigured ? "text-emerald-700 dark:text-emerald-400 font-semibold" : "text-muted-foreground"}>
                 {settingsData?.credentialsStatus?.whatsappConfigured ? "Configured on Server" : "Add WHATSAPP_ACCESS_TOKEN & PHONE_NUMBER_ID in .env"}
               </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -77,7 +77,7 @@ export function DailyOpsSettingsTab({
           <div className="pt-3 border-t space-y-2">
             <label className="text-xs font-medium block">Test @AgencyBot Delivery (Enter your Telegram Chat ID)</label>
             <div className="flex gap-2">
-              <input
+              <input aria-label="Telegram chat ID"
                 type="text"
                 placeholder="e.g. 123456789"
                 value={testChatId}
@@ -97,8 +97,8 @@ export function DailyOpsSettingsTab({
 
         <div className="bg-card rounded-xl border p-4 space-y-4">
           <h2 className="font-semibold">Management Recipients</h2>
-          <form onSubmit={onAddRecipient} className="grid grid-cols-2 gap-2 text-sm">
-            <input
+          <form onSubmit={onAddRecipient} className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+            <input aria-label="Manager Name"
               type="text"
               placeholder="Manager Name"
               value={newRecip.name}
@@ -106,7 +106,7 @@ export function DailyOpsSettingsTab({
               required
               className="px-3 py-1.5 rounded-lg border bg-background"
             />
-            <select
+            <select aria-label="Delivery channel"
               value={newRecip.channel}
               onChange={(e) => onNewRecip({ ...newRecip, channel: e.target.value })}
               className="px-3 py-1.5 rounded-lg border bg-background"
@@ -116,27 +116,27 @@ export function DailyOpsSettingsTab({
               <option value="BOTH">Both</option>
             </select>
             {(newRecip.channel === "TELEGRAM" || newRecip.channel === "BOTH") && (
-              <input
+              <input aria-label="Telegram Chat ID"
                 type="text"
                 placeholder="Telegram Chat ID"
                 value={newRecip.telegramChatId}
                 onChange={(e) => onNewRecip({ ...newRecip, telegramChatId: e.target.value })}
-                className="px-3 py-1.5 rounded-lg border bg-background col-span-2"
+                className="px-3 py-1.5 rounded-lg border bg-background sm:col-span-2"
               />
             )}
             {(newRecip.channel === "WHATSAPP" || newRecip.channel === "BOTH") && (
-              <input
+              <input aria-label="WhatsApp phone"
                 type="text"
                 placeholder="WhatsApp Phone (+91...)"
                 value={newRecip.whatsappPhone}
                 onChange={(e) => onNewRecip({ ...newRecip, whatsappPhone: e.target.value })}
-                className="px-3 py-1.5 rounded-lg border bg-background col-span-2"
+                className="px-3 py-1.5 rounded-lg border bg-background sm:col-span-2"
               />
             )}
             <button
               type="submit"
               disabled={busy}
-              className="col-span-2 py-2 rounded-lg bg-primary text-primary-foreground font-medium flex items-center justify-center gap-1"
+              className="sm:col-span-2 py-2 rounded-lg bg-primary text-primary-foreground font-medium flex items-center justify-center gap-1"
             >
               <Plus className="h-4 w-4" /> Add Recipient
             </button>

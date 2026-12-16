@@ -118,13 +118,21 @@ export function NotificationsPopover() {
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 12000); // 12s polling for background updates
+    // One poller for the whole app, once a minute, and only while the tab is visible (Phase 6, 4.15).
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") void fetchNotifications();
+    }, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void fetchNotifications();
+    };
+    document.addEventListener("visibilitychange", onVisible);
 
     const handleRefreshEvent = () => fetchNotifications();
     window.addEventListener("agency_notifications_refresh", handleRefreshEvent);
 
     return () => {
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("agency_notifications_refresh", handleRefreshEvent);
     };
   }, []);
@@ -165,32 +173,37 @@ export function NotificationsPopover() {
 
   const getNotificationIcon = (item: NotificationItem) => {
     const t = (item.referenceType || item.type || "").toUpperCase();
-    if (t.includes("TASK")) return <CheckSquare className="h-4 w-4 text-emerald-500 shrink-0" />;
-    if (t.includes("PROJECT")) return <FolderKanban className="h-4 w-4 text-purple-500 shrink-0" />;
-    if (t.includes("MEETING")) return <Calendar className="h-4 w-4 text-blue-500 shrink-0" />;
-    if (t.includes("LEAVE")) return <Palmtree className="h-4 w-4 text-amber-500 shrink-0" />;
-    if (t.includes("ANNOUNCEMENT")) return <Megaphone className="h-4 w-4 text-rose-500 shrink-0" />;
+    if (t.includes("TASK")) return <CheckSquare className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />;
+    if (t.includes("PROJECT")) return <FolderKanban className="h-4 w-4 text-purple-600 dark:text-purple-400 shrink-0" />;
+    if (t.includes("MEETING")) return <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />;
+    if (t.includes("LEAVE")) return <Palmtree className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" />;
+    if (t.includes("ANNOUNCEMENT")) return <Megaphone className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />;
     return <Clock className="h-4 w-4 text-primary shrink-0" />;
   };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative h-9 w-9 rounded-lg">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+          className="relative size-10 md:size-9 rounded-lg"
+        >
           <Bell className="h-4 w-4 text-foreground/80" />
           {unreadCount > 0 && (
-            <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground animate-pulse">
+            <span aria-hidden="true" className="absolute top-0.5 right-0.5 flex h-5 min-w-5 px-1 items-center justify-center rounded-full bg-primary text-xs font-bold leading-none text-primary-foreground motion-safe:animate-pulse">
               {unreadCount > 9 ? "9+" : unreadCount}
             </span>
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 sm:w-96 p-0 shadow-xl border border-border">
+      <PopoverContent align="end" className="w-[min(22rem,calc(100vw-1rem))] sm:w-96 p-0 shadow-xl border border-border">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/30">
           <div className="flex items-center gap-2">
             <h4 className="font-semibold text-sm">Notifications</h4>
             {unreadCount > 0 && (
-              <Badge variant="secondary" className="text-[10px] bg-primary/10 text-primary">
+              <Badge variant="secondary" className="text-xs bg-primary/10 text-primary">
                 {unreadCount} new
               </Badge>
             )}
@@ -200,7 +213,7 @@ export function NotificationsPopover() {
               variant="ghost"
               size="sm"
               onClick={markAllAsRead}
-              className="h-7 text-xs text-muted-foreground hover:text-foreground gap-1"
+              className="h-9 sm:h-7 text-xs text-muted-foreground hover:text-foreground gap-1"
             >
               <CheckCheck className="h-3.5 w-3.5" /> Mark all read
             </Button>
@@ -219,50 +232,58 @@ export function NotificationsPopover() {
               return (
                 <div
                   key={item.id}
-                  onClick={() => handleNotificationClick(item)}
-                  className={`p-3 text-xs transition-colors cursor-pointer relative group flex items-start justify-between gap-2 ${
+                  className={`p-3 text-xs transition-colors relative group flex items-start justify-between gap-2 ${
                     isUnread ? "bg-primary/5 dark:bg-primary/10" : "hover:bg-muted/40"
                   }`}
                 >
-                  <div className="space-y-1 flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleNotificationClick(item)}
+                    className="space-y-1 flex-1 min-w-0 text-left rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex items-center gap-1.5">
                       {getNotificationIcon(item)}
                       <span className="font-semibold text-foreground truncate">{item.title}</span>
                       {isUnread && (
-                        <span className="h-2 w-2 rounded-full bg-primary shrink-0 ml-auto" />
+                        <>
+                          <span className="h-2 w-2 rounded-full bg-primary shrink-0 ml-auto" aria-hidden="true" />
+                          <span className="sr-only">Unread</span>
+                        </>
                       )}
-                    </div>
-                    <p className="text-muted-foreground leading-relaxed break-words">{item.message}</p>
-                    <p className="text-[10px] text-muted-foreground/70">
+                    </span>
+                    <span className="block text-muted-foreground leading-relaxed break-words">{item.message}</span>
+                    <span className="block text-xs text-muted-foreground">
                       {new Date(item.createdAt).toLocaleString(undefined, {
                         month: "short",
                         day: "numeric",
                         hour: "2-digit",
                         minute: "2-digit",
                       })}
-                    </p>
-                  </div>
+                    </span>
+                  </button>
 
-                  <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-1 shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                     {isUnread && (
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-6 w-6 text-muted-foreground hover:text-primary"
+                        className="size-9 md:size-7 text-muted-foreground hover:text-primary"
                         onClick={(e) => markAsRead(item.id, e)}
+                        aria-label={`Mark "${item.title}" as read`}
                         title="Mark read"
                       >
-                        <Check className="h-3 w-3" />
+                        <Check className="h-3.5 w-3.5" />
                       </Button>
                     )}
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                      className="size-9 md:size-7 text-muted-foreground hover:text-destructive"
                       onClick={(e) => deleteNotification(item.id, e)}
+                      aria-label={`Delete "${item.title}"`}
                       title="Delete"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
                 </div>
@@ -275,7 +296,7 @@ export function NotificationsPopover() {
           <Button
             variant="ghost"
             size="sm"
-            className="w-full text-xs text-primary font-medium flex items-center justify-center gap-1 h-8"
+            className="w-full text-xs text-primary font-medium flex items-center justify-center gap-1 h-10 sm:h-8"
             onClick={() => {
               setOpen(false);
               setLocation("/notifications");

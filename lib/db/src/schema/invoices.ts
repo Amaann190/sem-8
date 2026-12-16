@@ -1,4 +1,4 @@
-import { pgTable, text, real, json, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, real, json, timestamp, index, uniqueIndex, check } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -107,6 +107,9 @@ export const invoicesTable = pgTable("invoices", {
   uniqueIndex("invoices_client_retainer_period_unique")
     .on(table.clientId, table.retainerPeriod)
     .where(sql`${table.retainerPeriod} IS NOT NULL AND ${table.deletedAt} IS NULL`),
+  // D-16: the stored total always equals subtotal - discounts + tax, and money is never negative.
+  check("invoices_total_matches_parts", sql`${table.total} = ${table.subtotal} - ${table.discountAmount} + ${table.taxAmount}`),
+  check("invoices_money_non_negative", sql`${table.subtotal} >= 0 AND ${table.taxAmount} >= 0 AND ${table.cgstAmount} >= 0 AND ${table.sgstAmount} >= 0 AND ${table.igstAmount} >= 0 AND ${table.discount} >= 0 AND ${table.discountAmount} >= 0 AND ${table.total} >= 0`),
 ]);
 
 export const invoiceItemsTable = pgTable("invoice_items", {
@@ -131,6 +134,7 @@ export const invoiceItemsTable = pgTable("invoice_items", {
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("invoice_items_invoice_id_idx").on(table.invoiceId),
+  check("invoice_items_non_negative", sql`${table.qty} >= 0 AND ${table.unitPrice} >= 0 AND (${table.taxPercent} IS NULL OR (${table.taxPercent} >= 0 AND ${table.taxPercent} <= 100)) AND (${table.discount} IS NULL OR ${table.discount} >= 0)`),
 ]);
 
 export const insertInvoiceSchema = createInsertSchema(invoicesTable).omit({ id: true, createdAt: true, updatedAt: true });

@@ -31,24 +31,25 @@ import { canManageModule } from "@/lib/permissions";
 import { apiJson } from "@/lib/api-fetch";
 import { serverMessage } from "@/lib/server-error";
 import { clientCategoryLabel } from "@/components/clients/client-labels";
+import { isValidPhone, PHONE_ERROR } from "@/lib/phone";
 
 const HEALTH_MAP: Record<string, { label: string; className: string }> = {
-  GREEN: { label: "Healthy", className: "bg-emerald-100 text-emerald-700 border-emerald-200" },
-  YELLOW: { label: "At Risk", className: "bg-amber-100 text-amber-700 border-amber-200" },
-  RED: { label: "Critical", className: "bg-rose-100 text-rose-700 border-rose-200" },
+  GREEN: { label: "Healthy", className: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
+  YELLOW: { label: "At Risk", className: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" },
+  RED: { label: "Critical", className: "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30" },
 };
 
 const CONTRACT_STATUS_MAP: Record<string, { label: string; className: string }> = {
-  ACTIVE:          { label: "Active Contract",   className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  CONTRACT_PAUSED: { label: "Contract Paused",   className: "bg-amber-50 text-amber-700 border-amber-200" },
+  ACTIVE:          { label: "Active Contract",   className: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
+  CONTRACT_PAUSED: { label: "Contract Paused",   className: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" },
   CONTRACT_CLOSED: { label: "Contract Closed",   className: "bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300" },
-  DORMANT:         { label: "Dormant / Inactive",className: "bg-gray-100 text-gray-600 border-gray-200" },
+  DORMANT:         { label: "Dormant / Inactive",className: "bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-500/15 dark:text-gray-300 dark:border-gray-500/30" },
 };
 
 const PAYMENT_BEHAVIOR_MAP: Record<string, { label: string; className: string }> = {
-  ON_TIME:           { label: "On-Time Payer",       className: "text-emerald-700 bg-emerald-50 border-emerald-200" },
-  ONE_TIME_DELAYED:  { label: "1-Time Delayed Payer",className: "text-amber-700 bg-amber-50 border-amber-200" },
-  FREQUENT_DELAYED:  { label: "Frequent Delayer",    className: "text-rose-700 bg-rose-50 border-rose-200" },
+  ON_TIME:           { label: "On-Time Payer",       className: "text-emerald-700 bg-emerald-50 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
+  ONE_TIME_DELAYED:  { label: "1-Time Delayed Payer",className: "text-amber-700 bg-amber-50 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" },
+  FREQUENT_DELAYED:  { label: "Frequent Delayer",    className: "text-rose-700 bg-rose-50 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30" },
 };
 
 interface ClientFormValues {
@@ -276,7 +277,7 @@ export default function ClientsPage() {
           <div key={label} className={cn("bg-card border border-l-[3px] rounded-xl p-4 scale-hover shadow-xs", accent)}>
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</p>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{label}</p>
                 <p className="text-2xl font-bold font-heading mt-1">{value}</p>
               </div>
               <div className="p-2 rounded-xl bg-primary/10 text-primary shrink-0">{icon}</div>
@@ -339,7 +340,7 @@ export default function ClientsPage() {
           data-testid="client-search"
         />
         <Select value={category} onValueChange={(val) => setCategory(val ?? "ALL")}>
-          <SelectTrigger className="w-36" data-testid="category-filter">
+          <SelectTrigger aria-label="Billing Type" className="w-36" data-testid="category-filter">
             <SelectValue placeholder="Billing Type" />
           </SelectTrigger>
           <SelectContent>
@@ -353,7 +354,7 @@ export default function ClientsPage() {
           </SelectContent>
         </Select>
         <Select value={health} onValueChange={(val) => setHealth(val ?? "ALL")}>
-          <SelectTrigger className="w-32" data-testid="health-filter">
+          <SelectTrigger aria-label="Health" className="w-32" data-testid="health-filter">
             <SelectValue placeholder="Health" />
           </SelectTrigger>
           <SelectContent>
@@ -383,7 +384,7 @@ export default function ClientsPage() {
       ) : filtered.length === 0 ? (
         <div className="text-center py-20">
           <div className="inline-flex p-4 rounded-2xl bg-muted/60 mb-4">
-            <Building2 className="h-10 w-10 text-muted-foreground/40" />
+            <Building2 className="h-10 w-10 text-muted-foreground" />
           </div>
           <p className="font-semibold text-foreground">No clients found</p>
           <p className="text-sm text-muted-foreground mt-1">
@@ -428,7 +429,7 @@ export default function ClientsPage() {
                       </div>
                     </div>
                     {isAdmin && (
-                      <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity">
                         {c.status === "CONTRACT_PAUSED" || c.status === "CONTRACT_CLOSED" ? (
                           <Button
                             size="sm"
@@ -441,10 +442,10 @@ export default function ClientsPage() {
                             <PlayCircle className="h-3.5 w-3.5" /> Revive
                           </Button>
                         ) : (
-                          <Button
+                          <Button aria-label="Pause or Close Contract (Preserves client data for future revival)"
                             size="icon"
                             variant="ghost"
-                            className="h-7 w-7 text-amber-600 hover:text-amber-700"
+                            className="h-7 w-7 text-amber-700 dark:text-amber-400 hover:text-amber-700"
                             title="Pause or Close Contract (Preserves client data for future revival)"
                             onClick={() => {
                               setCloseTargetClient(c);
@@ -458,10 +459,10 @@ export default function ClientsPage() {
                             <PauseCircle className="h-3.5 w-3.5" />
                           </Button>
                         )}
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(c)} data-testid={`edit-client-${c.id}`}>
+                        <Button aria-label="Edit client" size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(c)} data-testid={`edit-client-${c.id}`}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
-                        <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={async () => { if (await confirmAction({ title: `Delete ${c.companyName}?`, description: "This deletes the client and can affect its linked projects, invoices and content. This cannot be undone from the app.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: c.id }); }} data-testid={`delete-client-${c.id}`}>
+                        <Button aria-label="Delete client" size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={async () => { if (await confirmAction({ title: `Delete ${c.companyName}?`, description: "This deletes the client and can affect its linked projects, invoices and content. This cannot be undone from the app.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: c.id }); }} data-testid={`delete-client-${c.id}`}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
@@ -475,16 +476,16 @@ export default function ClientsPage() {
                       const paymentBeh = PAYMENT_BEHAVIOR_MAP[c.paymentBehavior || "ON_TIME"] || PAYMENT_BEHAVIOR_MAP.ON_TIME;
                       return (
                         <>
-                          <Badge variant="outline" className={cn("text-[11px] border font-medium", contractSt.className)}>
+                          <Badge variant="outline" className={cn("text-xs border font-medium", contractSt.className)}>
                             {contractSt.label}
                           </Badge>
-                          <Badge variant="outline" className={cn("text-[11px] border font-medium", paymentBeh.className)}>
+                          <Badge variant="outline" className={cn("text-xs border font-medium", paymentBeh.className)}>
                             {paymentBeh.label}
                           </Badge>
-                          <Badge variant="outline" className={cn("text-[11px] border", healthInfo.className)}>
+                          <Badge variant="outline" className={cn("text-xs border", healthInfo.className)}>
                             {healthInfo.label}
                           </Badge>
-                          <Badge variant="secondary" className="text-[11px]">
+                          <Badge variant="secondary" className="text-xs">
                             {clientCategoryLabel(c.category)}
                           </Badge>
                         </>
@@ -500,18 +501,18 @@ export default function ClientsPage() {
                           {c.status === "CONTRACT_PAUSED" ? "Contract Paused" : "Contract Closed"}
                         </span>
                         {c.targetRevivalDate && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-1.5 py-0.5 rounded">
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-1.5 py-0.5 rounded">
                             <Calendar className="h-3 w-3" /> Target: {c.targetRevivalDate}
                           </span>
                         )}
                       </div>
                       {c.closeReason && (
-                        <p className="text-muted-foreground text-[11px]">Reason: {c.closeReason}</p>
+                        <p className="text-muted-foreground text-xs">Reason: {c.closeReason}</p>
                       )}
                       <Button
                         size="sm"
                         variant="outline"
-                        className="w-full mt-1.5 h-6 text-xs text-emerald-700 bg-white hover:bg-emerald-50 border-emerald-300 gap-1.5 shadow-xs"
+                        className="w-full mt-1.5 h-6 text-xs text-emerald-700 bg-white hover:bg-emerald-50 border-emerald-300 dark:bg-transparent dark:text-emerald-300 dark:hover:bg-emerald-950/40 dark:border-emerald-700 gap-1.5 shadow-xs"
                         onClick={() => handleReviveClient(c)}
                         disabled={contractBusy}
                       >
@@ -543,7 +544,7 @@ export default function ClientsPage() {
 
       {/* Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editClient ? "Edit Client" : "Add Client"}</DialogTitle>
           </DialogHeader>
@@ -562,7 +563,7 @@ export default function ClientsPage() {
             {/* Client Name */}
             <div className="space-y-1.5">
               <Label>Client Name *</Label>
-              <Input
+              <Input aria-label="Client Name"
                 {...register("companyName", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })}
                 placeholder="Acme Corp"
                 aria-invalid={!!errors.companyName}
@@ -571,10 +572,10 @@ export default function ClientsPage() {
             </div>
 
             {/* Contact Person & Billing Category */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Contact Person</Label>
-                <Input {...register("contactPerson")} placeholder="John Doe" />
+                <Input aria-label="Contact Person" {...register("contactPerson")} placeholder="John Doe" />
               </div>
               <div className="space-y-1.5">
                 <Label>Billing Category</Label>
@@ -583,7 +584,7 @@ export default function ClientsPage() {
                   name="category"
                   render={({ field }) => (
                     <Select value={field.value ?? "RETAINER"} onValueChange={field.onChange}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger aria-label="Billing Category"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="RETAINER">Retainer</SelectItem>
                         <SelectItem value="ONE_TIME">One-Time</SelectItem>
@@ -599,39 +600,40 @@ export default function ClientsPage() {
             </div>
 
             {/* Email & Phone */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Email</Label>
-                <Input {...register("email")} type="email" placeholder="contact@client.com" aria-invalid={!!errors.email} />
+                <Input aria-label="Email" {...register("email")} type="email" placeholder="contact@client.com" aria-invalid={!!errors.email} />
               </div>
               <div className="space-y-1.5">
                 <Label>Phone</Label>
-                <Input {...register("phone")} placeholder="+91 98765 43210" />
+                <Input aria-label="Phone" type="tel" inputMode="tel" {...register("phone", { validate: (v) => isValidPhone(v ?? "") || PHONE_ERROR })} placeholder="+91 98765 43210" aria-invalid={!!errors.phone} />
+                {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
               </div>
             </div>
 
             {/* Service & Platforms */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Service</Label>
-                <Input {...register("serviceType")} placeholder="e.g. Social Media Management, Website Dev" />
+                <Input aria-label="Service" {...register("serviceType")} placeholder="e.g. Social Media Management, Website Dev" />
               </div>
               <div className="space-y-1.5">
                 <Label>Platforms</Label>
-                <Input {...register("platforms")} placeholder="e.g. Instagram, Facebook, LinkedIn" />
+                <Input aria-label="Platforms" {...register("platforms")} placeholder="e.g. Instagram, Facebook, LinkedIn" />
               </div>
             </div>
 
             {/* Target Audience */}
             <div className="space-y-1.5">
               <Label>Target Audience</Label>
-              <Input {...register("targetAudience")} placeholder="e.g. Gen Z, B2B Professionals" />
+              <Input aria-label="Target Audience" {...register("targetAudience")} placeholder="e.g. Gen Z, B2B Professionals" />
             </div>
 
             {/* Notes & Directives */}
             <div className="space-y-1.5 pt-2 border-t border-border">
               <Label className="font-semibold text-foreground">Notes & Directives</Label>
-              <Textarea
+              <Textarea aria-label="Notes & Directives"
                 {...register("notes")}
                 placeholder="Client instructions, brand guidelines, important reminders, internal comments, meeting notes..."
                 rows={3}
@@ -646,7 +648,7 @@ export default function ClientsPage() {
                   name="assignedTo"
                   render={({ field }) => (
                     <Select value={field.value ?? ""} onValueChange={field.onChange}>
-                      <SelectTrigger><SelectValue placeholder="Unassigned (All Admins)" /></SelectTrigger>
+                      <SelectTrigger aria-label="Assigned Employee / Account Manager"><SelectValue placeholder="Unassigned (All Admins)" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="UNASSIGNED">Unassigned (All Admins)</SelectItem>
                         {(users ?? []).map((u) => (
@@ -673,10 +675,10 @@ export default function ClientsPage() {
 
       {/* Close or Pause Contract Dialog */}
       <Dialog open={closeDialogOpen} onOpenChange={setCloseDialogOpen}>
-        <DialogContent className="sm:max-w-lg max-w-[calc(100%-2rem)] max-h-[85vh] flex flex-col p-6 gap-0">
+        <DialogContent className="sm:max-w-lg max-w-[calc(100%-2rem)] max-h-[85dvh] flex flex-col p-6 gap-0">
           <DialogHeader className="pb-3 border-b border-border/40 shrink-0">
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-              <PauseCircle className="h-5 w-5 text-amber-500 shrink-0" />
+              <PauseCircle className="h-5 w-5 text-amber-700 dark:text-amber-400 shrink-0" />
               <span>Contract Lifecycle: {closeTargetClient?.companyName}</span>
             </DialogTitle>
           </DialogHeader>
@@ -694,7 +696,7 @@ export default function ClientsPage() {
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Action *</Label>
               <Select value={closeAction} onValueChange={(v) => setCloseAction(v === "CLOSE" ? "CLOSE" : "PAUSE")}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Action" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="PAUSE">Pause Contract (Temporary Hold / Seasonal Break)</SelectItem>
                   <SelectItem value="CLOSE">Close Deal / Conclude Contract Term</SelectItem>
@@ -705,7 +707,7 @@ export default function ClientsPage() {
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Reason *</Label>
               <Select value={closeReason} onValueChange={(v) => setCloseReason(v ?? "Other")}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Reason" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Budget Freeze">Client Budget Freeze</SelectItem>
                   <SelectItem value="Seasonal Break">Seasonal Break / Festive Off-season</SelectItem>
@@ -720,20 +722,20 @@ export default function ClientsPage() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Target Revival Date (Optional)</Label>
-              <Input
+              <Input aria-label="Target Revival Date (Optional)"
                 type="date"
                 className="w-full"
                 value={targetRevivalDate}
                 onChange={e => setTargetRevivalDate(e.target.value)}
               />
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Set when you expect to follow up or revive this client (e.g. in 2-3 months).
               </p>
             </div>
 
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Internal Handover / Accounting Notes</Label>
-              <Textarea
+              <Textarea aria-label="Internal Handover / Accounting Notes"
                 rows={3}
                 className="w-full resize-none text-xs"
                 placeholder="e.g. Retainer paused for Q3. Promised to reconnect for Diwali campaign in October."
@@ -746,7 +748,7 @@ export default function ClientsPage() {
           <DialogFooter className="pt-3 border-t border-border/40 shrink-0">
             <Button variant="outline" onClick={() => setCloseDialogOpen(false)}>Cancel</Button>
             <Button
-              className="bg-amber-600 hover:bg-amber-700 text-white font-medium shadow-xs"
+              className="bg-amber-700 hover:bg-amber-800 text-white font-medium shadow-xs"
               onClick={handleCloseContract}
               disabled={contractBusy}
             >

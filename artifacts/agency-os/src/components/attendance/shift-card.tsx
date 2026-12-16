@@ -88,25 +88,25 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
           <div className="space-y-4">
             <div className="text-xs font-medium text-muted-foreground flex items-center justify-between border-b pb-2">
               <span>Logged in as: <strong>{userName}</strong></span>
-              <Badge variant="outline" className="text-[10px]">{systemRole || "EMPLOYEE"}</Badge>
+              <Badge variant="outline" className="text-xs">{systemRole || "EMPLOYEE"}</Badge>
             </div>
 
             <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/50 p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-semibold text-sm">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                   <span>Shift Status</span>
                 </div>
                 {todayStatus.checkOutAt ? (
-                  <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 text-[10px]">
+                  <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 text-xs">
                     Completed
                   </Badge>
                 ) : onBreak ? (
-                  <Badge variant="secondary" className="bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 text-[10px] animate-pulse">
+                  <Badge variant="secondary" className="bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 text-xs animate-pulse">
                     ☕ On Break
                   </Badge>
                 ) : (
-                  <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 text-[10px] animate-pulse">
+                  <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 text-xs animate-pulse">
                     Active Working
                   </Badge>
                 )}
@@ -137,7 +137,7 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
                     variant="default"
                     onClick={() => breakAction("/api/attendance/end-break", "Break ended! Back to work", "Failed to end break")}
                     disabled={isBreakPending}
-                    className="w-full bg-amber-600 hover:bg-amber-700 text-white gap-2 btn-micro-anim"
+                    className="w-full bg-amber-700 hover:bg-amber-800 text-white gap-2 btn-micro-anim"
                   >
                     <PlayCircle className="h-4 w-4" /> End Break
                   </Button>
@@ -162,11 +162,11 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
                     <span>Overtime Shift</span>
                   </div>
                   {todayStatus.overtimeCheckOutAt ? (
-                    <Badge variant="secondary" className="bg-violet-100 text-violet-800 dark:bg-violet-900/30 dark:text-violet-300 text-[10px]">
+                    <Badge variant="secondary" className="bg-violet-100 text-violet-800 dark:bg-violet-900/30 dark:text-violet-300 text-xs">
                       Completed
                     </Badge>
                   ) : (
-                    <Badge variant="secondary" className="bg-violet-500 text-white dark:bg-violet-600 text-[10px] animate-pulse">
+                    <Badge variant="secondary" className="bg-violet-500 text-white dark:bg-violet-600 text-xs animate-pulse">
                       🟣 Overtime
                     </Badge>
                   )}
@@ -212,7 +212,7 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
                 variant="outline"
                 onClick={() => overtimeCheckOutMutation.mutate()}
                 disabled={overtimeCheckOutMutation.isPending}
-                className="w-full btn-micro-anim border-violet-500 text-violet-400 hover:bg-violet-950/20 dark:border-violet-600 dark:text-violet-300 dark:hover:bg-violet-900/20"
+                className="w-full btn-micro-anim border-violet-500 text-violet-600 dark:text-violet-400 hover:bg-violet-950/20 dark:border-violet-600 dark:text-violet-300 dark:hover:bg-violet-900/20"
                 data-testid="overtime-check-out-btn"
               >
                 {overtimeCheckOutMutation.isPending ? "Ending Overtime..." : "Overtime Check Out"}

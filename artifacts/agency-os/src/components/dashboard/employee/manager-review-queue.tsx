@@ -31,7 +31,7 @@ export function ManagerReviewQueue({
       <Card className="bg-card border-amber-500/40 shadow-xs overflow-hidden">
         <CardHeader className="pb-3 bg-amber-500/5 border-b border-amber-500/20 flex flex-row items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-400">
               <Clock className="h-4 w-4" />
             </div>
             <div>
@@ -56,28 +56,28 @@ export function ManagerReviewQueue({
                 <div key={task.id} className="p-3.5 rounded-lg border border-border/80 bg-muted/15 hover:bg-muted/30 transition-all space-y-3 flex flex-col justify-between">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-primary truncate flex items-center gap-1">👤 {task.assigneeName || "Team Member"}</span>
+                      <span className="text-xs font-semibold text-primary truncate flex items-center gap-1">👤 {task.assigneeName || "Team Member"}</span>
                       {task.priority && (
-                        <Badge variant="outline" className={cn("text-[9px] px-1.5 py-0 uppercase font-bold", PRIORITY_COLOR[task.priority] ?? "")}>
+                        <Badge variant="outline" className={cn("text-xs px-1.5 py-0 uppercase font-bold", PRIORITY_COLOR[task.priority] ?? "")}>
                           {task.priority}
                         </Badge>
                       )}
                     </div>
                     <h4 className="text-sm font-bold text-foreground leading-snug line-clamp-2">{task.title}</h4>
-                    {task.projectName && <p className="text-[11px] text-muted-foreground">📁 {task.projectName}</p>}
+                    {task.projectName && <p className="text-xs text-muted-foreground">📁 {task.projectName}</p>}
                     {task.description && (
                       <p className="text-xs text-muted-foreground line-clamp-2 bg-background/60 p-2 rounded border border-border/40">{task.description}</p>
                     )}
                   </div>
 
                   <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-muted-foreground">{task.dueDate ? `Due ${format(new Date(task.dueDate), "dd MMM")}` : "No due date"}</span>
+                    <span className="text-xs text-muted-foreground">{task.dueDate ? `Due ${format(new Date(task.dueDate), "dd MMM")}` : "No due date"}</span>
                     <div className="flex items-center gap-1.5">
                       <Button
                         size="sm"
                         variant="outline"
                         disabled={isActing}
-                        className="h-7 text-xs px-2 text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/20 font-semibold"
+                        className="h-7 text-xs px-2 text-amber-700 dark:text-amber-400 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/20 font-semibold"
                         onClick={() => setRevisionTask(task)}
                         title="Request changes / Send back to In Progress"
                       >
@@ -86,7 +86,7 @@ export function ManagerReviewQueue({
                       <Button
                         size="sm"
                         disabled={isActing}
-                        className="h-7 text-xs px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs"
+                        className="h-7 text-xs px-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shadow-xs"
                         onClick={() => onApprove(task.id)}
                         title="Approve task & mark as Done"
                       >

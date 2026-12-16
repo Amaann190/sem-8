@@ -48,7 +48,7 @@ export function ComparePanel() {
       <div className="flex-1 w-full max-w-md h-full flex flex-col border rounded-xl overflow-hidden bg-card/60">
         <div className="p-2 border-b text-xs font-bold bg-muted/40 flex items-center justify-between">
           <span>RIGHT: Current Edit ({versions.length ? `v${versions.length}` : "Final"})</span>
-          <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-300">Active Version</Badge>
+          <Badge variant="outline" className="text-xs text-emerald-700 dark:text-emerald-400 border-emerald-300">Active Version</Badge>
         </div>
         <div className="flex-1 bg-black/90 flex items-center justify-center min-h-[300px]">
           {primaryMediaUrl ? (

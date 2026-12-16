@@ -35,13 +35,13 @@ export function AdminTeamMemberCard({ member, today, expanded, onToggle, onEditT
             </div>
             <div className="min-w-0">
               <h4 className="font-bold text-sm text-foreground truncate">{member.user.name}</h4>
-              <p className="text-[11px] text-muted-foreground truncate">{member.user.email}</p>
+              <p className="text-xs text-muted-foreground truncate">{member.user.email}</p>
               <div className="flex items-center gap-1.5 mt-1">
-                <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-medium">
+                <Badge variant="outline" className="text-xs px-1.5 py-0 font-medium">
                   {member.user.systemRole || member.user.role || "Team Member"}
                 </Badge>
                 {member.user.department && (
-                  <span className="text-[10px] text-muted-foreground">• {member.user.department}</span>
+                  <span className="text-xs text-muted-foreground">• {member.user.department}</span>
                 )}
               </div>
             </div>
@@ -49,7 +49,7 @@ export function AdminTeamMemberCard({ member, today, expanded, onToggle, onEditT
 
           <Badge
             className={cn(
-              "text-[10px] px-2 py-0.5 font-bold shrink-0",
+              "text-xs px-2 py-0.5 font-bold shrink-0",
               member.todayTasks.length > 0
                 ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
                 : hasActiveWork
@@ -68,30 +68,30 @@ export function AdminTeamMemberCard({ member, today, expanded, onToggle, onEditT
         {/* Stat counts bar */}
         <div className="grid grid-cols-4 gap-1.5 pt-2 border-t text-center">
           <div className="p-1.5 rounded bg-muted/40">
-            <span className="text-[10px] text-muted-foreground block">Today</span>
-            <span className={cn("text-xs font-bold", member.todayTasks.length > 0 ? "text-amber-600 font-extrabold" : "text-foreground")}>
+            <span className="text-xs text-muted-foreground block">Today</span>
+            <span className={cn("text-xs font-bold", member.todayTasks.length > 0 ? "text-amber-700 dark:text-amber-400 font-extrabold" : "text-foreground")}>
               {member.todayTasks.length}
             </span>
           </div>
           <div className="p-1.5 rounded bg-muted/40">
-            <span className="text-[10px] text-muted-foreground block">Pending</span>
+            <span className="text-xs text-muted-foreground block">Pending</span>
             <span className="text-xs font-bold text-foreground">{member.pendingTasks.length}</span>
           </div>
           <div className="p-1.5 rounded bg-muted/40">
-            <span className="text-[10px] text-muted-foreground block">Overdue</span>
-            <span className={cn("text-xs font-bold", member.overdueTasks.length > 0 ? "text-rose-600 font-extrabold" : "text-foreground")}>
+            <span className="text-xs text-muted-foreground block">Overdue</span>
+            <span className={cn("text-xs font-bold", member.overdueTasks.length > 0 ? "text-rose-700 dark:text-rose-400 font-extrabold" : "text-foreground")}>
               {member.overdueTasks.length}
             </span>
           </div>
           <div className="p-1.5 rounded bg-muted/40">
-            <span className="text-[10px] text-muted-foreground block">Done</span>
-            <span className="text-xs font-bold text-emerald-600">{member.completedTasks.length}</span>
+            <span className="text-xs text-muted-foreground block">Done</span>
+            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">{member.completedTasks.length}</span>
           </div>
         </div>
 
         {/* Completion Progress Bar */}
         <div className="space-y-1">
-          <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>Task Completion</span>
             <span className="font-bold">{member.completionRate}%</span>
           </div>
@@ -133,10 +133,10 @@ export function AdminTeamMemberCard({ member, today, expanded, onToggle, onEditT
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 mb-0.5">
-                      <Badge variant="outline" className="text-[9px] px-1 py-0">{t.status}</Badge>
-                      <Badge variant="secondary" className="text-[9px] px-1 py-0">{t.priority}</Badge>
+                      <Badge variant="outline" className="text-xs px-1 py-0">{t.status}</Badge>
+                      <Badge variant="secondary" className="text-xs px-1 py-0">{t.priority}</Badge>
                       {dueToday && (
-                        <span className="text-[9px] text-amber-600 font-bold bg-amber-100 dark:bg-amber-950/40 px-1 rounded">
+                        <span className="text-xs text-amber-800 font-bold bg-amber-100 dark:bg-amber-950/40 px-1 rounded">
                           Due Today
                         </span>
                       )}
@@ -144,13 +144,13 @@ export function AdminTeamMemberCard({ member, today, expanded, onToggle, onEditT
                     <p className="font-semibold text-foreground truncate">{t.title}</p>
                     {t.projectName && (
                       <div className="flex items-center gap-1.5 truncate">
-                        <p className="text-[10px] text-muted-foreground truncate">{t.projectName}</p>
-                        {t.subprojectName && <span className="text-[9px] text-primary truncate">↳ {t.subprojectName}</span>}
+                        <p className="text-xs text-muted-foreground truncate">{t.projectName}</p>
+                        {t.subprojectName && <span className="text-xs text-primary truncate">↳ {t.subprojectName}</span>}
                       </div>
                     )}
                   </div>
 
-                  <Button
+                  <Button aria-label="Edit / Reassign Task"
                     size="icon"
                     variant="ghost"
                     className="h-6 w-6 text-muted-foreground hover:text-foreground shrink-0"

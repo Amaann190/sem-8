@@ -237,7 +237,7 @@ export default function DailyOpsPage() {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-card p-4 rounded-xl border">
             <div>
               <label className="text-xs text-muted-foreground block mb-1">Reporting Date (IST)</label>
-              <input
+              <input aria-label="Reporting Date (IST)"
                 type="date"
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
@@ -246,7 +246,7 @@ export default function DailyOpsPage() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground block mb-1">Department</label>
-              <input
+              <input aria-label="Department"
                 type="text"
                 placeholder="Filter department..."
                 value={departmentInput}
@@ -256,7 +256,7 @@ export default function DailyOpsPage() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground block mb-1">Employee</label>
-              <select
+              <select aria-label="Employee"
                 value={employeeFilter}
                 onChange={(e) => setEmployeeFilter(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg border bg-background text-sm"
@@ -271,7 +271,7 @@ export default function DailyOpsPage() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground block mb-1">Client</label>
-              <select
+              <select aria-label="Client"
                 value={clientFilter}
                 onChange={(e) => setClientFilter(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg border bg-background text-sm"

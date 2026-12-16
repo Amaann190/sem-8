@@ -25,13 +25,13 @@ import {
 export function MeetingStatusBadge({ status }: { status: string }) {
   switch (status) {
     case "SCHEDULED":
-      return <Badge className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20 hover:bg-blue-500/20 font-semibold text-[10px]">Upcoming</Badge>;
+      return <Badge className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20 hover:bg-blue-500/20 font-semibold text-xs">Upcoming</Badge>;
     case "COMPLETED":
-      return <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20 font-semibold text-[10px]">Completed</Badge>;
+      return <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20 font-semibold text-xs">Completed</Badge>;
     case "CANCELLED":
-      return <Badge className="bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20 hover:bg-rose-500/20 font-semibold text-[10px]">Cancelled</Badge>;
+      return <Badge className="bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20 hover:bg-rose-500/20 font-semibold text-xs">Cancelled</Badge>;
     default:
-      return <Badge variant="outline" className="text-[10px]">{status}</Badge>;
+      return <Badge variant="outline" className="text-xs">{status}</Badge>;
   }
 }
 
@@ -63,7 +63,7 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
             <div className="flex items-center gap-1.5 flex-wrap min-w-0">
               {<MeetingStatusBadge status={m.status} />}
               {isShoot && (
-                <Badge className="text-[10px] bg-violet-600 hover:bg-violet-700 text-white border-violet-500 font-bold gap-1 shadow-2xs">
+                <Badge className="text-xs bg-violet-600 hover:bg-violet-700 text-white border-violet-500 font-bold gap-1 shadow-2xs">
                   <Clapperboard className="h-3 w-3" />
                   {shootDetails?.category ? `Shoot · ${shootDetails.category}` : "Shoot"}
                 </Badge>
@@ -71,7 +71,7 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
               {m.clientName && (
                 <Tooltip>
                   <TooltipTrigger>
-                    <span className="text-[10px] text-muted-foreground font-medium bg-muted/50 px-2 py-0.5 rounded-md truncate max-w-[130px] block border border-border">
+                    <span className="text-xs text-muted-foreground font-medium bg-muted/50 px-2 py-0.5 rounded-md truncate max-w-[130px] block border border-border">
                       🏢 {m.clientName}
                     </span>
                   </TooltipTrigger>
@@ -82,18 +82,18 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
 
             <DropdownMenu>
               <DropdownMenuTrigger className="focus:outline-none">
-                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground rounded-lg">
+                <Button aria-label="Meeting actions" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground rounded-lg">
                   <MoreVertical className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
                 <DropdownMenuItem onClick={() => onView(m)}>
-                  <Eye className="h-4 w-4 mr-2 text-blue-500" /> View Details & Specs
+                  <Eye className="h-4 w-4 mr-2 text-blue-600 dark:text-blue-400" /> View Details & Specs
                 </DropdownMenuItem>
 
                 {m.meetingLink && (
                   <DropdownMenuItem onClick={() => onCopyLink(m.meetingLink!)}>
-                    <Copy className="h-4 w-4 mr-2 text-indigo-500" /> Copy Video Link
+                    <Copy className="h-4 w-4 mr-2 text-indigo-600 dark:text-indigo-400" /> Copy Video Link
                   </DropdownMenuItem>
                 )}
 
@@ -101,25 +101,25 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={() => onEdit(m)}>
-                      <Edit3 className="h-4 w-4 mr-2 text-amber-500" /> {isShoot ? "Edit Shoot Specs" : "Edit Meeting"}
+                      <Edit3 className="h-4 w-4 mr-2 text-amber-700 dark:text-amber-400" /> {isShoot ? "Edit Shoot Specs" : "Edit Meeting"}
                     </DropdownMenuItem>
 
                     {m.status !== "COMPLETED" && (
                       <DropdownMenuItem disabled={statusPending} onClick={() => onStatus(m, "COMPLETED")}>
-                        <CheckCircle className="h-4 w-4 mr-2 text-emerald-500" /> Mark as Completed
+                        <CheckCircle className="h-4 w-4 mr-2 text-emerald-700 dark:text-emerald-400" /> Mark as Completed
                       </DropdownMenuItem>
                     )}
 
                     {m.status !== "CANCELLED" && (
                       <DropdownMenuItem disabled={statusPending} onClick={() => onStatus(m, "CANCELLED")}>
-                        <XCircle className="h-4 w-4 mr-2 text-orange-500" /> Cancel {isShoot ? "Shoot" : "Meeting"}
+                        <XCircle className="h-4 w-4 mr-2 text-orange-700 dark:text-orange-400" /> Cancel {isShoot ? "Shoot" : "Meeting"}
                       </DropdownMenuItem>
                     )}
 
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       onClick={() => onDelete(m)}
-                      className="text-rose-600 dark:text-rose-400 focus:text-rose-600"
+                      className="text-rose-700 dark:text-rose-400 focus:text-rose-600"
                     >
                       <Trash2 className="h-4 w-4 mr-2" /> Delete {isShoot ? "Shoot" : "Meeting"}
                     </DropdownMenuItem>
@@ -146,7 +146,7 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
             )}
 
             {shootDetails && (
-              <div className="rounded-lg border border-violet-200/80 bg-violet-50/70 dark:border-violet-900/60 dark:bg-violet-950/30 p-2.5 space-y-1 text-[11px] mb-2">
+              <div className="rounded-lg border border-violet-200/80 bg-violet-50/70 dark:border-violet-900/60 dark:bg-violet-950/30 p-2.5 space-y-1 text-xs mb-2">
                 {shootDetails.objective && (
                   <p className="line-clamp-1 text-foreground/90">
                     <span className="font-semibold text-violet-700 dark:text-violet-300">Goal: </span>
@@ -178,7 +178,7 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
 
               {m.meetingLink && (
                 <div className="flex items-center gap-2 min-w-0">
-                  <Video className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                  <Video className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                   <a
                     href={safeHttpUrl(m.meetingLink) ?? undefined}
                     target="_blank"
@@ -192,14 +192,14 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
 
               {m.location && (
                 <div className="flex items-center gap-2">
-                  <MapPin className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                  <MapPin className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
                   <span className="truncate">{m.location}</span>
                 </div>
               )}
 
               {m.projectName && (
                 <div className="flex items-center gap-2 min-w-0">
-                  <FolderKanban className="h-3.5 w-3.5 text-violet-500 shrink-0" />
+                  <FolderKanban className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
                   <Tooltip>
                     <TooltipTrigger className="text-left truncate">
                       <span className="truncate block">{m.projectName}</span>
@@ -213,18 +213,18 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
 
           {m.attendees && m.attendees.length > 0 && (
             <div className="pt-2 border-t border-border mt-2">
-              <div className="flex items-center justify-between text-[10px] text-muted-foreground font-semibold mb-1.5">
+              <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold mb-1.5">
                 <span className="uppercase tracking-wider">{isShootMeeting(m) ? "Assigned crew" : "Attendees"} ({m.attendees.length})</span>
                 <span>Organizer: {m.organizerName}</span>
               </div>
               <div className="flex flex-wrap gap-1">
                 {m.attendees.slice(0, 3).map((att) => (
-                  <Badge key={att.id} variant="secondary" className="text-[10px] py-0 px-1.5 font-normal truncate max-w-[120px]">
+                  <Badge key={att.id} variant="secondary" className="text-xs py-0 px-1.5 font-normal truncate max-w-[120px]">
                     {att.name}
                   </Badge>
                 ))}
                 {m.attendees.length > 3 && (
-                  <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-muted-foreground font-medium">
+                  <Badge variant="outline" className="text-xs py-0 px-1.5 text-muted-foreground font-medium">
                     +{m.attendees.length - 3} more
                   </Badge>
                 )}

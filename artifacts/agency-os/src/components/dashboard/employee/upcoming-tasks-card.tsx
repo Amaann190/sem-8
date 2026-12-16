@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import type { MyTask } from "../dashboard-types";
 import { DUE_TONE_CLASS, dueLabel } from "./employee-task-stats";
 import { PRIORITY_COLOR } from "./priority-colors";
+import { clickable } from "@/lib/a11y";
 
 /** Non-completed tasks sorted by due date, with the one-click status moves an employee may make. */
 export function UpcomingTasksCard({
@@ -32,9 +33,9 @@ export function UpcomingTasksCard({
       <CardContent>
         {tasks.length === 0 ? (
           <div className="flex flex-col items-center py-10 text-muted-foreground">
-            <CheckCircle2 className="h-10 w-10 mb-2 opacity-20 text-emerald-500" />
+            <CheckCircle2 className="h-10 w-10 mb-2 opacity-20 text-emerald-700 dark:text-emerald-400" />
             <p className="text-sm font-medium">All caught up!</p>
-            <p className="text-xs opacity-70 mt-0.5">No pending tasks assigned to you</p>
+            <p className="text-xs opacity-90 mt-0.5">No pending tasks assigned to you</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -48,12 +49,12 @@ export function UpcomingTasksCard({
               return (
                 <div
                   key={task.id}
-                  onClick={() => navigate("/employee/tasks")}
+                  {...clickable(() => navigate("/employee/tasks"))}
                   className="flex items-center gap-3 p-3 rounded-lg border border-border bg-muted/10 hover:bg-muted/25 transition-all cursor-pointer group"
                 >
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">{task.title}</p>
-                    {task.projectName && <p className="text-[10px] text-muted-foreground mt-0.5">📁 {task.projectName}</p>}
+                    {task.projectName && <p className="text-xs text-muted-foreground mt-0.5">📁 {task.projectName}</p>}
                   </div>
                   <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
                     {task.status === "TODO" && (
@@ -61,7 +62,7 @@ export function UpcomingTasksCard({
                         size="sm"
                         variant="outline"
                         disabled={isActing}
-                        className="h-6 text-[10px] px-2 gap-1 border-blue-500/40 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/20 font-semibold"
+                        className="h-6 text-xs px-2 gap-1 border-blue-500/40 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/20 font-semibold"
                         onClick={act("IN_PROGRESS")}
                         title="Start working on this task"
                       >
@@ -73,7 +74,7 @@ export function UpcomingTasksCard({
                         <Button
                           size="sm"
                           disabled={isActing}
-                          className="h-6 text-[10px] px-2 gap-1 bg-amber-500 hover:bg-amber-600 text-white font-semibold shadow-xs"
+                          className="h-6 text-xs px-2 gap-1 bg-amber-700 hover:bg-amber-800 text-white font-semibold shadow-xs"
                           onClick={act("IN_REVIEW")}
                           title="Send task for manager review"
                         >
@@ -83,7 +84,7 @@ export function UpcomingTasksCard({
                           size="sm"
                           disabled={isActing}
                           variant="ghost"
-                          className="h-6 text-[10px] px-1.5 gap-0.5 text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                          className="h-6 text-xs px-1.5 gap-0.5 text-muted-foreground hover:text-foreground hover:bg-muted/60"
                           onClick={act("TODO")}
                           title="Started by mistake? Move back to To Do"
                         >
@@ -93,14 +94,14 @@ export function UpcomingTasksCard({
                     )}
                     {task.status === "IN_REVIEW" && (
                       <div className="flex items-center gap-1">
-                        <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 text-[10px] px-1.5 py-0.5 font-semibold gap-1">
+                        <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 text-xs px-1.5 py-0.5 font-semibold gap-1">
                           <Clock className="h-2.5 w-2.5" /> In Review
                         </Badge>
                         <Button
                           size="sm"
                           disabled={isActing}
                           variant="outline"
-                          className="h-6 text-[10px] px-1.5 gap-1 border-amber-400/50 text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40 font-semibold"
+                          className="h-6 text-xs px-1.5 gap-1 border-amber-400/50 text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40 font-semibold"
                           onClick={act("IN_PROGRESS")}
                           title="Sent for review by mistake? Move back to In Progress"
                         >
@@ -109,11 +110,11 @@ export function UpcomingTasksCard({
                       </div>
                     )}
                     {task.priority && task.priority !== "NORMAL" && (
-                      <Badge variant="outline" className={cn("text-[9px] px-1.5 py-0 uppercase font-bold", PRIORITY_COLOR[task.priority] ?? "")}>
+                      <Badge variant="outline" className={cn("text-xs px-1.5 py-0 uppercase font-bold", PRIORITY_COLOR[task.priority] ?? "")}>
                         {task.priority}
                       </Badge>
                     )}
-                    <span className={cn("text-[10px] font-semibold whitespace-nowrap", DUE_TONE_CLASS[due.tone])}>{due.text}</span>
+                    <span className={cn("text-xs font-semibold whitespace-nowrap", DUE_TONE_CLASS[due.tone])}>{due.text}</span>
                   </div>
                 </div>
               );

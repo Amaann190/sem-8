@@ -22,6 +22,7 @@ const MenuBar = ({ editor }: { editor: Editor | null }) => {
     <div className="border border-input bg-transparent rounded-t-md p-1 flex flex-wrap gap-1 border-b-0">
       <Toggle
         size="sm"
+        aria-label="Bold"
         pressed={editor.isActive("bold")}
         onPressedChange={() => editor.chain().focus().toggleBold().run()}
       >
@@ -29,6 +30,7 @@ const MenuBar = ({ editor }: { editor: Editor | null }) => {
       </Toggle>
       <Toggle
         size="sm"
+        aria-label="Italic"
         pressed={editor.isActive("italic")}
         onPressedChange={() => editor.chain().focus().toggleItalic().run()}
       >
@@ -36,6 +38,7 @@ const MenuBar = ({ editor }: { editor: Editor | null }) => {
       </Toggle>
       <Toggle
         size="sm"
+        aria-label="Strikethrough"
         pressed={editor.isActive("strike")}
         onPressedChange={() => editor.chain().focus().toggleStrike().run()}
       >
@@ -44,6 +47,7 @@ const MenuBar = ({ editor }: { editor: Editor | null }) => {
       <div className="w-px h-6 bg-border mx-1 self-center" />
       <Toggle
         size="sm"
+        aria-label="Heading 1"
         pressed={editor.isActive("heading", { level: 1 })}
         onPressedChange={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
       >
@@ -51,6 +55,7 @@ const MenuBar = ({ editor }: { editor: Editor | null }) => {
       </Toggle>
       <Toggle
         size="sm"
+        aria-label="Heading 2"
         pressed={editor.isActive("heading", { level: 2 })}
         onPressedChange={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
       >
@@ -59,6 +64,7 @@ const MenuBar = ({ editor }: { editor: Editor | null }) => {
       <div className="w-px h-6 bg-border mx-1 self-center" />
       <Toggle
         size="sm"
+        aria-label="Bullet list"
         pressed={editor.isActive("bulletList")}
         onPressedChange={() => editor.chain().focus().toggleBulletList().run()}
       >
@@ -66,6 +72,7 @@ const MenuBar = ({ editor }: { editor: Editor | null }) => {
       </Toggle>
       <Toggle
         size="sm"
+        aria-label="Numbered list"
         pressed={editor.isActive("orderedList")}
         onPressedChange={() => editor.chain().focus().toggleOrderedList().run()}
       >
@@ -73,6 +80,7 @@ const MenuBar = ({ editor }: { editor: Editor | null }) => {
       </Toggle>
       <Toggle
         size="sm"
+        aria-label="Quote"
         pressed={editor.isActive("blockquote")}
         onPressedChange={() => editor.chain().focus().toggleBlockquote().run()}
       >

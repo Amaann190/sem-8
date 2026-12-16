@@ -26,11 +26,12 @@ import { isPastDate, getTodayDateString } from "@/components/content/content-con
 import { canManageModule } from "@/lib/permissions";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { ENABLE_HAWAN_HUB } from "@/lib/constants";
+import { clickable } from "@/lib/a11y";
 
 const PLATFORMS = [
-  { id: "INSTAGRAM", label: "Instagram", icon: <Instagram className="h-4 w-4 text-pink-500" />, color: "bg-pink-50 border-pink-200 dark:bg-pink-950/20" },
-  { id: "FACEBOOK", label: "Facebook", icon: <Facebook className="h-4 w-4 text-blue-500" />, color: "bg-blue-50 border-blue-200 dark:bg-blue-950/20" },
-  { id: "YOUTUBE", label: "YouTube", icon: <Youtube className="h-4 w-4 text-red-500" />, color: "bg-red-50 border-red-200 dark:bg-red-950/20" },
+  { id: "INSTAGRAM", label: "Instagram", icon: <Instagram className="h-4 w-4 text-pink-700 dark:text-pink-400" />, color: "bg-pink-50 border-pink-200 dark:bg-pink-950/20" },
+  { id: "FACEBOOK", label: "Facebook", icon: <Facebook className="h-4 w-4 text-blue-600 dark:text-blue-400" />, color: "bg-blue-50 border-blue-200 dark:bg-blue-950/20" },
+  { id: "YOUTUBE", label: "YouTube", icon: <Youtube className="h-4 w-4 text-red-600 dark:text-red-400" />, color: "bg-red-50 border-red-200 dark:bg-red-950/20" },
   { id: "LINKEDIN", label: "LinkedIn", icon: <Linkedin className="h-4 w-4 text-blue-600" />, color: "bg-blue-50 border-blue-200 dark:bg-blue-950/20" },
   { id: "TWITTER", label: "X / Twitter", icon: <Twitter className="h-4 w-4 text-slate-800 dark:text-slate-200" />, color: "bg-slate-50 border-slate-200 dark:bg-slate-900/40" },
   { id: "TIKTOK", label: "TikTok", icon: <span className="text-xs font-bold">TK</span>, color: "bg-slate-50 border-slate-200 dark:bg-slate-900/40" },
@@ -269,7 +270,7 @@ function HawanHubContent() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold font-heading flex items-center gap-2">
-            <Flame className="h-6 w-6 text-orange-500" /> Hawan Hub
+            <Flame className="h-6 w-6 text-orange-700 dark:text-orange-400" /> Hawan Hub
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">Centralized Social Media Engine — per client</p>
         </div>
@@ -319,7 +320,7 @@ function HawanHubContent() {
             <div key={label} className={cn("bg-card border border-l-[3px] rounded-xl p-4 scale-hover shadow-xs", accent)}>
               <div className="flex items-start justify-between">
                 <div>
-                  <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</p>
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{label}</p>
                   <p className="text-2xl font-bold font-heading mt-1">{value}</p>
                 </div>
                 <div className="p-2 rounded-xl bg-primary/10 text-primary shrink-0">{icon}</div>
@@ -372,7 +373,7 @@ function HawanHubContent() {
                         <p className="font-semibold text-sm">{meta.label}</p>
                         {acc.handle ? (
                           <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                            <CheckCircle2 className="h-3 w-3 text-emerald-500" /> {acc.handle}
+                            <CheckCircle2 className="h-3 w-3 text-emerald-700 dark:text-emerald-400" /> {acc.handle}
                           </p>
                         ) : acc.profileUrl ? (
                           <a href={safeHttpUrl(acc.profileUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline mt-0.5 block truncate max-w-[140px]">
@@ -430,7 +431,7 @@ function HawanHubContent() {
             <Card className="border-orange-200 bg-gradient-to-br from-orange-50/50 to-transparent dark:from-orange-950/10">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Flame className="h-5 w-5 text-orange-500" /> Compose & Schedule
+                  <Flame className="h-5 w-5 text-orange-700 dark:text-orange-400" /> Compose & Schedule
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -445,7 +446,7 @@ function HawanHubContent() {
                 {/* Title */}
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Post Title (optional)</Label>
-                  <Input
+                  <Input aria-label="Post Title (optional)"
                     placeholder="e.g. Summer Launch Campaign"
                     value={postTitle}
                     onChange={(e) => setPostTitle(e.target.value)}
@@ -455,7 +456,7 @@ function HawanHubContent() {
                 {/* Caption */}
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Caption / Content</Label>
-                  <Textarea
+                  <Textarea aria-label="Caption / Content"
                     placeholder="Write your post caption here… it will be added to the Content Calendar for each selected platform."
                     className="min-h-[120px] resize-none bg-background"
                     value={postCaption}
@@ -487,8 +488,8 @@ function HawanHubContent() {
                       <div className="flex items-center justify-between px-3 py-2 bg-background/90 border-t border-border">
                         <div className="flex items-center gap-2 text-sm">
                           {isImage
-                            ? <ImageIcon className="h-4 w-4 text-blue-500" />
-                            : <VideoIcon className="h-4 w-4 text-purple-500" />}
+                            ? <ImageIcon className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                            : <VideoIcon className="h-4 w-4 text-purple-600 dark:text-purple-400" />}
                           <span className="truncate max-w-[200px] text-muted-foreground">{uploadedMedia.filename}</span>
                           <Badge variant="secondary" className="text-xs shrink-0">{formatBytes(uploadedMedia.size)}</Badge>
                         </div>
@@ -508,7 +509,7 @@ function HawanHubContent() {
                       onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
                       onDragLeave={() => setIsDragging(false)}
                       onDrop={handleDrop}
-                      onClick={() => fileInputRef.current?.click()}
+                      {...clickable(() => fileInputRef.current?.click())}
                       className={cn(
                         "flex flex-col items-center justify-center gap-3 p-8 rounded-xl border-2 border-dashed cursor-pointer transition-all",
                         isDragging
@@ -549,7 +550,7 @@ function HawanHubContent() {
                 {/* Schedule date */}
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Schedule Date (optional)</Label>
-                  <Input type="date" min={getTodayDateString()} value={postDate} onChange={(e) => setPostDate(e.target.value)} className="max-w-xs" />
+                  <Input aria-label="Schedule Date (optional)" type="date" min={getTodayDateString()} value={postDate} onChange={(e) => setPostDate(e.target.value)} className="max-w-xs" />
                 </div>
 
                 {/* Platform selection */}
@@ -575,7 +576,7 @@ function HawanHubContent() {
                           )}
                         >
                           {p.icon} {p.label}
-                          {isConnected && !isSelected && <CheckCircle2 className="h-3 w-3 text-emerald-500" />}
+                          {isConnected && !isSelected && <CheckCircle2 className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />}
                         </button>
                       );
                     })}
@@ -623,7 +624,7 @@ function HawanHubContent() {
             <div className="space-y-1.5">
               <Label>Platform</Label>
               <Select value={addPlatform} onValueChange={setAddPlatform}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Platform"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {PLATFORMS.map((p) => (
                     <SelectItem key={p.id} value={p.id}>
@@ -635,15 +636,15 @@ function HawanHubContent() {
             </div>
             <div className="space-y-1.5">
               <Label>Handle / Username</Label>
-              <Input placeholder="@username or page name" value={addHandle} onChange={(e) => setAddHandle(e.target.value)} aria-invalid={addTried && addHandleMissing} />
+              <Input aria-label="Handle / Username" placeholder="@username or page name" value={addHandle} onChange={(e) => setAddHandle(e.target.value)} aria-invalid={addTried && addHandleMissing} />
             </div>
             <div className="space-y-1.5">
               <Label>Profile URL (optional)</Label>
-              <Input placeholder="https://instagram.com/yourpage" value={addProfileUrl} onChange={(e) => setAddProfileUrl(e.target.value)} aria-invalid={addUrlInvalid || (addTried && addHandleMissing)} />
+              <Input aria-label="Profile URL (optional)" placeholder="https://instagram.com/yourpage" value={addProfileUrl} onChange={(e) => setAddProfileUrl(e.target.value)} aria-invalid={addUrlInvalid || (addTried && addHandleMissing)} />
             </div>
             <div className="space-y-1.5">
               <Label>Page / Channel ID (optional)</Label>
-              <Input placeholder="Page ID for API connections" value={addPageId} onChange={(e) => setAddPageId(e.target.value)} />
+              <Input aria-label="Page / Channel ID (optional)" placeholder="Page ID for API connections" value={addPageId} onChange={(e) => setAddPageId(e.target.value)} />
             </div>
           </div>
           <DialogFooter>

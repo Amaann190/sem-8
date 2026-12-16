@@ -28,7 +28,7 @@ export function SearchBar({ placeholder = "Search…", value, onChange, onClear,
   return (
     <div className={cn("relative flex items-center w-full max-w-sm", className)}>
       <Search className="absolute left-3 h-4 w-4 text-muted-foreground pointer-events-none" />
-      <input
+      <input aria-label={placeholder || "Search"}
         ref={inputRef}
         type="text"
         value={value}
@@ -37,7 +37,7 @@ export function SearchBar({ placeholder = "Search…", value, onChange, onClear,
         className="w-full rounded-xl border border-border bg-background px-4 py-2 pl-9 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 transition-all"
       />
       {value && (
-        <button
+        <button aria-label="Clear search"
           onClick={() => { onChange(""); onClear?.(); inputRef.current?.focus(); }}
           className="absolute right-2.5 h-5 w-5 flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
         >

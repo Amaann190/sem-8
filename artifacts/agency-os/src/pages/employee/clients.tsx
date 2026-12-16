@@ -101,7 +101,7 @@ export default function EmployeeClientsPage() {
       ) : displayClients.length === 0 ? (
         <div className="text-center py-16 bg-card border border-border rounded-2xl p-8">
           <div className="inline-flex p-4 rounded-2xl bg-muted/60 mb-4">
-            <Building2 className="h-10 w-10 text-muted-foreground/40" />
+            <Building2 className="h-10 w-10 text-muted-foreground" />
           </div>
           <h3 className="text-lg font-semibold text-foreground">No assigned clients found</h3>
           <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
@@ -133,7 +133,7 @@ export default function EmployeeClientsPage() {
                         )}
                       </div>
                     </div>
-                    <Badge variant="outline" className={cn("text-[10px] shrink-0 font-semibold", healthInfo.className)}>
+                    <Badge variant="outline" className={cn("text-xs shrink-0 font-semibold", healthInfo.className)}>
                       {healthInfo.label}
                     </Badge>
                   </div>
@@ -153,7 +153,7 @@ export default function EmployeeClientsPage() {
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] pt-1 text-muted-foreground">
+                  <div className="flex items-center justify-between text-xs pt-1 text-muted-foreground">
                     <span className="bg-muted px-2 py-0.5 rounded font-medium">{(c.category && CATEGORY_MAP[c.category]) || c.category}</span>
                     <span className="flex items-center gap-1 text-primary font-medium group-hover:underline">
                       <Eye className="h-3.5 w-3.5" /> View Details
@@ -181,31 +181,31 @@ export default function EmployeeClientsPage() {
 
                 <div className="grid grid-cols-2 gap-3 text-xs bg-muted/30 p-3.5 rounded-xl border border-border/50">
                   <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">Contact Person</span>
+                    <span className="text-muted-foreground block text-xs uppercase font-bold">Contact Person</span>
                     <span className="font-semibold text-foreground">{selectedClient.contactPerson || "—"}</span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">Billing Category</span>
+                    <span className="text-muted-foreground block text-xs uppercase font-bold">Billing Category</span>
                     <span className="font-semibold text-foreground">{(selectedClient.category && CATEGORY_MAP[selectedClient.category]) || selectedClient.category}</span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">Email</span>
+                    <span className="text-muted-foreground block text-xs uppercase font-bold">Email</span>
                     <span className="font-semibold text-foreground truncate block">{selectedClient.email || "—"}</span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">Phone</span>
+                    <span className="text-muted-foreground block text-xs uppercase font-bold">Phone</span>
                     <span className="font-semibold text-foreground">{selectedClient.phone || "—"}</span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">Service</span>
+                    <span className="text-muted-foreground block text-xs uppercase font-bold">Service</span>
                     <span className="font-semibold text-foreground">{parsed.serviceType}</span>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">Platforms</span>
+                    <span className="text-muted-foreground block text-xs uppercase font-bold">Platforms</span>
                     <span className="font-semibold text-foreground">{parsed.platforms}</span>
                   </div>
                   <div className="col-span-2">
-                    <span className="text-muted-foreground block text-[10px] uppercase font-bold">Target Audience</span>
+                    <span className="text-muted-foreground block text-xs uppercase font-bold">Target Audience</span>
                     <span className="font-semibold text-foreground">{parsed.targetAudience}</span>
                   </div>
                 </div>

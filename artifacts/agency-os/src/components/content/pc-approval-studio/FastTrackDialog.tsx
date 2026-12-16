@@ -85,7 +85,7 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Zap className="h-5 w-5 text-amber-500 fill-current" />
+            <Zap className="h-5 w-5 text-amber-700 dark:text-amber-400 fill-current" />
             Fast-Track Ready Upload → Direct to PC Approval
           </DialogTitle>
         </DialogHeader>
@@ -95,11 +95,11 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
             Bypass Ideation and Shoot stages. Upload 1 or multiple finished videos/carousels to send straight to the Admin PC Approval Queue.
           </p>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-[11px] font-bold text-muted-foreground block mb-1">Client</label>
+              <label className="text-xs font-bold text-muted-foreground block mb-1">Client</label>
               <Select value={fastTrackClient} onValueChange={setFastTrackClient}>
-                <SelectTrigger className="text-xs"><SelectValue placeholder="Select Client" /></SelectTrigger>
+                <SelectTrigger aria-label="Client" className="text-xs"><SelectValue placeholder="Select Client" /></SelectTrigger>
                 <SelectContent>
                   {clients.map(c => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
                 </SelectContent>
@@ -107,9 +107,9 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-muted-foreground block mb-1">Platform</label>
+              <label className="text-xs font-bold text-muted-foreground block mb-1">Platform</label>
               <Select value={fastTrackPlatform} onValueChange={setFastTrackPlatform}>
-                <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Platform" className="text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="INSTAGRAM">Instagram</SelectItem>
                   <SelectItem value="YOUTUBE">YouTube</SelectItem>
@@ -120,9 +120,9 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
             </div>
 
             <div>
-              <label className="text-[11px] font-bold text-muted-foreground block mb-1">Format</label>
+              <label className="text-xs font-bold text-muted-foreground block mb-1">Format</label>
               <Select value={fastTrackFormat} onValueChange={setFastTrackFormat}>
-                <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Format" className="text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="REEL">Reel / Short</SelectItem>
                   <SelectItem value="CAROUSEL">Multi-Slide Carousel</SelectItem>
@@ -140,7 +140,7 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-primary">Post #{idx + 1}</span>
                   {fastTrackFiles.length > 1 && (
-                    <Button
+                    <Button aria-label="Remove file"
                       size="icon"
                       variant="ghost"
                       onClick={() => setFastTrackFiles(prev => prev.filter((_, i) => i !== idx))}
@@ -150,19 +150,19 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
                     </Button>
                   )}
                 </div>
-                <Input
+                <Input aria-label="Post title"
                   placeholder="Post Title (e.g. 5 Growth Hacks Reel)"
                   value={item.title}
                   onChange={(e) => updateRow(idx, { title: e.target.value })}
                   className="text-xs h-8"
                 />
-                <Input
+                <Input aria-label="Media URL or Google Drive Video Link"
                   placeholder="Media URL or Google Drive Video Link"
                   value={item.url}
                   onChange={(e) => updateRow(idx, { url: e.target.value })}
                   className="text-xs h-8"
                 />
-                <Textarea
+                <Textarea aria-label="Caption & hashtags"
                   placeholder="Caption & hashtags..."
                   value={item.caption}
                   onChange={(e) => updateRow(idx, { caption: e.target.value })}
@@ -187,7 +187,7 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
           <Button
             onClick={submit}
             disabled={pending}
-            className="bg-amber-500 hover:bg-amber-600 text-white font-bold"
+            className="bg-amber-700 hover:bg-amber-800 text-white font-bold"
           >
             {pending ? <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" /> : <Zap className="h-4 w-4 mr-1.5 fill-current" />}
             Send Directly to Approval

@@ -50,6 +50,7 @@ export const tasksTable = pgTable("tasks", {
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  deletedBy: text("deleted_by"),
 }, (table) => [
   index("tasks_project_id_idx").on(table.projectId),
   index("tasks_subproject_id_idx").on(table.subprojectId),
@@ -61,6 +62,9 @@ export const tasksTable = pgTable("tasks", {
   index("tasks_requested_by_idx").on(table.requestedBy),
   index("tasks_approved_by_idx").on(table.approvedBy),
   index("tasks_manager_approved_by_idx").on(table.managerApprovedBy),
+  // Soft delete (D-07): the live-task filter `deleted_at IS NULL` is on almost every task query.
+  index("tasks_live_idx").on(table.dueDate).where(sql`${table.deletedAt} IS NULL`),
+  check("tasks_is_recurring_bool", sql`${table.isRecurring} IS NULL OR ${table.isRecurring} IN ('true', 'false')`),
 ]);
 
 export const insertTaskSchema = createInsertSchema(tasksTable).omit({ id: true, createdAt: true, updatedAt: true });

@@ -21,7 +21,7 @@ export function ShotsPanel() {
             <span className="text-xs font-bold">🎥 On-Set Interactive Shot List</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold text-primary">
+            <span className="text-xs font-bold text-primary">
               {shotList.filter((sh) => sh.isCaptured).length} / {shotList.length} Captured
             </span>
             {activePost.shootDate && (
@@ -29,7 +29,7 @@ export function ShotsPanel() {
                 size="sm"
                 variant="outline"
                 onClick={() => openAuthenticatedHtml(`/api/content/shoot-sheet-pdf?date=${encodeURIComponent(activePost.shootDate || "")}&clientId=${encodeURIComponent(activePost.clientId || "")}`, "Shoot Sheet")}
-                className="h-6 text-[10px]"
+                className="h-6 text-xs"
               >
                 <Download className="h-3 w-3 mr-1" /> Call Sheet PDF
               </Button>
@@ -45,19 +45,19 @@ export function ShotsPanel() {
                 )}
               >
                 <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                  <button
+                  <button aria-label={sh.isCaptured ? "Mark shot as not captured" : "Mark shot as captured"}
                     type="button"
                     onClick={() => actions.toggleShotCaptured(shotKey(sh, idx))}
                     className="text-primary hover:scale-110 transition-transform shrink-0"
                   >
-                    {sh.isCaptured ? <CheckSquare className="h-4 w-4 text-emerald-600" /> : <Square className="h-4 w-4 text-muted-foreground" />}
+                    {sh.isCaptured ? <CheckSquare className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /> : <Square className="h-4 w-4 text-muted-foreground" />}
                   </button>
                   <span className="font-bold shrink-0">Shot {sh.shotNumber}:</span>
-                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0 font-semibold">{sh.framing}</Badge>
-                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0 font-semibold text-primary">{sh.cameraMovement}</Badge>
+                  <Badge variant="secondary" className="text-xs px-1.5 py-0 shrink-0 font-semibold">{sh.framing}</Badge>
+                  <Badge variant="outline" className="text-xs px-1.5 py-0 shrink-0 font-semibold text-primary">{sh.cameraMovement}</Badge>
                   <span className={cn("truncate", sh.isCaptured && "line-through text-muted-foreground")}>{sh.description}</span>
                 </div>
-                <span className="text-[10px] font-mono text-muted-foreground shrink-0">{sh.bestTakeNote || "Take —"}</span>
+                <span className="text-xs font-mono text-muted-foreground shrink-0">{sh.bestTakeNote || "Take —"}</span>
               </div>
             ))
           ) : (

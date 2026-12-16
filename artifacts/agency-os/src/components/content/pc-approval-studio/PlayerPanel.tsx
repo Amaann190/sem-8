@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { useStudio } from "./studio-context";
 import { formatClock } from "./studio-logic";
 import { commentsOf } from "./types";
+import { clickable } from "@/lib/a11y";
 
 /** Centre view 1: live video player with frame pins, carousel viewer, or the empty upload canvas. */
 export function PlayerPanel() {
@@ -72,7 +73,7 @@ export function PlayerPanel() {
             {/* Optional Instagram Reels Safe Zone Overlay */}
             {showSafeZoneOverlay && (
               <div className="absolute inset-0 pointer-events-none z-10 flex flex-col justify-between p-3 select-none">
-                <div className="flex items-center justify-between text-[10px] text-white/60 bg-black/40 px-2 py-0.5 rounded backdrop-blur-xs">
+                <div className="flex items-center justify-between text-xs text-white/60 bg-black/40 px-2 py-0.5 rounded backdrop-blur-xs">
                   <span>Instagram Reels Safe Zone (layout guide)</span>
                   <span>9:16</span>
                 </div>
@@ -81,21 +82,21 @@ export function PlayerPanel() {
                   {/* Bottom-left user and caption mock overlay */}
                   <div className="max-w-[70%] space-y-1 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-2 rounded-lg text-white">
                     <div className="flex items-center gap-1.5 text-xs font-bold">
-                      <span className="h-5 w-5 rounded-full bg-white/20 flex items-center justify-center text-[9px]">👤</span>
+                      <span className="h-5 w-5 rounded-full bg-white/20 flex items-center justify-center text-xs">👤</span>
                       <span>@{activePost.clientName ? activePost.clientName.toLowerCase().replace(/\s+/g, "") : "client"}</span>
                     </div>
-                    <p className="text-[10px] text-white/80 line-clamp-1">{activePost.caption || "Caption text appears in this lower area..."}</p>
-                    <div className="text-[9px] text-white/60 flex items-center gap-1">
+                    <p className="text-xs text-white/80 line-clamp-1">{activePost.caption || "Caption text appears in this lower area..."}</p>
+                    <div className="text-xs text-white/60 flex items-center gap-1">
                       <span>🎵 Original Audio</span>
                     </div>
                   </div>
 
                   {/* Right-side button stack overlay */}
                   <div className="flex flex-col items-center gap-2.5 text-white/80 pb-2 pr-1">
-                    <div className="flex flex-col items-center text-[9px]"><span className="text-base">❤️</span><span>Like</span></div>
-                    <div className="flex flex-col items-center text-[9px]"><span className="text-base">💬</span><span>Comment</span></div>
-                    <div className="flex flex-col items-center text-[9px]"><span className="text-base">✈️</span><span>Share</span></div>
-                    <div className="flex flex-col items-center text-[9px]"><span className="text-base">🔖</span><span>Save</span></div>
+                    <div className="flex flex-col items-center text-xs"><span className="text-base">❤️</span><span>Like</span></div>
+                    <div className="flex flex-col items-center text-xs"><span className="text-base">💬</span><span>Comment</span></div>
+                    <div className="flex flex-col items-center text-xs"><span className="text-base">✈️</span><span>Share</span></div>
+                    <div className="flex flex-col items-center text-xs"><span className="text-base">🔖</span><span>Save</span></div>
                     <div className="h-5 w-5 rounded-full border-2 border-white/60 flex items-center justify-center text-[8px] animate-spin">💿</div>
                   </div>
                 </div>
@@ -106,7 +107,7 @@ export function PlayerPanel() {
             {pendingPin && (
               <div
                 style={{ left: `${pendingPin.x}%`, top: `${pendingPin.y}%` }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 bg-rose-500 text-white text-[10px] font-bold h-6 w-6 rounded-full flex items-center justify-center border-2 border-white shadow-lg animate-bounce pointer-events-none z-20"
+                className="absolute -translate-x-1/2 -translate-y-1/2 bg-rose-500 text-white text-xs font-bold h-6 w-6 rounded-full flex items-center justify-center border-2 border-white shadow-lg animate-bounce pointer-events-none z-20"
               >
                 📌
               </div>
@@ -118,12 +119,12 @@ export function PlayerPanel() {
                 return (
                   <div
                     key={c.id || i}
-                    onClick={(e) => {
+                    {...clickable((e) => {
                       e.stopPropagation();
                       if (typeof c.timestampSec === "number") seek(c.timestampSec);
-                    }}
+                    })}
                     style={{ left: `${c.frameCoordX}%`, top: `${c.frameCoordY}%` }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 bg-amber-500 text-white text-[10px] font-bold h-5 w-5 rounded-full flex items-center justify-center border border-white shadow-md cursor-pointer hover:scale-125 transition-transform z-20"
+                    className="absolute -translate-x-1/2 -translate-y-1/2 bg-amber-700 text-white text-xs font-bold h-5 w-5 rounded-full flex items-center justify-center border border-white shadow-md cursor-pointer hover:scale-125 transition-transform z-20"
                     title={`${c.comment} (@${formatClock(c.timestampSec ?? 0)})`}
                   >
                     {i + 1}
@@ -134,9 +135,9 @@ export function PlayerPanel() {
             })}
 
             {/* Bottom Playback Overlay */}
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3 flex items-center justify-between text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity z-20">
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3 flex items-center justify-between text-white text-xs opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity z-20">
               <div className="flex items-center gap-2">
-                <button
+                <button aria-label={isPlaying ? "Pause" : "Play"}
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -151,7 +152,7 @@ export function PlayerPanel() {
 
               <div className="flex items-center gap-2">
                 {/* Speed selector */}
-                <div className="flex items-center bg-black/40 rounded px-1.5 py-0.5 text-[11px] font-semibold gap-1">
+                <div className="flex items-center bg-black/40 rounded px-1.5 py-0.5 text-xs font-semibold gap-1">
                   {[1, 1.5, 2].map((sp) => (
                     <button
                       key={sp}
@@ -164,7 +165,7 @@ export function PlayerPanel() {
                   ))}
                 </div>
 
-                <button
+                <button aria-label={isMuted ? "Unmute" : "Mute"}
                   type="button"
                   onClick={(e) => { e.stopPropagation(); toggleMute(); }}
                 >
@@ -180,7 +181,7 @@ export function PlayerPanel() {
               size="sm"
               variant={showSafeZoneOverlay ? "default" : "outline"}
               onClick={() => setShowSafeZoneOverlay(!showSafeZoneOverlay)}
-              className="h-7 text-[11px] gap-1"
+              className="h-7 text-xs gap-1"
             >
               <Eye className="h-3 w-3" /> Safe Zone {showSafeZoneOverlay ? "ON" : "OFF"}
             </Button>
@@ -190,7 +191,7 @@ export function PlayerPanel() {
               variant="outline"
               onClick={actions.pickFile}
               disabled={isUploadingMedia}
-              className="h-7 text-[11px] gap-1"
+              className="h-7 text-xs gap-1"
             >
               <Upload className="h-3 w-3" /> Replace Cut
             </Button>
@@ -200,7 +201,7 @@ export function PlayerPanel() {
                 size="sm"
                 variant="ghost"
                 onClick={() => window.open(safeHttpUrl(primaryMediaUrl) ?? "about:blank", "_blank", "noopener,noreferrer")}
-                className="h-7 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+                className="h-7 text-xs gap-1 text-muted-foreground hover:text-foreground"
               >
                 <Download className="h-3 w-3" /> Download
               </Button>
@@ -212,12 +213,12 @@ export function PlayerPanel() {
         <div className="w-full max-w-sm bg-card border rounded-2xl shadow-xl overflow-hidden">
           <div className="p-3 border-b flex items-center justify-between text-xs font-semibold">
             <div className="flex items-center gap-2">
-              <div className="h-6 w-6 rounded-full bg-primary/20 flex items-center justify-center text-[10px] font-bold text-primary">
+              <div className="h-6 w-6 rounded-full bg-primary/20 flex items-center justify-center text-xs font-bold text-primary">
                 {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "BB"}
               </div>
               <span>{activePost.clientName || "AGENCYOS"}</span>
             </div>
-            <Badge variant="outline" className="text-[10px]">
+            <Badge variant="outline" className="text-xs">
               Slide {activeSlide + 1} of {carouselSlides.length}
             </Badge>
           </div>
@@ -230,14 +231,14 @@ export function PlayerPanel() {
             />
             {carouselSlides.length > 1 && (
               <>
-                <button
+                <button aria-label="Previous slide"
                   type="button"
                   onClick={() => setActiveSlide((prev) => (prev > 0 ? prev - 1 : carouselSlides.length - 1))}
                   className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/90"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Next slide"
                   type="button"
                   onClick={() => setActiveSlide((prev) => (prev < carouselSlides.length - 1 ? prev + 1 : 0))}
                   className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/90"
@@ -255,7 +256,7 @@ export function PlayerPanel() {
                 size="sm"
                 variant="ghost"
                 onClick={actions.pickFile}
-                className="h-6 text-[10px] px-1.5 text-primary"
+                className="h-6 text-xs px-1.5 text-primary"
               >
                 <Upload className="h-3 w-3 mr-1" /> Replace
               </Button>
@@ -271,15 +272,15 @@ export function PlayerPanel() {
           {/* Mockup Header */}
           <div className="p-3 border-b flex items-center justify-between text-xs bg-muted/20">
             <div className="flex items-center gap-2">
-              <div className="h-7 w-7 rounded-full bg-primary/20 flex items-center justify-center text-[11px] font-bold text-primary">
+              <div className="h-7 w-7 rounded-full bg-primary/20 flex items-center justify-center text-xs font-bold text-primary">
                 {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "BB"}
               </div>
               <div>
                 <span className="font-bold block leading-tight">{activePost.clientName || "AGENCYOS Client"}</span>
-                <span className="text-[10px] text-muted-foreground">Original audio • Organic Post</span>
+                <span className="text-xs text-muted-foreground">Original audio • Organic Post</span>
               </div>
             </div>
-            <Badge variant="outline" className="text-[10px] font-semibold uppercase">
+            <Badge variant="outline" className="text-xs font-semibold uppercase">
               {activePost.format || activePost.contentType || "Reel"}
             </Badge>
           </div>
@@ -298,7 +299,7 @@ export function PlayerPanel() {
               <Upload className="h-6 w-6 text-primary" />
             </div>
             <h4 className="font-bold text-sm text-slate-100">Upload Creative Asset</h4>
-            <p className="text-[11px] text-slate-400 mt-1 max-w-[220px]">
+            <p className="text-xs text-slate-400 mt-1 max-w-[220px]">
               Drag & drop video (.mp4, .mov) or graphic (.png, .jpg) directly here
             </p>
 
@@ -315,18 +316,18 @@ export function PlayerPanel() {
 
               {/* External Link Input */}
               <div className="flex items-center gap-1 mt-1">
-                <Input
+                <Input aria-label="Or paste Drive / Dropbox URL"
                   placeholder="Or paste Drive / Dropbox URL..."
                   value={externalAssetUrl}
                   onChange={(e) => setExternalAssetUrl(e.target.value)}
-                  className="h-7 text-[11px] bg-slate-900 border-slate-700 text-white placeholder:text-slate-500"
+                  className="h-7 text-xs bg-slate-900 border-slate-700 text-white placeholder:text-slate-500"
                 />
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={actions.saveExternalLink}
                   disabled={!externalAssetUrl.trim()}
-                  className="h-7 px-2 text-[11px] bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+                  className="h-7 px-2 text-xs bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
                 >
                   Save
                 </Button>
@@ -348,11 +349,11 @@ export function PlayerPanel() {
             <div>
               <p className="font-bold text-foreground text-xs">{activePost.title || "Untitled Concept"}</p>
               {activePost.conceptHook && (
-                <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5">
+                <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-0.5">
                   🎯 Hook: {activePost.conceptHook}
                 </p>
               )}
-              <p className="text-muted-foreground text-[11px] mt-1 whitespace-pre-wrap line-clamp-2">
+              <p className="text-muted-foreground text-xs mt-1 whitespace-pre-wrap line-clamp-2">
                 {activePost.caption || "No caption added yet. Click Edit Details to add one."}
               </p>
             </div>
@@ -363,7 +364,7 @@ export function PlayerPanel() {
                 size="sm"
                 variant="outline"
                 onClick={openScriptTemplate}
-                className="h-6 text-[10px] px-2 gap-1 border-primary/30 text-primary hover:bg-primary/5"
+                className="h-6 text-xs px-2 gap-1 border-primary/30 text-primary hover:bg-primary/5"
               >
                 <Sparkles className="h-3 w-3" /> Hook Template
               </Button>
@@ -371,7 +372,7 @@ export function PlayerPanel() {
                 size="sm"
                 variant="outline"
                 onClick={() => setCenterMode("BRIEF")}
-                className="h-6 text-[10px] px-2 gap-1"
+                className="h-6 text-xs px-2 gap-1"
               >
                 <FileText className="h-3 w-3" /> Script
               </Button>
@@ -379,7 +380,7 @@ export function PlayerPanel() {
                 size="sm"
                 variant="outline"
                 onClick={() => setCenterMode("SHOTS")}
-                className="h-6 text-[10px] px-2 gap-1"
+                className="h-6 text-xs px-2 gap-1"
               >
                 <Camera className="h-3 w-3" /> Shots
               </Button>
@@ -387,7 +388,7 @@ export function PlayerPanel() {
                 size="sm"
                 variant="ghost"
                 onClick={() => onOpenEdit(activePost)}
-                className="h-6 text-[10px] px-2 text-muted-foreground ml-auto"
+                className="h-6 text-xs px-2 text-muted-foreground ml-auto"
               >
                 Edit Details ↗
               </Button>

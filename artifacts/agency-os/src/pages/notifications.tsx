@@ -63,7 +63,7 @@ export default function NotificationsPage() {
   const feedKey = ["notifications", { type: activeTab, priority: priorityFilter, unreadOnly, search: appliedSearch }] as const;
   const feed = useQuery<NotificationsResponse>({
     queryKey: feedKey,
-    refetchInterval: 12000,
+    // No poll of its own: the bell in the top bar polls once a minute and shares its list with this page.
     placeholderData: (prev) => prev,
     queryFn: ({ signal }) => {
       const params = new URLSearchParams();
@@ -195,20 +195,20 @@ export default function NotificationsPage() {
 
   const getNotificationIcon = (type: string) => {
     const t = type.toUpperCase();
-    if (t.includes("TASK")) return <CheckSquare className="h-5 w-5 text-emerald-500 shrink-0" />;
-    if (t.includes("PROJECT")) return <FolderKanban className="h-5 w-5 text-purple-500 shrink-0" />;
-    if (t.includes("MEETING")) return <Calendar className="h-5 w-5 text-blue-500 shrink-0" />;
-    if (t.includes("LEAVE")) return <Palmtree className="h-5 w-5 text-amber-500 shrink-0" />;
-    if (t.includes("ANNOUNCEMENT")) return <Megaphone className="h-5 w-5 text-rose-500 shrink-0" />;
+    if (t.includes("TASK")) return <CheckSquare className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0" />;
+    if (t.includes("PROJECT")) return <FolderKanban className="h-5 w-5 text-purple-600 dark:text-purple-400 shrink-0" />;
+    if (t.includes("MEETING")) return <Calendar className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" />;
+    if (t.includes("LEAVE")) return <Palmtree className="h-5 w-5 text-amber-700 dark:text-amber-400 shrink-0" />;
+    if (t.includes("ANNOUNCEMENT")) return <Megaphone className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />;
     return <Clock className="h-5 w-5 text-primary shrink-0" />;
   };
 
   const getPriorityBadge = (priority: string) => {
     const p = (priority || "LOW").toUpperCase();
-    if (p === "URGENT") return <Badge variant="destructive" className="text-[10px] uppercase">Urgent</Badge>;
-    if (p === "HIGH") return <Badge className="bg-amber-500 hover:bg-amber-600 text-white text-[10px] uppercase">High</Badge>;
-    if (p === "MEDIUM") return <Badge variant="secondary" className="text-[10px] uppercase">Medium</Badge>;
-    return <Badge variant="outline" className="text-[10px] uppercase text-muted-foreground">Low</Badge>;
+    if (p === "URGENT") return <Badge variant="destructive" className="text-xs uppercase">Urgent</Badge>;
+    if (p === "HIGH") return <Badge className="bg-amber-700 hover:bg-amber-800 text-white text-xs uppercase">High</Badge>;
+    if (p === "MEDIUM") return <Badge variant="secondary" className="text-xs uppercase">Medium</Badge>;
+    return <Badge variant="outline" className="text-xs uppercase text-muted-foreground">Low</Badge>;
   };
 
   const handleItemNavigate = (item: NotificationItem) => {
@@ -271,13 +271,13 @@ export default function NotificationsPage() {
               <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
-                    <Megaphone className="h-5 w-5 text-rose-500" /> Broadcast System Announcement
+                    <Megaphone className="h-5 w-5 text-rose-600 dark:text-rose-400" /> Broadcast System Announcement
                   </DialogTitle>
                 </DialogHeader>
                 <form onSubmit={handleSendAnnouncement} className="space-y-4 py-2">
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold">Title *</label>
-                    <Input
+                    <Input aria-label="Title"
                       placeholder="e.g. Q3 All-Hands Meeting & Holiday Schedule"
                       value={announcementTitle}
                       onChange={(e) => setAnnouncementTitle(e.target.value)}
@@ -288,7 +288,7 @@ export default function NotificationsPage() {
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold">Message *</label>
-                    <Textarea
+                    <Textarea aria-label="Message"
                       placeholder="Write your announcement message for employees..."
                       value={announcementMessage}
                       onChange={(e) => setAnnouncementMessage(e.target.value)}
@@ -298,11 +298,11 @@ export default function NotificationsPage() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <label className="text-xs font-semibold">Priority</label>
                       <Select value={announcementPriority} onValueChange={setAnnouncementPriority}>
-                        <SelectTrigger className="h-9">
+                        <SelectTrigger aria-label="Priority" className="h-9">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -317,7 +317,7 @@ export default function NotificationsPage() {
                     <div className="space-y-1.5">
                       <label className="text-xs font-semibold">Target Audience</label>
                       <Select value={announcementRole} onValueChange={setAnnouncementRole}>
-                        <SelectTrigger className="h-9">
+                        <SelectTrigger aria-label="Target Audience" className="h-9">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -384,7 +384,7 @@ export default function NotificationsPage() {
               </Button>
 
               <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-                <SelectTrigger className="h-8 text-xs w-[120px]">
+                <SelectTrigger aria-label="Priority" className="h-8 text-xs w-[120px]">
                   <SelectValue placeholder="Priority" />
                 </SelectTrigger>
                 <SelectContent>
@@ -402,7 +402,7 @@ export default function NotificationsPage() {
           <form onSubmit={handleSearchSubmit} className="flex gap-2">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
+              <Input aria-label="Search notifications by title or message content"
                 placeholder="Search notifications by title or message content..."
                 className="pl-9 h-9 text-xs"
                 value={searchQuery}
@@ -469,7 +469,7 @@ export default function NotificationsPage() {
                         <span className="font-semibold text-sm text-foreground">{item.title}</span>
                         {getPriorityBadge(item.priority)}
                         {isUnread && (
-                          <Badge variant="default" className="text-[10px] bg-primary text-primary-foreground px-1.5 py-0">
+                          <Badge variant="default" className="text-xs bg-primary text-primary-foreground px-1.5 py-0">
                             New
                           </Badge>
                         )}
@@ -479,7 +479,7 @@ export default function NotificationsPage() {
                         {item.message}
                       </p>
 
-                      <div className="flex items-center gap-3 text-[11px] text-muted-foreground/70 pt-1">
+                      <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
                         <span>
                           {new Date(item.createdAt).toLocaleString("en-IN", {
                             timeZone: "Asia/Kolkata",
@@ -492,7 +492,7 @@ export default function NotificationsPage() {
                           })}
                         </span>
                         <span>•</span>
-                        <span className="uppercase font-mono text-[10px]">{item.type}</span>
+                        <span className="uppercase font-mono text-xs">{item.type}</span>
                       </div>
                     </div>
                   </div>

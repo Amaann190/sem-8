@@ -30,6 +30,7 @@ import { UserAccessManagement } from "@/components/UserAccessManagement";
 import { serverMessage } from "@/lib/server-error";
 import { grantableModules, hasSelectedModule, toggleModule } from "@/lib/module-registry";
 import { DEFAULT_NEW_USER_ROLE, MANAGER_ADMIN_ROLES, ROLE_CONFIG, roleLabelFor } from "@/lib/role-config";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 /** Domain suggested by "Generate Username"; the admin can edit the address before saving. */
 const SUGGESTED_EMAIL_DOMAIN = "agencyos.com";
@@ -76,7 +77,7 @@ export default function UsersPage() {
   const roleLabel = roleLabelFor;
   const modules = grantableModules(ENABLE_PROPOSALS);
 
-  const { data: users, isLoading } = useListUsers();
+  const { data: users, isLoading, isError: usersError, error: usersErr, refetch: refetchUsers } = useListUsers();
   const visibleUsers = (users ?? []).filter((member) => {
     const query = searchQuery.trim().toLowerCase();
     const matchesSearch = !query ||
@@ -270,7 +271,7 @@ export default function UsersPage() {
             </Card>
             <Card className="bg-emerald-500/[0.04] border-emerald-500/15">
               <CardContent className="p-4 flex items-center gap-3">
-                <div className="h-9 w-9 rounded-lg bg-emerald-500/10 flex items-center justify-center"><UserCheck className="h-4 w-4 text-emerald-600" /></div>
+                <div className="h-9 w-9 rounded-lg bg-emerald-500/10 flex items-center justify-center"><UserCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /></div>
                 <div><p className="text-xl font-bold leading-none">{activeCount}</p><p className="text-xs text-muted-foreground mt-1">Active members</p></div>
               </CardContent>
             </Card>
@@ -293,14 +294,14 @@ export default function UsersPage() {
               />
             </div>
             <Select value={roleFilter} onValueChange={(value) => setRoleFilter(value ?? "ALL")}>
-              <SelectTrigger className="w-full md:w-48"><SelectValue placeholder="All roles" /></SelectTrigger>
+              <SelectTrigger aria-label="All roles" className="w-full md:w-48"><SelectValue placeholder="All roles" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All roles</SelectItem>
                 {roleOptions.map((key) => <SelectItem key={key} value={key}>{roleLabel(key)}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value ?? "ALL")}>
-              <SelectTrigger className="w-full md:w-36"><SelectValue placeholder="All status" /></SelectTrigger>
+              <SelectTrigger aria-label="All status" className="w-full md:w-36"><SelectValue placeholder="All status" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All status</SelectItem>
                 <SelectItem value="ACTIVE">Active</SelectItem>
@@ -313,7 +314,9 @@ export default function UsersPage() {
               Showing {visibleUsers.length} of {users?.length ?? 0} members
             </p>
           )}
-          {isLoading ? (
+          {usersError && !users ? (
+            <LoadErrorState title="Could not load the team" error={usersErr} onRetry={() => void refetchUsers()} />
+          ) : isLoading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {Array.from({ length: 6 }).map((_, i) => (
                 <Card key={i}><CardContent className="p-5"><Skeleton className="h-24" /></CardContent></Card>
@@ -365,11 +368,11 @@ export default function UsersPage() {
                       </div>
 
                       <div className="flex items-center gap-2 mb-3">
-                        <Badge variant="secondary" className={cn("text-[11px]", rc?.className)}>
+                        <Badge variant="secondary" className={cn("text-xs", rc?.className)}>
                           {roleLabel(u.systemRole ?? DEFAULT_NEW_USER_ROLE)}
                         </Badge>
                         {u.isDelegatedAdmin && (
-                          <Badge variant="outline" className="text-[10px] text-amber-600 border-amber-300">
+                          <Badge variant="outline" className="text-xs text-amber-700 dark:text-amber-400 border-amber-300">
                             Delegated Admin
                           </Badge>
                         )}
@@ -382,7 +385,7 @@ export default function UsersPage() {
 
                       <div className="flex items-center justify-between">
                          <span className="text-xs text-muted-foreground">{u.isActive === false ? "Inactive" : "Active"}</span>
-                        <Switch
+                        <Switch aria-label={`Active: ${u.name}`}
                           checked={u.isActive ?? true}
                           onCheckedChange={(v) => toggleActive(u.id, v)}
                           disabled={!isAdmin || u.id === user?.id}
@@ -410,7 +413,7 @@ export default function UsersPage() {
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 mt-2">
             <div className="space-y-1.5">
               <Label>Full Name</Label>
-              <Input {...register("name", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })} placeholder="Jane Doe" data-testid="user-name" aria-invalid={!!errors.name} />
+              <Input aria-label="Full Name" {...register("name", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })} placeholder="Jane Doe" data-testid="user-name" aria-invalid={!!errors.name} />
               {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
             </div>
             <div className="space-y-1.5">
@@ -420,7 +423,7 @@ export default function UsersPage() {
                   Generate Username
                 </Button>
               </div>
-              <Input
+              <Input aria-label="Email"
                 {...register("email", { required: "Required" })}
                 type="email"
                 placeholder="jane@agencyos.com"
@@ -438,7 +441,7 @@ export default function UsersPage() {
                   </Button>
                 </div>
                 <div className="relative">
-                <Input {...register("password", {
+                <Input aria-label="••••••••" {...register("password", {
                   required: !editId ? "Required" : false,
                   validate: (v) => !v || v.length >= 8 || "Password must be at least 8 characters",
                 })}
@@ -460,7 +463,7 @@ export default function UsersPage() {
                 {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
               </div>
             )}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                  <div className="flex items-center justify-between">
                    <Label>Role</Label>
@@ -472,7 +475,7 @@ export default function UsersPage() {
                  </div>
                 <Controller control={control} name="systemRole" render={({ field }) => (
                   <Select value={field.value ?? DEFAULT_NEW_USER_ROLE} onValueChange={field.onChange}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label="System role"><SelectValue /></SelectTrigger>
                     <SelectContent>
                        {roleOptions.map((k) => (
                          <SelectItem key={k} value={k}>{roleLabel(k)}</SelectItem>
@@ -483,7 +486,7 @@ export default function UsersPage() {
               </div>
               <div className="space-y-1.5">
                 <Label>Department</Label>
-                <Input {...register("department")} placeholder="Design, Sales..." />
+                <Input aria-label="Department" {...register("department")} placeholder="Design, Sales..." />
               </div>
             </div>
 
@@ -498,7 +501,7 @@ export default function UsersPage() {
                   const handleToggle = (moduleId: string) => field.onChange(toggleModule(currentModules, moduleId));
 
                   return (
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1 max-h-48 overflow-y-auto pr-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 pt-1 max-h-48 overflow-y-auto pr-1">
                       {modules.map((m) => (
                         <div key={m.id} className="flex items-center justify-between border rounded-lg p-2 bg-card hover:bg-accent/40 transition-colors">
                           <Label className="text-xs font-medium cursor-pointer" htmlFor={`permission-${m.id}`}>
@@ -534,16 +537,16 @@ export default function UsersPage() {
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label>Role name</Label>
-              <Input
+              <Input aria-label="Role name"
                 value={newRoleName}
                 onChange={(event) => setNewRoleName(event.target.value)}
                 placeholder="Project Coordinator"
               />
-              <p className="text-[11px] text-muted-foreground">Role names are saved as a reusable role for future team members.</p>
+              <p className="text-xs text-muted-foreground">Role names are saved as a reusable role for future team members.</p>
             </div>
             <div className="space-y-1.5">
               <Label>Description <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input
+              <Input aria-label="Description (optional)"
                 value={newRoleDescription}
                 onChange={(event) => setNewRoleDescription(event.target.value)}
                 placeholder="Coordinates projects and tasks"

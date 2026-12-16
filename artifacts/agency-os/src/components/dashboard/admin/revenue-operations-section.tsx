@@ -36,7 +36,7 @@ export function RevenueAndOperationsSection({
                   key={opt.key}
                   size="sm"
                   variant={chartRange === opt.key ? "default" : "ghost"}
-                  className="h-6 px-2.5 text-[10px] font-bold"
+                  className="h-6 px-2.5 text-xs font-bold"
                   onClick={() => setChartRange(opt.key)}
                 >
                   {opt.label}
@@ -52,7 +52,7 @@ export function RevenueAndOperationsSection({
             <div className="flex flex-col items-center justify-center h-48 text-muted-foreground bg-card/20 rounded-xl border border-dashed border-border">
               <BarChart3 className="h-10 w-10 mb-2 opacity-30 text-primary" />
               <p className="text-sm font-medium">No revenue data available</p>
-              <p className="text-xs opacity-75 mt-0.5">Paid invoices will appear here once processed</p>
+              <p className="text-xs opacity-100 mt-0.5">Paid invoices will appear here once processed</p>
             </div>
           ) : (
             <ResponsiveContainer width="100%" height={200}>
@@ -101,7 +101,7 @@ export function RevenueAndOperationsSection({
               <div style={{ width: `${((stats.invoiceAnalytics?.overdue ?? 0) / (stats.invoiceAnalytics?.total || 1)) * 100}%` }} className="bg-rose-500" title="Overdue" />
               <div style={{ width: `${((stats.invoiceAnalytics?.draft ?? 0) / (stats.invoiceAnalytics?.total || 1)) * 100}%` }} className="bg-slate-400" title="Draft" />
             </div>
-            <div className="flex flex-wrap gap-2 text-[10px] text-muted-foreground pt-0.5">
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground pt-0.5">
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Paid: {stats.invoiceAnalytics?.paid ?? 0}</span>
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-blue-500" /> Sent: {stats.invoiceAnalytics?.sent ?? 0}</span>
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-rose-500" /> Overdue: {stats.invoiceAnalytics?.overdue ?? 0}</span>
@@ -121,7 +121,7 @@ export function RevenueAndOperationsSection({
               <div style={{ width: `${((stats.quotationAnalytics?.draft ?? 0) / (stats.quotationAnalytics?.total || 1)) * 100}%` }} className="bg-slate-400" title="Draft" />
               <div style={{ width: `${((stats.quotationAnalytics?.rejected ?? 0) / (stats.quotationAnalytics?.total || 1)) * 100}%` }} className="bg-rose-500" title="Rejected" />
             </div>
-            <div className="flex flex-wrap gap-2 text-[10px] text-muted-foreground pt-0.5">
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground pt-0.5">
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Accepted: {stats.quotationAnalytics?.accepted ?? 0}</span>
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-indigo-500" /> Sent: {stats.quotationAnalytics?.sent ?? 0}</span>
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-slate-400" /> Draft: {stats.quotationAnalytics?.draft ?? 0}</span>
@@ -141,7 +141,7 @@ export function RevenueAndOperationsSection({
               <div style={{ width: `${((stats.purchaseOrderAnalytics?.ordered ?? 0) / (stats.purchaseOrderAnalytics?.total || 1)) * 100}%` }} className="bg-violet-500" title="Ordered" />
               <div style={{ width: `${((stats.purchaseOrderAnalytics?.pending ?? 0) / (stats.purchaseOrderAnalytics?.total || 1)) * 100}%` }} className="bg-slate-400" title="Pending" />
             </div>
-            <div className="flex flex-wrap gap-2 text-[10px] text-muted-foreground pt-0.5">
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground pt-0.5">
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Completed: {stats.purchaseOrderAnalytics?.completed ?? 0}</span>
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> Approved: {stats.purchaseOrderAnalytics?.approved ?? 0}</span>
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-violet-500" /> Ordered: {stats.purchaseOrderAnalytics?.ordered ?? 0}</span>

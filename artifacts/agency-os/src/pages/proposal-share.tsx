@@ -83,7 +83,7 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-slate-950">
         <div className="text-center space-y-3">
           <div className="h-10 w-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-sm font-semibold text-muted-foreground">Loading interactive proposal…</p>
@@ -94,9 +94,9 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
 
   if (error || !proposal) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+      <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
         <div className="max-w-md w-full bg-card border border-border p-8 rounded-2xl text-center space-y-4 shadow-lg">
-          <div className="h-14 w-14 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto text-2xl font-bold">
+          <div className="h-14 w-14 rounded-full bg-red-100 text-red-700 flex items-center justify-center mx-auto text-2xl font-bold dark:bg-red-500/15 dark:text-red-300">
             ✕
           </div>
           <h1 className="text-xl font-bold">Proposal Link Unavailable</h1>
@@ -150,7 +150,7 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-12 px-4 sm:px-6">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 py-12 px-4 sm:px-6">
       <div className="max-w-4xl mx-auto space-y-8">
         {/* Brand Header */}
         <div className="flex items-center justify-between border-b border-border pb-6 flex-wrap gap-4">
@@ -298,12 +298,12 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
                 <span className="text-xs font-normal text-muted-foreground ml-2">+ applicable GST</span>
               </p>
             </div>
-            <ShieldCheck className="h-8 w-8 text-emerald-500" />
+            <ShieldCheck className="h-8 w-8 text-emerald-700 dark:text-emerald-400" />
           </div>
 
           {signedSuccess ? (
             <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center space-y-2">
-              <CheckCircle2 className="h-8 w-8 text-emerald-600 dark:text-emerald-400 mx-auto" />
+              <CheckCircle2 className="h-8 w-8 text-emerald-700 dark:text-emerald-400 mx-auto" />
               <h3 className="font-bold text-base text-emerald-900 dark:text-emerald-100">
                 Proposal Signed & Confirmed!
               </h3>
@@ -324,14 +324,14 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
                   onChange={(e) => setSignerName(e.target.value)}
                   className="font-serif italic text-base border-primary/40 focus-visible:ring-primary"
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   By clicking Accept, you agree to AGENCY OS terms of engagement and authorize generation of onboarding quotation/invoice.
                 </p>
               </div>
 
               <Button
                 size="lg"
-                className="w-full gap-2 font-bold text-base bg-emerald-600 hover:bg-emerald-700 text-white shadow-md cursor-pointer"
+                className="w-full gap-2 font-bold text-base bg-emerald-700 hover:bg-emerald-800 text-white shadow-md cursor-pointer"
                 disabled={submitting || !signerName.trim()}
                 onClick={handleAccept}
               >

@@ -13,6 +13,7 @@ import {
 } from "../content-constants";
 import { isRevisionPost } from "./filter-posts";
 import { postDisplayLabel, type ClientChoice, type LightboxState, type UserOption } from "./types";
+import { clickable } from "@/lib/a11y";
 
 const isDonePost = (status: string | null | undefined) =>
   status === "PUBLISHED" || status === "POSTED" || status === "COMPLETED";
@@ -48,7 +49,7 @@ export function DayPostsDialog({
   const formattedDate = date ? format(new Date(date + "T00:00:00"), "EEEE, dd MMMM yyyy") : "";
   return (
 <Dialog open={!!date} onOpenChange={(open) => !open && onClose()}>
-  <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+  <DialogContent className="sm:max-w-2xl max-h-[85dvh] overflow-y-auto">
     <DialogHeader>
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
@@ -62,7 +63,7 @@ export function DayPostsDialog({
             {selectedDayPosts.length} {selectedDayPosts.length === 1 ? "Post" : "Posts"}
           </Badge>
           {selectedDayPosts.length > 0 && (
-            <Badge variant="outline" className="text-xs px-2 py-0.5 font-semibold text-emerald-600 border-emerald-500/30 bg-emerald-500/10">
+            <Badge variant="outline" className="text-xs px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10">
               {selectedDayPosts.filter((p) => isDonePost(p.status)).length} Posted ✓
             </Badge>
           )}
@@ -93,10 +94,10 @@ export function DayPostsDialog({
           return (
             <div
               key={post.id}
-              onClick={() => {
+              {...clickable(() => {
                 onClose();
                 onOpen(post);
-              }}
+              })}
               className={cn(
                 "p-3 rounded-xl border transition-all cursor-pointer hover:shadow-sm group flex flex-col sm:flex-row sm:items-center justify-between gap-3",
                 isRevision
@@ -109,7 +110,7 @@ export function DayPostsDialog({
                 {pFileUrl && isMediaImage(pFileUrl) ? (
                   <div
                     className="h-12 w-12 rounded-lg overflow-hidden border border-border/70 shrink-0 bg-muted/40 cursor-pointer hover:border-primary transition-all group/item-thumb shadow-2xs"
-                    onClick={(e) => {
+                    {...clickable((e) => {
                       e.stopPropagation();
                       onPreview({
                         open: true,
@@ -118,7 +119,7 @@ export function DayPostsDialog({
                         subtitle: `${postClient?.companyName || ""} • ${post.platform || "Instagram"}`,
                         post,
                       });
-                    }}
+                    })}
                     title="Click to inspect artwork"
                   >
                     <img src={pFileUrl} alt="Artwork" className="w-full h-full object-cover group-hover/item-thumb:scale-105 transition-transform" />
@@ -126,7 +127,7 @@ export function DayPostsDialog({
                 ) : (
                   <div className="p-2 rounded-lg bg-primary/10 border border-primary/20 shrink-0 text-primary mt-0.5">
                     {isRevision ? (
-                      <AlertTriangle className="h-4 w-4 text-amber-600" />
+                      <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400" />
                     ) : (
                       PLATFORM_ICON[post.platform ?? "INSTAGRAM"]
                     )}
@@ -137,15 +138,15 @@ export function DayPostsDialog({
                     <span className="font-semibold text-sm text-foreground group-hover:text-primary transition-colors truncate">
                       {postDisplayLabel(post.title || post.caption?.slice(0, 40) || "Untitled Post", post.clientName || postClient?.companyName, Boolean(activeClientId))}
                     </span>
-                    <Badge variant="outline" className="text-[10px] capitalize px-1.5 py-0">
+                    <Badge variant="outline" className="text-xs capitalize px-1.5 py-0">
                       {post.contentType || "Post"}
                     </Badge>
                     {isRevision ? (
-                      <Badge className="text-[10px] bg-amber-500 hover:bg-amber-600 text-white font-semibold">
+                      <Badge className="text-xs bg-amber-700 hover:bg-amber-800 text-white font-semibold">
                         Needs Changes
                       </Badge>
                     ) : (
-                      <Badge variant="secondary" className={cn("text-[10px] capitalize px-1.5 py-0 font-medium", statusCfg.className)}>
+                      <Badge variant="secondary" className={cn("text-xs capitalize px-1.5 py-0 font-medium", statusCfg.className)}>
                         {statusCfg.label}
                       </Badge>
                     )}
@@ -160,7 +161,7 @@ export function DayPostsDialog({
                       </span>
                     )}
                     {post.caption && (
-                      <span className="truncate italic text-[11px] opacity-80">
+                      <span className="truncate italic text-xs opacity-80">
                         "{post.caption.slice(0, 60)}{post.caption.length > 60 ? "…" : ""}"
                       </span>
                     )}
@@ -191,7 +192,7 @@ export function DayPostsDialog({
                               : onAssign(post.id, val)
                           }
                         >
-                          <SelectTrigger className="h-8 text-xs w-[155px] bg-background/80">
+                          <SelectTrigger aria-label="Assignee" className="h-8 text-xs w-[155px] bg-background/80">
                             <User className="h-3 w-3 mr-1 text-muted-foreground" />
                             <SelectValue placeholder={isAllClientsView ? "Assign Publisher" : "Assignee"} />
                           </SelectTrigger>
@@ -217,7 +218,7 @@ export function DayPostsDialog({
                       )}
 
                       {isDone ? (
-                        <Badge className="h-8 px-2.5 text-xs bg-emerald-600 text-white font-semibold gap-1">
+                        <Badge className="h-8 px-2.5 text-xs bg-emerald-700 text-white font-semibold gap-1">
                           <CheckCircle2 className="h-3.5 w-3.5" /> Done
                         </Badge>
                       ) : (
@@ -225,7 +226,7 @@ export function DayPostsDialog({
                           <Button
                             type="button"
                             size="sm"
-                            className="h-8 px-2.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                            className="h-8 px-2.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white gap-1"
                             onClick={() => onMarkDone(post.id)}
                             title="Mark as Posted / Done at client"
                           >
@@ -239,7 +240,7 @@ export function DayPostsDialog({
 
                 {/* Download attachment */}
                 {pFileUrl && (
-                  <Button
+                  <Button aria-label="Download attached file"
                     type="button"
                     variant="outline"
                     size="sm"

@@ -690,7 +690,7 @@ export async function rollbackBatchExecution(batchId: string, actorId: string, r
     // The real status of each task right now, so the audit trail does not claim every task was TODO.
     const taskIds = items.map((it) => it.createdTaskId).filter((id): id is string => Boolean(id));
     const tasks = taskIds.length
-      ? await tx.select({ id: tasksTable.id, status: tasksTable.status }).from(tasksTable).where(inArray(tasksTable.id, taskIds))
+      ? await tx.select({ id: tasksTable.id, status: tasksTable.status }).from(tasksTable).where(and(inArray(tasksTable.id, taskIds), isNull(tasksTable.deletedAt)))
       : [];
     const previousStatus = new Map(tasks.map((t) => [t.id, t.status]));
 

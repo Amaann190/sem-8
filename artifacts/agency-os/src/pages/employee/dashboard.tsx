@@ -12,9 +12,8 @@ export default function EmployeeDashboardPage() {
   const { data: stats, isLoading: statsLoading, isError: statsError, error: statsErr, refetch: refetchStats } = useGetDashboardStats({
     query: {
       queryKey: getGetDashboardStatsQueryKey(),
-      refetchInterval: 30_000,
+      refetchInterval: 60_000,
       refetchOnWindowFocus: true,
-      refetchOnMount: true,
     },
   });
 

@@ -25,7 +25,8 @@ async function buildAll() {
     // Everything the server imports is bundled. Only native add-ons and pg's optional native
     // binding (which pg loads lazily inside a try/catch) stay external. Add a package here only
     // if bundling it fails or it loads a native module dynamically.
-    external: ["*.node", "pg-native"],
+    // unzipper (a dependency of exceljs) requires the AWS SDK only inside Open.s3(), which we never call.
+    external: ["*.node", "pg-native", "@aws-sdk/client-s3"],
     sourcemap: "linked",
     plugins: [
       // pino relies on workers to handle logging, instead of externalizing it we use a plugin to handle it
@@ -48,17 +49,20 @@ globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
   const { readFile, writeFile, cp } = await import("node:fs/promises");
   const fs = await import("node:fs");
   let code = await readFile(indexPath, "utf8");
-  code = code.replace(/const outputDir = [^;]+;/g, "const outputDir = __dirname;");
-  await writeFile(indexPath, code, "utf8");
+  // esbuild-plugin-pino bakes the ABSOLUTE output folder of the build machine into the bundle (to find its worker
+  // files). The runtime image only has dist/, so point it at the folder the bundle runs from. The pattern is checked:
+  // if a plugin upgrade changes its output, the build fails here instead of shipping a bundle with a dead path.
+  const outputDirPattern = /const outputDir = [^;\n]+;/g;
+  const patched = code.replace(outputDirPattern, "const outputDir = __dirname;");
+  if (patched === code) {
+    throw new Error("build.mjs: esbuild-plugin-pino no longer emits `const outputDir = ...;`; review the plugin output before building.");
+  }
+  await writeFile(indexPath, patched, "utf8");
 
-  // Copy helper scripts and templates to dist
+  // Helper script for the optional headless-browser PDF export (needs python3 + playwright at runtime).
   const pySrc = path.resolve(artifactDir, "src/lib/generate_pdf.py");
   if (fs.existsSync(pySrc)) {
     await cp(pySrc, path.resolve(distDir, "generate_pdf.py"));
-  }
-  const templatesSrc = path.resolve(artifactDir, "templates");
-  if (fs.existsSync(templatesSrc)) {
-    await cp(templatesSrc, path.resolve(distDir, "templates"), { recursive: true });
   }
 }
 

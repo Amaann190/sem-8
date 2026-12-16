@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { quotationsTable, quotationItemsTable, invoicesTable, invoiceItemsTable, clientsTable } from "@workspace/db/schema";
 import { eq, desc, and, isNull } from "drizzle-orm";
+import { parseOptInPage, setTotalCount, countWhere } from "../lib/pagination";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/validation";
@@ -96,8 +97,9 @@ async function clientOf(clientId: string | null | undefined) {
   return client;
 }
 
-router.get("/", requirePermission("quotations.view"), asyncHandler(async (_req, res) => {
-  const rows = await db
+router.get("/", requirePermission("quotations.view"), asyncHandler(async (req, res) => {
+  const page = parseOptInPage(req);
+  const listQuery = db
     .select({
       id: quotationsTable.id,
       number: quotationsTable.number,
@@ -153,7 +155,10 @@ router.get("/", requirePermission("quotations.view"), asyncHandler(async (_req, 
     .from(quotationsTable)
     .leftJoin(clientsTable, eq(quotationsTable.clientId, clientsTable.id))
     .where(isNull(quotationsTable.deletedAt))
-    .orderBy(desc(quotationsTable.createdAt));
+    .orderBy(desc(quotationsTable.createdAt), quotationsTable.id)
+    .$dynamic();
+  const rows = await (page.requested ? listQuery.limit(page.limit).offset(page.offset) : listQuery);
+  setTotalCount(res, page.requested ? await countWhere(quotationsTable, isNull(quotationsTable.deletedAt)) : rows.length);
 
   return res.json(rows.map((r) => ({ ...r, clientName: r.clientName || r.joinedClientName || null })));
 }));

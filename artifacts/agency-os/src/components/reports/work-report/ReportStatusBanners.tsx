@@ -28,7 +28,7 @@ export function ReportStatusBanners({
       {waitingForReview && (
         <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300 text-xs md:text-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-xs">
           <div className="flex items-center gap-2">
-            <Clock className="h-5 w-5 text-blue-500 shrink-0" />
+            <Clock className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span>
               This report has been {status === REPORT_STATUS.RESUBMITTED ? "resubmitted" : "submitted"} and is currently waiting for Manager review.
             </span>
@@ -48,7 +48,7 @@ export function ReportStatusBanners({
 
       {status === REPORT_STATUS.UNDER_REVIEW && (
         <div className="p-4 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-700 dark:text-purple-300 text-xs md:text-sm flex items-center gap-2 shadow-xs">
-          <Sparkles className="h-5 w-5 text-purple-500 shrink-0" />
+          <Sparkles className="h-5 w-5 text-purple-600 dark:text-purple-400 shrink-0" />
           <span>
             This report is actively <strong>Under Review</strong> by Management.
           </span>
@@ -57,7 +57,7 @@ export function ReportStatusBanners({
 
       {status === REPORT_STATUS.NEEDS_CHANGES && (
         <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-300 text-xs md:text-sm space-y-1.5 shadow-xs">
-          <p className="font-semibold flex items-center gap-2 text-amber-600 dark:text-amber-400">
+          <p className="font-semibold flex items-center gap-2 text-amber-700 dark:text-amber-400">
             <AlertTriangle className="h-5 w-5 shrink-0" /> Manager Requested Changes
           </p>
           <p className="text-xs md:text-sm pl-7 leading-relaxed">{report.managerFeedback || "Please review the feedback provided."}</p>
@@ -67,7 +67,7 @@ export function ReportStatusBanners({
       {status === REPORT_STATUS.APPROVED && (
         <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs md:text-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-xs">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0" />
+            <CheckCircle2 className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
             <span>This report has been formally approved by Management.</span>
           </div>
           {!isManager && !report.reopenRequested && (
@@ -86,13 +86,13 @@ export function ReportStatusBanners({
       {report.reopenRequested && isManager && (
         <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs md:text-sm space-y-3 shadow-xs">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
+            <AlertTriangle className="h-5 w-5 text-amber-700 dark:text-amber-400 shrink-0" />
             <span>
               <strong>Reopen Requested by Employee:</strong> &quot;{report.reopenReason}&quot;
             </span>
           </div>
           <div className="flex gap-2 pl-7">
-            <Button size="sm" onClick={() => onReviewReopen("approve")} disabled={reviewingReopen} className="bg-emerald-600 text-white hover:bg-emerald-700 h-8 text-xs">
+            <Button size="sm" onClick={() => onReviewReopen("approve")} disabled={reviewingReopen} className="bg-emerald-700 text-white hover:bg-emerald-800 h-8 text-xs">
               <Check className="h-3.5 w-3.5 mr-1" /> Approve Reopen (Unlock Report)
             </Button>
             <Button

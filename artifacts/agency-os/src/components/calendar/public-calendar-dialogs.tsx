@@ -83,7 +83,7 @@ export function PublicCalendarDialogs({
     <>
       {/* ─── Client Content Detail View Modal ────────────────────── */}
       <Dialog open={!!viewPost} onOpenChange={(open) => !open && setViewPost(null)}>
-        <DialogContent className="max-w-3xl w-[92vw] sm:w-full max-h-[88vh] overflow-y-auto p-4 sm:p-6 space-y-5 overflow-x-hidden min-w-0">
+        <DialogContent className="max-w-3xl w-[92vw] sm:w-full max-h-[88dvh] overflow-y-auto p-4 sm:p-6 space-y-5 overflow-x-hidden min-w-0">
           {viewPost && (
             <div className="min-w-0 w-full">
               {/* Top Meta Bar */}
@@ -92,7 +92,7 @@ export function PublicCalendarDialogs({
                   {platformIcon[viewPost.platform ?? "INSTAGRAM"]}
                   <span className="font-bold text-xs sm:text-sm uppercase tracking-wider">{viewPost.platform}</span>
                   <span className="text-muted-foreground">•</span>
-                  <Badge variant="secondary" className="text-[10px] sm:text-xs">{viewPost.contentType || "POST"}</Badge>
+                  <Badge variant="secondary" className="text-xs sm:text-xs">{viewPost.contentType || "POST"}</Badge>
                 </div>
                 {approvalConfig[viewPost.approvalStatus ?? "PENDING"] && (
                   <Badge
@@ -133,7 +133,7 @@ export function PublicCalendarDialogs({
                           href={safeHttpUrl(url) ?? undefined}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-medium gap-1"
+                          className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-medium gap-1"
                         >
                           <ExternalLink className="h-4 w-4" /> View Fullscreen
                         </a>
@@ -148,7 +148,7 @@ export function PublicCalendarDialogs({
                       </div>
                       <div className="min-w-0 flex-1 overflow-hidden">
                         <p className="text-xs font-semibold">Shared Drive Assets</p>
-                        <p className="text-[11px] text-muted-foreground truncate select-all">{viewPost.assetsLink}</p>
+                        <p className="text-xs text-muted-foreground truncate select-all">{viewPost.assetsLink}</p>
                       </div>
                     </div>
                     <a
@@ -162,7 +162,7 @@ export function PublicCalendarDialogs({
                   </div>
                 ) : (
                   <div className="bg-slate-50 dark:bg-slate-900/60 border border-dashed border-border rounded-xl p-5 text-center text-muted-foreground space-y-1 min-w-0">
-                    <ImageIcon className="h-8 w-8 mx-auto text-slate-400" />
+                    <ImageIcon className="h-8 w-8 mx-auto text-slate-600 dark:text-slate-400" />
                     <p className="text-xs font-medium">Creative media / graphic in production</p>
                   </div>
                 )}
@@ -222,7 +222,7 @@ export function PublicCalendarDialogs({
               {viewPost.rejectionNote && (
                 <div className="mt-5 space-y-1.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl p-3.5 min-w-0">
                   <p className="text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                    <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" /> Revision / Feedback Notes:
+                    <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" /> Revision / Feedback Notes:
                   </p>
                   <p className="text-xs text-amber-900 dark:text-amber-200 whitespace-pre-wrap break-words">{viewPost.rejectionNote}</p>
                 </div>
@@ -239,7 +239,7 @@ export function PublicCalendarDialogs({
                     size="sm"
                     onClick={() => handleApprove(viewPost.id)}
                     disabled={isSubmittingApprove || viewPost.approvalStatus === "APPROVED"}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 btn-micro-anim flex-1 sm:flex-initial text-xs"
+                    className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold gap-1.5 btn-micro-anim flex-1 sm:flex-initial text-xs"
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     {viewPost.approvalStatus === "APPROVED" ? "Approved" : "Approve Content"}
@@ -275,10 +275,10 @@ export function PublicCalendarDialogs({
 
       {/* ─── Request Changes Modal ───────────────────────────────── */}
       <Dialog open={showChangeModal} onOpenChange={setShowChangeModal}>
-        <DialogContent className="max-w-lg w-[92vw] sm:w-full max-h-[85vh] overflow-y-auto p-4 sm:p-6 overflow-x-hidden min-w-0">
+        <DialogContent className="max-w-lg w-[92vw] sm:w-full max-h-[85dvh] overflow-y-auto p-4 sm:p-6 overflow-x-hidden min-w-0">
           <DialogHeader>
             <DialogTitle className="text-base sm:text-lg font-bold flex items-center gap-2">
-              <MessageSquare className="h-5 w-5 text-amber-600 shrink-0" />
+              <MessageSquare className="h-5 w-5 text-amber-700 dark:text-amber-400 shrink-0" />
               Request Changes / Revisions
             </DialogTitle>
           </DialogHeader>
@@ -286,7 +286,7 @@ export function PublicCalendarDialogs({
           <form onSubmit={handleRequestChanges} className="space-y-4 mt-2">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Subject *</Label>
-              <Input
+              <Input aria-label="Subject"
                 placeholder="e.g. Update image, change caption wording..."
                 value={changeForm.subject}
                 onChange={(e) => setChangeForm((f) => ({ ...f, subject: e.target.value }))}
@@ -294,14 +294,14 @@ export function PublicCalendarDialogs({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Category</Label>
                 <Select
                   value={changeForm.category}
                   onValueChange={(val: string) => setChangeForm((f) => ({ ...f, category: val }))}
                 >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Category"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {categoryOptions.map((cat) => (
                       <SelectItem key={cat} value={cat}>{cat}</SelectItem>
@@ -316,7 +316,7 @@ export function PublicCalendarDialogs({
                   value={changeForm.priority}
                   onValueChange={(val: string) => setChangeForm((f) => ({ ...f, priority: val }))}
                 >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="NORMAL">Normal</SelectItem>
                     <SelectItem value="HIGH">High</SelectItem>
@@ -328,7 +328,7 @@ export function PublicCalendarDialogs({
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Detailed Description *</Label>
-              <Textarea
+              <Textarea aria-label="Detailed Description"
                 placeholder="Please describe exactly what you would like changed (e.g. Use our updated logo, replace first image, move post to Friday)..."
                 rows={4}
                 value={changeForm.description}
@@ -339,7 +339,7 @@ export function PublicCalendarDialogs({
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Reference Image / Document Link (Optional)</Label>
-              <Input
+              <Input aria-label="Reference Image / Document Link (Optional)"
                 placeholder="https://drive.google.com/..."
                 value={changeForm.attachmentUrl}
                 onChange={(e) => setChangeForm((f) => ({ ...f, attachmentUrl: e.target.value }))}
@@ -350,7 +350,7 @@ export function PublicCalendarDialogs({
               <Button type="button" variant="ghost" onClick={() => setShowChangeModal(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={isSubmittingChange} className="bg-amber-600 hover:bg-amber-700 text-white gap-1.5">
+              <Button type="submit" disabled={isSubmittingChange} className="bg-amber-700 hover:bg-amber-800 text-white gap-1.5">
                 <Send className="h-4 w-4" />
                 {isSubmittingChange ? "Submitting..." : "Submit Request"}
               </Button>
@@ -361,7 +361,7 @@ export function PublicCalendarDialogs({
 
       {/* ─── Reject Modal ───────────────────────────────────────── */}
       <Dialog open={showRejectModal} onOpenChange={setShowRejectModal}>
-        <DialogContent className="max-w-md w-[92vw] sm:w-full max-h-[85vh] overflow-y-auto p-4 sm:p-6 overflow-x-hidden min-w-0">
+        <DialogContent className="max-w-md w-[92vw] sm:w-full max-h-[85dvh] overflow-y-auto p-4 sm:p-6 overflow-x-hidden min-w-0">
           <DialogHeader>
             <DialogTitle className="text-base sm:text-lg font-bold flex items-center gap-2 text-red-600">
               <XCircle className="h-5 w-5 shrink-0" />
@@ -372,7 +372,7 @@ export function PublicCalendarDialogs({
           <form onSubmit={handleReject} className="space-y-4 mt-2">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Reason for Rejection *</Label>
-              <Textarea
+              <Textarea aria-label="Reason for Rejection"
                 placeholder="Please explain why this content item is being rejected..."
                 rows={4}
                 value={rejectReason}
@@ -395,7 +395,7 @@ export function PublicCalendarDialogs({
 
       {/* ─── Suggest Idea Modal ──────────────────────────────────── */}
       <Dialog open={showIdeaModal} onOpenChange={setShowIdeaModal}>
-        <DialogContent className="max-w-lg w-[92vw] sm:w-full max-h-[85vh] overflow-y-auto p-4 sm:p-6 overflow-x-hidden min-w-0">
+        <DialogContent className="max-w-lg w-[92vw] sm:w-full max-h-[85dvh] overflow-y-auto p-4 sm:p-6 overflow-x-hidden min-w-0">
           <DialogHeader>
             <DialogTitle className="text-base sm:text-lg font-bold flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-primary shrink-0" />
@@ -406,7 +406,7 @@ export function PublicCalendarDialogs({
           <form onSubmit={handleSubmitIdea} className="space-y-4 mt-2">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Idea Title *</Label>
-              <Input
+              <Input aria-label="Idea Title"
                 placeholder="e.g., Independence Day offer, Customer spotlight, Behind the scenes Reel..."
                 value={ideaForm.title}
                 onChange={(e) => setIdeaForm((f) => ({ ...f, title: e.target.value }))}
@@ -414,14 +414,14 @@ export function PublicCalendarDialogs({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Target Platform</Label>
                 <Select
                   value={ideaForm.platform}
                   onValueChange={(val: string) => setIdeaForm((f) => ({ ...f, platform: val }))}
                 >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Target Platform"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="INSTAGRAM">Instagram</SelectItem>
                     <SelectItem value="FACEBOOK">Facebook</SelectItem>
@@ -439,7 +439,7 @@ export function PublicCalendarDialogs({
                   value={ideaForm.contentType}
                   onValueChange={(val: string) => setIdeaForm((f) => ({ ...f, contentType: val }))}
                 >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Content Type"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="POST">Post / Photo</SelectItem>
                     <SelectItem value="REEL">Reel / Short Video</SelectItem>
@@ -452,7 +452,7 @@ export function PublicCalendarDialogs({
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Description / Concept Details</Label>
-              <Textarea
+              <Textarea aria-label="Description / Concept Details"
                 placeholder="Describe your vision, campaign goal, key messages, or product features to highlight..."
                 rows={4}
                 value={ideaForm.description}

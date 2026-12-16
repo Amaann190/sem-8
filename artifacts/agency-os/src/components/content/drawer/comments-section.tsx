@@ -43,10 +43,10 @@ export function CommentsSection({ draft, setField, newComment, setNewComment }: 
             <div key={c.id ?? idx} className="flex items-start gap-2 group/comment">
               <div className="flex-1 bg-muted/60 rounded-lg px-3 py-2">
                 <p className="text-xs whitespace-pre-wrap">{c.text}</p>
-                <p className="text-[10px] text-muted-foreground mt-1">{formatDateSafe(c.createdAt, "dd MMM, hh:mm a")}</p>
+                <p className="text-xs text-muted-foreground mt-1">{formatDateSafe(c.createdAt, "dd MMM, hh:mm a")}</p>
               </div>
-              <button
-                className="opacity-0 group-hover/comment:opacity-100 transition-opacity mt-2 text-muted-foreground hover:text-destructive p-1"
+              <button aria-label="Remove comment"
+                className="opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity mt-2 text-muted-foreground hover:text-destructive p-1"
                 onClick={() => removeComment(c.id)}
               >
                 <X className="h-3.5 w-3.5" />
@@ -56,7 +56,7 @@ export function CommentsSection({ draft, setField, newComment, setNewComment }: 
         </div>
       )}
       <div className="flex gap-2 pt-1">
-        <Input
+        <Input aria-label="Add a comment or internal note"
           ref={commentInputRef}
           placeholder="Add a comment or internal note…"
           value={newComment}

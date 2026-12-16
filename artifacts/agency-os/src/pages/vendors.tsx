@@ -15,6 +15,7 @@ import {
 import { useLocation } from "wouter";
 import { apiJson } from "@/lib/api-fetch";
 import { serverMessage } from "@/lib/server-error";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 type VendorType = "INFLUENCER" | "FREELANCER" | "VENDOR";
 
@@ -92,7 +93,7 @@ export default function VendorsPage() {
   };
 
   // The server filters by `type`; search is matched on the client (it also covers niche).
-  const { data: vendors = [], isLoading } = useQuery<Vendor[]>({
+  const { data: vendors = [], isLoading, isError: vendorsError, error: vendorsErr, refetch: refetchVendors } = useQuery<Vendor[]>({
     queryKey: ["vendors", activeTab],
     queryFn: () => apiJson<Vendor[]>(`/api/vendors${activeTab !== "ALL" ? `?type=${activeTab}` : ""}`),
   });
@@ -149,13 +150,15 @@ export default function VendorsPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 border-b border-border pb-2">
+      <div className="flex gap-2 border-b border-border pb-2 overflow-x-auto" role="tablist" aria-label="Partner type">
         {(["ALL", "INFLUENCER", "FREELANCER", "VENDOR"] as const).map((tab) => (
           <button
             key={tab}
             type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
             onClick={() => setActiveTab(tab)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === tab
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted-foreground hover:bg-muted"
@@ -173,7 +176,9 @@ export default function VendorsPage() {
       </div>
 
       {/* Creator Grid */}
-      {isLoading ? (
+      {vendorsError ? (
+        <LoadErrorState title="Could not load vendors" error={vendorsErr} onRetry={() => void refetchVendors()} />
+      ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="h-48 rounded-xl bg-muted/40 animate-pulse border border-border" />
@@ -181,7 +186,7 @@ export default function VendorsPage() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 bg-muted/20 border border-dashed border-border rounded-2xl">
-          <Sparkles className="h-10 w-10 text-muted-foreground/40 mx-auto mb-2" />
+          <Sparkles className="h-10 w-10 text-muted-foreground mx-auto mb-2" />
           <p className="font-semibold text-sm">No creators or vendors found</p>
           <p className="text-xs text-muted-foreground mt-1">Add your first creator or vendor to start collaborating.</p>
         </div>
@@ -194,7 +199,7 @@ export default function VendorsPage() {
                   <div>
                     <h3 className="font-bold text-base">{v.name}</h3>
                     <div className="flex items-center gap-2 mt-1">
-                      <Badge variant="outline" className="text-[10px] uppercase font-bold tracking-wider">
+                      <Badge variant="outline" className="text-xs uppercase font-bold tracking-wider">
                         {v.vendorType || "VENDOR"}
                       </Badge>
                       {v.niche && (
@@ -205,7 +210,7 @@ export default function VendorsPage() {
                     </div>
                   </div>
                   {v.city && (
-                    <span className="text-[11px] text-muted-foreground flex items-center gap-1 shrink-0">
+                    <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
                       <MapPin className="h-3 w-3" /> {v.city}
                     </span>
                   )}
@@ -233,9 +238,9 @@ export default function VendorsPage() {
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1 border-t border-border/40 text-[11px]">
+                    <div className="flex items-center justify-between pt-1 border-t border-border/40 text-xs">
                       <span className="text-muted-foreground">Commercial Rate:</span>
-                      <span className="font-bold flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
+                      <span className="font-bold flex items-center gap-0.5 text-emerald-700 dark:text-emerald-400">
                         <IndianRupee className="h-3 w-3" />
                         {(v.commercialRatePerReel || 0).toLocaleString("en-IN")} / Reel
                       </span>
@@ -278,7 +283,7 @@ export default function VendorsPage() {
 
       {/* Add Creator / Vendor Modal */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Plus className="h-5 w-5 text-primary" />
@@ -289,7 +294,7 @@ export default function VendorsPage() {
           <div className="space-y-4 pt-2">
             <div className="space-y-1.5">
               <Label>Partner / Creator Full Name</Label>
-              <Input
+              <Input aria-label="Partner / Creator Full Name"
                 placeholder="e.g. Sara Tendulkar or Pixel Perfect Studio"
                 value={formData.name}
                 aria-invalid={formError === "Name is required"}
@@ -297,10 +302,10 @@ export default function VendorsPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Type</Label>
-                <select
+                <select aria-label="Type"
                   className="w-full h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   value={formData.vendorType}
                   onChange={(e) => setFormData({ ...formData, vendorType: e.target.value as VendorType })}
@@ -312,7 +317,7 @@ export default function VendorsPage() {
               </div>
               <div className="space-y-1.5">
                 <Label>Niche / Category</Label>
-                <Input
+                <Input aria-label="Niche / Category"
                   placeholder="e.g. Tech, Fashion, Food, Camera Gear"
                   value={formData.niche}
                   onChange={(e) => setFormData({ ...formData, niche: e.target.value })}
@@ -320,10 +325,10 @@ export default function VendorsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Email</Label>
-                <Input
+                <Input aria-label="Email"
                   type="email"
                   placeholder="creator@gmail.com"
                   value={formData.email}
@@ -333,7 +338,7 @@ export default function VendorsPage() {
               </div>
               <div className="space-y-1.5">
                 <Label>Phone / WhatsApp</Label>
-                <Input
+                <Input aria-label="Phone / WhatsApp"
                   placeholder="+91 98765 43210"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
@@ -344,10 +349,10 @@ export default function VendorsPage() {
             {formData.vendorType === "INFLUENCER" && (
               <div className="p-3 rounded-lg bg-pink-50/50 dark:bg-pink-950/20 border border-pink-200 dark:border-pink-900/50 space-y-3">
                 <p className="text-xs font-bold text-pink-700 dark:text-pink-300">Creator Socials & Commercials</p>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label className="text-xs">Instagram Handle</Label>
-                    <Input
+                    <Input aria-label="Instagram Handle"
                       placeholder="@handle"
                       value={formData.instagramHandle}
                       onChange={(e) => setFormData({ ...formData, instagramHandle: e.target.value })}
@@ -355,7 +360,7 @@ export default function VendorsPage() {
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs">Followers Count</Label>
-                    <Input
+                    <Input aria-label="Followers Count"
                       type="number"
                       placeholder="e.g. 50000"
                       min={0}
@@ -366,7 +371,7 @@ export default function VendorsPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs">Commercial Rate Per Reel (₹)</Label>
-                  <Input
+                  <Input aria-label="Commercial Rate Per Reel (₹)"
                     type="number"
                     placeholder="e.g. 25000"
                     min={0}
@@ -377,10 +382,10 @@ export default function VendorsPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>City</Label>
-                <Input
+                <Input aria-label="City"
                   placeholder="Mumbai"
                   value={formData.city}
                   onChange={(e) => setFormData({ ...formData, city: e.target.value })}
@@ -388,7 +393,7 @@ export default function VendorsPage() {
               </div>
               <div className="space-y-1.5">
                 <Label>State</Label>
-                <Input
+                <Input aria-label="State"
                   placeholder="Maharashtra"
                   value={formData.state}
                   onChange={(e) => setFormData({ ...formData, state: e.target.value })}

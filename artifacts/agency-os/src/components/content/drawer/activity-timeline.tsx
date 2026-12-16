@@ -20,7 +20,7 @@ export function ActivityTimeline({ activePost, draft, activeClientName }: Props)
           <div className="relative">
             <div className="absolute -left-[21px] top-0.5 h-2.5 w-2.5 rounded-full bg-blue-500 ring-4 ring-background" />
             <p className="text-xs font-semibold text-foreground">Post Created</p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {activePost.createdAt ? formatDateSafe(activePost.createdAt, "dd MMM yyyy, hh:mm a") : "Initial Draft"}
             </p>
           </div>
@@ -29,7 +29,7 @@ export function ActivityTimeline({ activePost, draft, activeClientName }: Props)
             <div className="relative">
               <div className="absolute -left-[21px] top-0.5 h-2.5 w-2.5 rounded-full bg-indigo-500 ring-4 ring-background" />
               <p className="text-xs font-semibold text-foreground">Shared with Client Portal</p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Assigned to {activeClient?.companyName || "Client"}
               </p>
             </div>
@@ -50,11 +50,11 @@ export function ActivityTimeline({ activePost, draft, activeClientName }: Props)
                 <p className={cn("text-xs font-semibold", isRevision ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400")}>
                   {isRevision ? "Client Requested Revision" : "Agency Resolved Revision"}
                 </p>
-                <p className="text-[11px] text-muted-foreground line-clamp-2 mt-0.5">
+                <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
                   {text.replace(/^\[CLIENT REVISION REQUEST[^\]]*\]/, "").replace(/^\[REVISION RESOLVED\]/, "").trim()}
                 </p>
                 {cmt.createdAt && (
-                  <p className="text-[10px] text-muted-foreground/70 mt-0.5">
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     {formatDateSafe(cmt.createdAt, "dd MMM yyyy, hh:mm a")}
                   </p>
                 )}
@@ -65,8 +65,8 @@ export function ActivityTimeline({ activePost, draft, activeClientName }: Props)
           {activePost.approvalStatus === "APPROVED" ? (
             <div className="relative">
               <div className="absolute -left-[21px] top-0.5 h-2.5 w-2.5 rounded-full bg-emerald-600 ring-4 ring-background" />
-              <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">✓ Approved by Client</p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">✓ Approved by Client</p>
+              <p className="text-xs text-muted-foreground">
                 {activePost.approvedAt ? formatDateSafe(activePost.approvedAt, "dd MMM yyyy, hh:mm a") : "Final Approval Recorded"}
               </p>
             </div>
@@ -74,7 +74,7 @@ export function ActivityTimeline({ activePost, draft, activeClientName }: Props)
             <div className="relative">
               <div className="absolute -left-[21px] top-0.5 h-2.5 w-2.5 rounded-full bg-red-600 ring-4 ring-background" />
               <p className="text-xs font-bold text-red-600 dark:text-red-400">✕ Rejected by Client</p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Reason: "{activePost?.rejectionNote || "No reason given"}"
               </p>
             </div>
@@ -84,7 +84,7 @@ export function ActivityTimeline({ activePost, draft, activeClientName }: Props)
               <p className="text-xs font-semibold text-foreground">
                 Current Status: {getStatusConfig(draft.status).label}
               </p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {isNeedsRevision(draft.needsRevision)
                   ? "Needs Changes (Revision Flag Active)"
                   : draft.status === "PUBLISHED" || draft.status === "POSTED"

@@ -37,55 +37,55 @@ export function QuickAddClient({ onCreated, onClose }: { onCreated: (client: Cli
     <div className="p-3.5 rounded-lg border border-primary/30 bg-primary/5 space-y-2.5 my-2">
       <div className="text-xs font-semibold text-primary">Quick Add Client (Auto-fills & Saves to Directory)</div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <Input
+        <Input aria-label="Company / Client Name *"
           placeholder="Company / Client Name *"
           value={newClient.companyName}
           onChange={(e) => setNewClient((p) => ({ ...p, companyName: e.target.value }))}
           className="text-xs h-8"
         />
-        <Input
+        <Input aria-label="Client GSTIN (if registered)"
           placeholder="Client GSTIN (if registered)"
           value={newClient.gstin}
           onChange={(e) => setNewClient((p) => ({ ...p, gstin: e.target.value }))}
           className="text-xs h-8 font-mono"
         />
-        <Input
+        <Input aria-label="Billing Address"
           placeholder="Billing Address"
           value={newClient.billingAddress}
           onChange={(e) => setNewClient((p) => ({ ...p, billingAddress: e.target.value }))}
           className="text-xs h-8 sm:col-span-2"
         />
-        <Input
+        <Input aria-label="City"
           placeholder="City"
           value={newClient.city}
           onChange={(e) => setNewClient((p) => ({ ...p, city: e.target.value }))}
           className="text-xs h-8"
         />
-        <Input
+        <Input aria-label="State (as on GST registration)"
           placeholder="State (as on GST registration)"
           value={newClient.state}
           onChange={(e) => setNewClient((p) => ({ ...p, state: e.target.value }))}
           className="text-xs h-8"
         />
-        <Input
+        <Input aria-label="PIN Code"
           placeholder="PIN Code"
           value={newClient.postalCode}
           onChange={(e) => setNewClient((p) => ({ ...p, postalCode: e.target.value }))}
           className="text-xs h-8"
         />
-        <Input
+        <Input aria-label="Phone"
           placeholder="Phone"
           value={newClient.phone}
           onChange={(e) => setNewClient((p) => ({ ...p, phone: e.target.value }))}
           className="text-xs h-8"
         />
-        <Input
+        <Input aria-label="Email"
           placeholder="Email"
           value={newClient.email}
           onChange={(e) => setNewClient((p) => ({ ...p, email: e.target.value }))}
           className="text-xs h-8"
         />
-        <Input
+        <Input aria-label="PAN (Optional)"
           placeholder="PAN (Optional)"
           value={newClient.panNumber}
           onChange={(e) => setNewClient((p) => ({ ...p, panNumber: e.target.value }))}

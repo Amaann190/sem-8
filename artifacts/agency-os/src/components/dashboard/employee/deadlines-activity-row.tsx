@@ -34,17 +34,17 @@ export function DeadlinesActivityRow({ deadlines, activity }: { deadlines: Deadl
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-foreground truncate">{item.title}</p>
                     <div className="flex items-center gap-2 mt-0.5">
-                      <Badge variant="outline" className="text-[9px] px-1 py-0 uppercase">
+                      <Badge variant="outline" className="text-xs px-1 py-0 uppercase">
                         {item.type}
                       </Badge>
-                      {item.extraInfo && <span className="text-[10px] text-muted-foreground">{item.extraInfo}</span>}
+                      {item.extraInfo && <span className="text-xs text-muted-foreground">{item.extraInfo}</span>}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className={cn("text-xs font-bold", item.overdue ? "text-rose-500 animate-pulse" : "text-foreground")}>
+                    <p className={cn("text-xs font-bold", item.overdue ? "text-rose-600 dark:text-rose-400 animate-pulse" : "text-foreground")}>
                       {item.date ? format(new Date(item.date), "dd MMM") : "—"}
                     </p>
-                    {item.overdue && <p className="text-[9px] text-rose-400">Overdue</p>}
+                    {item.overdue && <p className="text-xs text-rose-400">Overdue</p>}
                   </div>
                 </div>
               ))}
@@ -72,7 +72,7 @@ export function DeadlinesActivityRow({ deadlines, activity }: { deadlines: Deadl
                   <span className="text-base shrink-0">{act.type === "project" ? "💼" : act.type === "leave" ? "🌴" : "📋"}</span>
                   <div className="flex-1 min-w-0">
                     <p className="text-foreground/90 font-medium leading-snug">{act.message}</p>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">{act.createdAt ? format(new Date(act.createdAt), "dd MMM yyyy, hh:mm a") : ""}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{act.createdAt ? format(new Date(act.createdAt), "dd MMM yyyy, hh:mm a") : ""}</p>
                   </div>
                 </div>
               ))}

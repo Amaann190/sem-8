@@ -38,7 +38,7 @@ export function EditApprovedTaskDialog({ open, onOpenChange, task, canViewProjec
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit Approved Task</DialogTitle>
         </DialogHeader>
@@ -54,27 +54,27 @@ export function EditApprovedTaskDialog({ open, onOpenChange, task, canViewProjec
         >
           <div className="space-y-1.5">
             <Label>Task Title (Locked)</Label>
-            <Input value={task?.title || ""} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
+            <Input aria-label="Task Title (Locked)" value={task?.title || ""} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Priority (Locked)</Label>
-              <Input value={task?.priority || "MEDIUM"} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
+              <Input aria-label="Priority (Locked)" value={task?.priority || "MEDIUM"} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
             </div>
             <div className="space-y-1.5">
               <Label>Project (Locked)</Label>
-              <Input
+              <Input aria-label="Project (Locked)"
                 value={task?.projectId && !canViewProjects ? "Linked project" : task?.projectName || "No Project"}
                 disabled
                 className="bg-muted text-muted-foreground cursor-not-allowed"
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Status</Label>
               <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="TODO">To Do</SelectItem>
                   <SelectItem value="IN_PROGRESS">In Progress</SelectItem>
@@ -82,13 +82,13 @@ export function EditApprovedTaskDialog({ open, onOpenChange, task, canViewProjec
                   <SelectItem value="IN_REVIEW">Send for Review</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-muted-foreground mt-1">
+              <p className="text-xs text-muted-foreground mt-1">
                 Completed tasks require manager approval. Select "Send for Review" when finished.
               </p>
             </div>
             <div className="space-y-1.5">
               <Label>Due Date (Locked)</Label>
-              <Input type="date" value={dayInputValue(task?.dueDate)} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
+              <Input aria-label="Due Date (Locked)" type="date" value={dayInputValue(task?.dueDate)} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
             </div>
           </div>
 
@@ -103,7 +103,7 @@ export function EditApprovedTaskDialog({ open, onOpenChange, task, canViewProjec
 
           <div className="space-y-1.5">
             <Label>Description & Progress Notes</Label>
-            <Textarea name="description" rows={3} defaultValue={task?.description || ""} placeholder="Add details or progress updates..." />
+            <Textarea aria-label="Description & Progress Notes" name="description" rows={3} defaultValue={task?.description || ""} placeholder="Add details or progress updates..." />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

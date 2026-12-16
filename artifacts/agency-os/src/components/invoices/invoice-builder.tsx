@@ -291,7 +291,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
   );
 
   return (
-    <div className="min-h-screen bg-muted/30">
+    <div className="min-h-dvh bg-muted/30">
       <div className="sticky top-0 z-20 bg-background border-b border-border px-6 py-3 flex items-center justify-between shadow-xs">
         <button onClick={onBack} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
           <ArrowLeft className="h-4 w-4" /> Back to Invoices
@@ -305,7 +305,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
             className="gap-1.5 text-xs text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
             onClick={() => runExport("Excel invoice (.xlsx)", exportInvoiceToExcel)}
           >
-            <Sheet className="h-3.5 w-3.5 text-emerald-600" /> Excel
+            <Sheet className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" /> Excel
           </Button>
           <Button
             type="button"
@@ -390,26 +390,26 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <Label className="text-xs">Invoice No *</Label>
-                <Input {...register("invoiceNumber")} placeholder="Auto-assigned if blank" />
-                <p className="text-[10px] text-muted-foreground">
+                <Input aria-label="Invoice No" {...register("invoiceNumber")} placeholder="Auto-assigned if blank" />
+                <p className="text-xs text-muted-foreground">
                   Leave the suggested number. A typed number must be unused and in the same format (like 0005); it never moves the sequence.
                 </p>
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Invoice Date *</Label>
-                <Input {...register("invoiceDate")} type="date" />
+                <Input aria-label="Invoice Date" {...register("invoiceDate")} type="date" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Due Date</Label>
-                <Input {...register("dueDate")} type="date" />
+                <Input aria-label="Due Date" {...register("dueDate")} type="date" />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4 mt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
               <div className="space-y-1.5">
                 <Label className="text-xs">Currency</Label>
                 <Controller control={control} name="currency" render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label="Currency"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {CURRENCIES.map((c) => (
 
@@ -426,7 +426,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                   {isIGST ? "IGST (Inter-State)" : "CGST + SGST (Intra-State)"}
                 </div>
                 {companyStateLoaded && !companyStateKnown && (
-                  <p className="text-[11px] font-medium text-amber-700" role="alert">
+                  <p className="text-xs font-medium text-amber-700" role="alert">
                     Company state is not set, so CGST + SGST is only a default. Set it in{" "}
                     <Link href="/settings" className="underline">Settings &gt; Company</Link> before issuing out-of-state invoices.
                   </p>
@@ -471,11 +471,11 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                   </div>
                 )}
                 {company.bankAccountNumber || company.ifsc ? (
-                  <div className="text-muted-foreground font-mono text-[11px]">
+                  <div className="text-muted-foreground font-mono text-xs">
                     {[company.bankName, company.bankAccountNumber && `A/C ${company.bankAccountNumber}`, company.ifsc && `IFSC ${company.ifsc}`].filter(Boolean).join(" • ")}
                   </div>
                 ) : (
-                  <div className="text-muted-foreground text-[11px]">Bank details not set: Settings &gt; Company</div>
+                  <div className="text-muted-foreground text-xs">Bank details not set: Settings &gt; Company</div>
                 )}
               </div>
             </div>
@@ -490,7 +490,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                 <span className="text-primary"><User className="h-4 w-4" /></span>
                 <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Client Selection & Billing Details</h3>
               </div>
-              <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-500/20">
+              <span className="text-xs text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-500/20">
                 ✨ Saved client details auto-load & auto-persist
               </span>
             </div>
@@ -533,7 +533,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                           if (selected) applyClient(selected, true);
                         }}
                       >
-                        <SelectTrigger className="font-medium text-sm h-10"><SelectValue placeholder="Choose a client from directory…" /></SelectTrigger>
+                        <SelectTrigger aria-label="Choose a client from directory" className="font-medium text-sm h-10"><SelectValue placeholder="Choose a client from directory…" /></SelectTrigger>
                         <SelectContent>
                           {(clients ?? []).map(c => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
                         </SelectContent>
@@ -549,16 +549,16 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
 
               <div className="space-y-1.5 sm:col-span-2">
                 <Label className="text-xs">Billing Address</Label>
-                <Input {...register("clientAddress")} placeholder="Street address / Office premises" />
+                <Input aria-label="Billing Address" {...register("clientAddress")} placeholder="Street address / Office premises" />
               </div>
 
               <div className="space-y-1.5">
                 <Label className="text-xs">City</Label>
-                <Input {...register("clientCity")} placeholder="e.g. Mumbai, City, Pune" />
+                <Input aria-label="City" {...register("clientCity")} placeholder="e.g. Mumbai, City, Pune" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">State / Place of Supply</Label>
-                <Input
+                <Input aria-label="State / Place of Supply"
                   {...register("clientState")}
                   placeholder="e.g. Karnataka"
                 />
@@ -566,11 +566,11 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
 
               <div className="space-y-1.5">
                 <Label className="text-xs">Postal Code (PIN)</Label>
-                <Input {...register("clientPostalCode")} placeholder="e.g. 400001" />
+                <Input aria-label="Postal Code (PIN)" {...register("clientPostalCode")} placeholder="e.g. 400001" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Client GSTIN</Label>
-                <Input
+                <Input aria-label="Client GSTIN"
                   {...register("clientGstin")}
                   placeholder="15-character GSTIN (if registered)"
                   className="font-mono text-xs"
@@ -579,18 +579,18 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
 
               <div className="space-y-1.5">
                 <Label className="text-xs">Client Phone</Label>
-                <Input {...register("clientPhone")} placeholder="+91 Phone number" />
+                <Input aria-label="Client Phone" {...register("clientPhone")} placeholder="+91 Phone number" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Client Email</Label>
-                <Input {...register("clientEmail")} type="email" placeholder="billing@client.com" />
+                <Input aria-label="Client Email" {...register("clientEmail")} type="email" placeholder="billing@client.com" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">PAN (Optional)</Label>
-                <Input {...register("clientPan")} placeholder="Client PAN" className="font-mono text-xs" />
+                <Input aria-label="PAN (Optional)" {...register("clientPan")} placeholder="Client PAN" className="font-mono text-xs" />
               </div>
               <div className="space-y-1.5 flex flex-col justify-end">
-                <div className="p-2.5 rounded-lg bg-muted/40 border border-border text-[11px] text-muted-foreground flex items-center justify-between">
+                <div className="p-2.5 rounded-lg bg-muted/40 border border-border text-xs text-muted-foreground flex items-center justify-between">
                   <span>Tax Mode:</span>
                   <span className="font-semibold text-foreground">
                     {isIGST ? "Inter-State (IGST)" : "Intra-State (CGST + SGST)"}
@@ -629,11 +629,11 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label className="text-xs">Terms & Conditions</Label>
-                <Textarea {...register("termsAndConditions")} placeholder="Payment due within 30 days…" className="text-xs resize-none h-20" />
+                <Textarea aria-label="Terms & Conditions" {...register("termsAndConditions")} placeholder="Payment due within 30 days…" className="text-xs resize-none h-20" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Notes</Label>
-                <Textarea {...register("notes")} placeholder="Thank you for choosing us." className="text-xs resize-none h-20" />
+                <Textarea aria-label="Notes" {...register("notes")} placeholder="Thank you for choosing us." className="text-xs resize-none h-20" />
               </div>
             </div>
           </CardContent>

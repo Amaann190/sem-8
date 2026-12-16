@@ -30,12 +30,13 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
 import { serverMessage } from "@/lib/server-error";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
-  DRAFT: { label: "Draft", className: "bg-slate-100 text-slate-600" },
-  SENT: { label: "Sent", className: "bg-blue-100 text-blue-700" },
-  APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-700" },
-  REJECTED: { label: "Rejected", className: "bg-rose-100 text-rose-700" },
+  DRAFT: { label: "Draft", className: "bg-slate-100 text-slate-700 dark:bg-slate-500/15 dark:text-slate-300" },
+  SENT: { label: "Sent", className: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" },
+  APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" },
+  REJECTED: { label: "Rejected", className: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300" },
 };
 
 const TEMPLATE_CONFIG: Record<string, string> = {
@@ -61,7 +62,7 @@ export default function ProposalsPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  const { data: proposals, isLoading } = useListProposals();
+  const { data: proposals, isLoading, isError: proposalsError, error: proposalsErr, refetch: refetchProposals } = useListProposals();
   const { data: clients } = useListClients(undefined, {
     query: { enabled: canManageModule(user, "clients"), queryKey: getListClientsQueryKey() },
   });
@@ -149,7 +150,7 @@ export default function ProposalsPage() {
       </div>
 
       <Select value={statusFilter} onValueChange={(val) => setStatusFilter(val ?? "ALL")}>
-        <SelectTrigger className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
+        <SelectTrigger aria-label="Status" className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
         <SelectContent>
           <SelectItem value="ALL">All Statuses</SelectItem>
           {Object.entries(STATUS_CONFIG).map(([k, v]) => (
@@ -158,7 +159,9 @@ export default function ProposalsPage() {
         </SelectContent>
       </Select>
 
-      {isLoading ? (
+      {proposalsError && !proposals ? (
+        <LoadErrorState title="Could not load proposals" error={proposalsErr} onRetry={() => void refetchProposals()} />
+      ) : isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-xl" />)}
         </div>
@@ -196,7 +199,7 @@ export default function ProposalsPage() {
                         value={p.status ?? "DRAFT"}
                         onValueChange={(v) => { if (v && !updateMutation.isPending) updateMutation.mutate({ id: p.id, data: { status: v } }); }}
                       >
-                        <SelectTrigger className="h-7 text-xs w-32 border-0 bg-transparent p-0 shadow-none focus:ring-0">
+                        <SelectTrigger aria-label="Proposal status" className="h-7 text-xs w-32 border-0 bg-transparent p-0 shadow-none focus:ring-0">
                           <Badge variant="secondary" className={cn("text-xs cursor-pointer", sc.className)}>
                             {sc.label}
                           </Badge>
@@ -214,7 +217,7 @@ export default function ProposalsPage() {
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
                         {p.shareToken && (
-                          <Button
+                          <Button aria-label="Copy client share link"
                             size="icon" variant="ghost" className="h-7 w-7"
                             title="Copy client share link"
                             onClick={() => {
@@ -228,7 +231,7 @@ export default function ProposalsPage() {
                             <Link2 className="h-3.5 w-3.5" />
                           </Button>
                         )}
-                        <Button
+                        <Button aria-label="Download PDF"
                           size="icon" variant="ghost" className="h-7 w-7"
                           title="Download PDF"
                           onClick={async () => {
@@ -279,7 +282,7 @@ export default function ProposalsPage() {
             />
             <div className="space-y-1.5">
               <Label>Title</Label>
-              <Input
+              <Input aria-label="Title"
                 {...register("title", { validate: (v) => v.trim().length > 0 || "Title is required" })}
                 placeholder="Social Media Management Proposal"
                 data-testid="proposal-title"
@@ -287,12 +290,12 @@ export default function ProposalsPage() {
               />
               {errors.title && <p className="text-xs text-destructive">{errors.title.message}</p>}
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Client</Label>
                 <Controller control={control} name="clientId" render={({ field }) => (
                   <Select value={field.value ?? ""} onValueChange={(v) => field.onChange(v ?? "")}>
-                    <SelectTrigger><SelectValue placeholder="Select client" /></SelectTrigger>
+                    <SelectTrigger aria-label="Client"><SelectValue placeholder="Select client" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="">No client</SelectItem>
                       {(clients ?? []).map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
@@ -304,7 +307,7 @@ export default function ProposalsPage() {
                 <Label>Template</Label>
                 <Controller control={control} name="template" render={({ field }) => (
                   <Select value={field.value ?? "social"} onValueChange={field.onChange}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label="Template"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {Object.entries(TEMPLATE_CONFIG).map(([k, v]) => (
                         <SelectItem key={k} value={k}>{v}</SelectItem>
@@ -318,7 +321,7 @@ export default function ProposalsPage() {
               <Label>Status</Label>
               <Controller control={control} name="status" render={({ field }) => (
                 <Select value={field.value ?? "DRAFT"} onValueChange={field.onChange}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(STATUS_CONFIG).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}
                   </SelectContent>

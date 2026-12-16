@@ -263,7 +263,7 @@ export default function EmployeeContentPage() {
           <Button
             size="sm"
             onClick={() => setActiveTab("fast_track")}
-            className="h-9 gap-1.5 text-xs bg-amber-500 hover:bg-amber-600 text-white font-semibold"
+            className="h-9 gap-1.5 text-xs bg-amber-700 hover:bg-amber-800 text-white font-semibold"
           >
             <Zap className="h-3.5 w-3.5 fill-current" /> Fast-Track Upload
           </Button>
@@ -333,10 +333,10 @@ export default function EmployeeContentPage() {
                   <Card key={p.id} className="border hover:border-primary/40 transition-all rounded-xl p-4 flex flex-col justify-between space-y-3 bg-card shadow-xs">
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase">{p.clientName || "Client"}</span>
+                        <span className="text-xs font-bold text-muted-foreground uppercase">{p.clientName || "Client"}</span>
                         <div className="flex items-center gap-1">
                           {PLATFORM_ICON[p.platform || "INSTAGRAM"]}
-                          <Badge variant="secondary" className={cn("text-[9px] px-1 py-0", sc.className)}>{sc.label}</Badge>
+                          <Badge variant="secondary" className={cn("text-xs px-1 py-0", sc.className)}>{sc.label}</Badge>
                         </div>
                       </div>
 
@@ -346,14 +346,14 @@ export default function EmployeeContentPage() {
                       )}
 
                       <div className="mt-3">
-                        <span className={cn("inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md", actionColor)}>
+                        <span className={cn("inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-md", actionColor)}>
                           {actionBadge}
                         </span>
                       </div>
                     </div>
 
                     <div className="pt-3 border-t flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         {p.scheduledAt ? `Post: ${getPostDateKey(p.scheduledAt)}` : p.shootDate ? `Shoot: ${p.shootDate}` : ""}
                       </span>
 
@@ -364,7 +364,7 @@ export default function EmployeeContentPage() {
                             setHandoffPost(p);
                             setSelectedEditorId(p.editorId || "");
                           }}
-                          className="h-7 text-xs bg-orange-600 hover:bg-orange-700 text-white font-semibold"
+                          className="h-7 text-xs bg-orange-700 hover:bg-orange-800 text-white font-semibold"
                         >
                           <Camera className="h-3 w-3 mr-1" /> Hand Off Footage
                         </Button>
@@ -404,14 +404,14 @@ export default function EmployeeContentPage() {
               <Card key={p.id} className="border rounded-xl p-5 bg-card space-y-4 shadow-xs">
                 <div className="flex items-center justify-between border-b pb-2">
                   <div>
-                    <span className="text-[10px] font-bold text-muted-foreground uppercase">{p.clientName}</span>
+                    <span className="text-xs font-bold text-muted-foreground uppercase">{p.clientName}</span>
                     <h3 className="font-bold text-sm">{p.title || "Untitled Shoot"}</h3>
                   </div>
                   <div className="text-right">
-                    <Badge variant="outline" className="text-xs bg-orange-500/10 text-orange-600 border-orange-200">
+                    <Badge variant="outline" className="text-xs bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-200">
                       Shoot: {p.shootDate || "Today"}
                     </Badge>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">{p.shootLocation || "Studio"}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{p.shootLocation || "Studio"}</p>
                   </div>
                 </div>
 
@@ -465,7 +465,7 @@ export default function EmployeeContentPage() {
                       setHandoffPost(p);
                       setSelectedEditorId(p.editorId || "");
                     }}
-                    className="h-8 text-xs font-semibold bg-orange-600 hover:bg-orange-700 text-white"
+                    className="h-8 text-xs font-semibold bg-orange-700 hover:bg-orange-800 text-white"
                   >
                     <Camera className="h-3.5 w-3.5 mr-1" /> Hand Off to Editor
                   </Button>
@@ -482,7 +482,7 @@ export default function EmployeeContentPage() {
               <Card key={p.id} className="border rounded-xl p-5 bg-card space-y-4 shadow-xs">
                 <div className="flex items-center justify-between border-b pb-2">
                   <div>
-                    <span className="text-[10px] font-bold text-muted-foreground uppercase">{p.clientName}</span>
+                    <span className="text-xs font-bold text-muted-foreground uppercase">{p.clientName}</span>
                     <h3 className="font-bold text-sm">{p.title || "Editing Task"}</h3>
                   </div>
                   <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-600 border-purple-200">
@@ -513,7 +513,7 @@ export default function EmployeeContentPage() {
                 {/* Videographer notes */}
                 {p.videographerNotes && (
                   <div className="text-xs p-2 rounded bg-amber-500/5 border border-amber-500/20 text-muted-foreground">
-                    <strong className="text-amber-600">On-Set Notes:</strong> {p.videographerNotes}
+                    <strong className="text-amber-700 dark:text-amber-400">On-Set Notes:</strong> {p.videographerNotes}
                   </div>
                 )}
 
@@ -539,18 +539,18 @@ export default function EmployeeContentPage() {
           <Card className="p-6 max-w-2xl mx-auto border rounded-2xl bg-card shadow-sm space-y-4">
             <div>
               <h3 className="font-bold text-base flex items-center gap-2">
-                <Zap className="h-5 w-5 text-amber-500 fill-current" /> Fast-Track Ready Upload
+                <Zap className="h-5 w-5 text-amber-700 dark:text-amber-400 fill-current" /> Fast-Track Ready Upload
               </h3>
               <p className="text-xs text-muted-foreground mt-1">
                 Upload ready videos or carousels straight to the PC Approval Studio without going through ideation or shoot stages.
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="text-xs font-bold text-muted-foreground block mb-1">Client</label>
                 <Select value={fastTrackClient} onValueChange={setFastTrackClient}>
-                  <SelectTrigger className="text-xs"><SelectValue placeholder="Select Client" /></SelectTrigger>
+                  <SelectTrigger aria-label="Client" className="text-xs"><SelectValue placeholder="Select Client" /></SelectTrigger>
                   <SelectContent>
                     {(clients ?? []).map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
                   </SelectContent>
@@ -560,7 +560,7 @@ export default function EmployeeContentPage() {
               <div>
                 <label className="text-xs font-bold text-muted-foreground block mb-1">Platform</label>
                 <Select value={fastTrackPlatform} onValueChange={setFastTrackPlatform}>
-                  <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Platform" className="text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="INSTAGRAM">Instagram</SelectItem>
                     <SelectItem value="YOUTUBE">YouTube</SelectItem>
@@ -573,7 +573,7 @@ export default function EmployeeContentPage() {
               <div>
                 <label className="text-xs font-bold text-muted-foreground block mb-1">Format</label>
                 <Select value={fastTrackFormat} onValueChange={setFastTrackFormat}>
-                  <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Format" className="text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="REEL">Reel / Short</SelectItem>
                     <SelectItem value="CAROUSEL">Carousel</SelectItem>
@@ -586,19 +586,19 @@ export default function EmployeeContentPage() {
             <div className="space-y-3">
               {fastTrackList.map((item, idx) => (
                 <div key={idx} className="p-3 border rounded-xl bg-background space-y-2">
-                  <Input
+                  <Input aria-label="Post title"
                     placeholder="Post Title (e.g. 3 Tips for High Retention)"
                     value={item.title}
                     onChange={(e) => updateFastTrackItem(idx, { title: e.target.value })}
                     className="text-xs h-8"
                   />
-                  <Input
+                  <Input aria-label="Media Link (MP4 video link or Google Drive file)"
                     placeholder="Media Link (MP4 video link or Google Drive file)"
                     value={item.url}
                     onChange={(e) => updateFastTrackItem(idx, { url: e.target.value })}
                     className="text-xs h-8"
                   />
-                  <Textarea
+                  <Textarea aria-label="Caption & hashtags"
                     placeholder="Caption & hashtags..."
                     value={item.caption}
                     onChange={(e) => updateFastTrackItem(idx, { caption: e.target.value })}
@@ -611,7 +611,7 @@ export default function EmployeeContentPage() {
             <Button
               onClick={handleFastTrackUpload}
               disabled={batchUploadMutation.isPending}
-              className="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold"
+              className="w-full bg-amber-700 hover:bg-amber-800 text-white font-bold"
             >
               <Zap className="h-4 w-4 mr-1.5 fill-current" /> {batchUploadMutation.isPending ? "Uploading..." : "Send Directly to PC Approval"}
             </Button>
@@ -624,7 +624,7 @@ export default function EmployeeContentPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Camera className="h-5 w-5 text-orange-500" />
+              <Camera className="h-5 w-5 text-orange-700 dark:text-orange-400" />
               Hand Off Raw Footage to Video Editor
             </DialogTitle>
           </DialogHeader>
@@ -632,7 +632,7 @@ export default function EmployeeContentPage() {
           <div className="space-y-3 py-2">
             <div>
               <label className="text-xs font-bold block mb-1">Raw Footage Link (Google Drive / NAS)</label>
-              <Input
+              <Input aria-label="Raw Footage Link (Google Drive / NAS)"
                 placeholder="https://drive.google.com/drive/folders/..."
                 value={rawFootageUrl}
                 onChange={(e) => setRawFootageUrl(e.target.value)}
@@ -642,7 +642,7 @@ export default function EmployeeContentPage() {
             <div>
               <label className="text-xs font-bold block mb-1">Assign Video Editor</label>
               <Select value={selectedEditorId} onValueChange={setSelectedEditorId}>
-                <SelectTrigger className="text-xs"><SelectValue placeholder="Select Editor" /></SelectTrigger>
+                <SelectTrigger aria-label="Assign Video Editor" className="text-xs"><SelectValue placeholder="Select Editor" /></SelectTrigger>
                 <SelectContent>
                   {(users ?? []).map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
                 </SelectContent>
@@ -651,7 +651,7 @@ export default function EmployeeContentPage() {
 
             <div>
               <label className="text-xs font-bold block mb-1">On-Set Notes & Best Takes</label>
-              <Textarea
+              <Textarea aria-label="On-Set Notes & Best Takes"
                 placeholder="e.g. Use Take 3 for hook, lapel mic on Track 1, B-roll is in folder 2..."
                 value={videographerNotes}
                 onChange={(e) => setVideographerNotes(e.target.value)}
@@ -665,7 +665,7 @@ export default function EmployeeContentPage() {
             <Button
               onClick={handleVideographerHandoff}
               disabled={handoffMutation.isPending}
-              className="bg-orange-600 hover:bg-orange-700 text-white font-bold"
+              className="bg-orange-700 hover:bg-orange-800 text-white font-bold"
             >
               <ArrowRight className="h-4 w-4 mr-1" /> {handoffMutation.isPending ? "Handing off..." : "Hand Off to Editor"}
             </Button>
@@ -686,7 +686,7 @@ export default function EmployeeContentPage() {
           <div className="space-y-3 py-2">
             <div>
               <label className="text-xs font-bold block mb-1">Deliverable Video / File URL</label>
-              <Input
+              <Input aria-label="Deliverable Video / File URL"
                 placeholder="https://.../final-edit-v1.mp4"
                 value={assetsLink}
                 onChange={(e) => setAssetsLink(e.target.value)}
@@ -695,7 +695,7 @@ export default function EmployeeContentPage() {
 
             <div>
               <label className="text-xs font-bold block mb-1">Version Notes</label>
-              <Input
+              <Input aria-label="Version Notes"
                 placeholder="e.g. Version 1 with animated captions and music"
                 value={versionNote}
                 onChange={(e) => setVersionNote(e.target.value)}
@@ -703,8 +703,8 @@ export default function EmployeeContentPage() {
             </div>
 
             <div className="border rounded-xl p-3 bg-muted/30 space-y-2">
-              <span className="text-[10px] font-bold uppercase text-muted-foreground">Pre-Flight QC Checks</span>
-              <div className="grid grid-cols-2 gap-1.5 text-xs">
+              <span className="text-xs font-bold uppercase text-muted-foreground">Pre-Flight QC Checks</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
                 {Object.keys(qcChecklist).map((key) => (
                   <label key={key} className="flex items-center gap-2 cursor-pointer">
                     <input
@@ -735,13 +735,13 @@ export default function EmployeeContentPage() {
 
       {/* ── Modal: Teleprompter ── */}
       <Dialog open={showTeleprompter} onOpenChange={closeTeleprompter}>
-        <DialogContent className="sm:max-w-4xl max-h-[90vh] bg-black text-white border-slate-800 flex flex-col p-6">
+        <DialogContent className="sm:max-w-4xl max-h-[90dvh] bg-black text-white border-slate-800 flex flex-col p-6">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <h3 className="font-bold text-lg text-white font-heading">On-Set Teleprompter</h3>
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2 text-xs">
                 <span>Speed:</span>
-                <input
+                <input aria-label="Scroll speed"
                   type="range"
                   min="1"
                   max="5"

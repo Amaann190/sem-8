@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { purchaseOrdersTable, purchaseOrderItemsTable, clientsTable, vendorsTable } from "@workspace/db/schema";
 import { eq, desc, and, isNull } from "drizzle-orm";
+import { parseOptInPage, setTotalCount, countWhere } from "../lib/pagination";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/validation";
@@ -135,13 +136,17 @@ const PO_COLS = {
   createdAt: purchaseOrdersTable.createdAt,
 };
 
-router.get("/", requirePermission("purchase_orders.view"), asyncHandler(async (_req, res) => {
-  const rows = await db
+router.get("/", requirePermission("purchase_orders.view"), asyncHandler(async (req, res) => {
+  const page = parseOptInPage(req);
+  const listQuery = db
     .select(PO_COLS)
     .from(purchaseOrdersTable)
     .leftJoin(clientsTable, eq(purchaseOrdersTable.clientId, clientsTable.id))
     .where(isNull(purchaseOrdersTable.deletedAt))
-    .orderBy(desc(purchaseOrdersTable.createdAt));
+    .orderBy(desc(purchaseOrdersTable.createdAt), purchaseOrdersTable.id)
+    .$dynamic();
+  const rows = await (page.requested ? listQuery.limit(page.limit).offset(page.offset) : listQuery);
+  setTotalCount(res, page.requested ? await countWhere(purchaseOrdersTable, isNull(purchaseOrdersTable.deletedAt)) : rows.length);
   return res.json(rows);
 }));
 

@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, json, integer, boolean, index, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, json, integer, boolean, index, uniqueIndex, check, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { clientsTable } from "./clients";
@@ -168,6 +169,9 @@ export const contentPostsTable = pgTable("content_posts", {
   index("content_posts_idea_id_idx").on(table.ideaId),
   index("content_posts_publishing_status_idx").on(table.publishingStatus),
   index("content_posts_shoot_date_idx").on(table.shootDate),
+  // D-22: the text booleans only ever hold "true" or "false".
+  check("content_posts_needs_revision_bool", sql`${table.needsRevision} IS NULL OR ${table.needsRevision} IN ('true', 'false')`),
+  check("content_posts_is_fast_track_bool", sql`${table.isFastTrack} IS NULL OR ${table.isFastTrack} IN ('true', 'false')`),
 ]);
 
 export const insertContentPostSchema = createInsertSchema(contentPostsTable).omit({ id: true, createdAt: true });
@@ -186,6 +190,7 @@ export const clientCalendarSharesTable = pgTable("client_calendar_shares", {
   isRevoked: text("is_revoked").default("false"),
 }, (table) => [
   index("client_calendar_shares_client_id_idx").on(table.clientId),
+  check("client_calendar_shares_is_revoked_bool", sql`${table.isRevoked} IS NULL OR ${table.isRevoked} IN ('true', 'false')`),
 ]);
 
 export const insertClientCalendarShareSchema = createInsertSchema(clientCalendarSharesTable).omit({ id: true, createdAt: true });
@@ -206,6 +211,7 @@ export const clientSocialAccountsTable = pgTable("client_social_accounts", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("client_social_accounts_client_id_idx").on(table.clientId),
+  check("client_social_accounts_is_active_bool", sql`${table.isActive} IS NULL OR ${table.isActive} IN ('true', 'false')`),
 ]);
 
 export const insertClientSocialAccountSchema = createInsertSchema(clientSocialAccountsTable).omit({ id: true, createdAt: true });

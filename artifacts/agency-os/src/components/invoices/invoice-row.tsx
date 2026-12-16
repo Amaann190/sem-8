@@ -6,6 +6,7 @@ import { Trash2, Download, Clock, CheckCircle, ArrowRight, Sheet, Ban } from "lu
 import { formatINR } from "@/lib/money";
 import type { Invoice } from "@workspace/api-client-react";
 import { STATUS_CONFIG, cancelBlockedReason } from "./invoice-helpers";
+import { clickableRow } from "@/lib/a11y";
 
 export interface InvoiceRowProps {
   inv: Invoice;
@@ -39,20 +40,20 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
   const blocked = isIssued ? cancelBlockedReason(inv) : null;
 
   return (
-    <tr className={cn("hover:bg-muted/20 transition-colors cursor-pointer", isCancelled && "opacity-70")} onClick={() => onOpen(inv)}>
+    <tr className={cn("hover:bg-muted/20 transition-colors cursor-pointer", isCancelled && "opacity-70")} {...clickableRow(() => onOpen(inv))}>
       <td className="px-4 py-3 font-medium font-mono text-xs whitespace-nowrap">
         {inv.number}
         {inv.originalProformaNumber && (
-          <span className="block text-[10px] text-muted-foreground">From {inv.originalProformaNumber}</span>
+          <span className="block text-xs text-muted-foreground">From {inv.originalProformaNumber}</span>
         )}
       </td>
       <td className="px-4 py-3 whitespace-nowrap">
         {isProforma ? (
-          <Badge variant="outline" className="text-[11px] bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300">
+          <Badge variant="outline" className="text-xs bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300">
             Proforma (PI)
           </Badge>
         ) : (
-          <Badge variant="outline" className="text-[11px] bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300">
+          <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300">
             Tax Invoice
           </Badge>
         )}
@@ -64,7 +65,7 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
         <div className="flex flex-col gap-1 items-start">
           {isDraft || inv.status === "SENT" || inv.status === "VIEWED" || inv.status === "OVERDUE" ? (
             <Select value={inv.status ?? "DRAFT"} onValueChange={(v) => { if (v && v !== inv.status) onStatus(inv, v); }}>
-              <SelectTrigger className="h-7 text-xs w-28 border-0 bg-transparent p-0 shadow-none focus:ring-0">
+              <SelectTrigger aria-label="Invoice status" className="h-7 text-xs w-28 border-0 bg-transparent p-0 shadow-none focus:ring-0">
                 <Badge variant={sc.variant} className={cn("text-xs cursor-pointer", sc.className)}>{sc.label}</Badge>
               </SelectTrigger>
               <SelectContent>
@@ -78,18 +79,18 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
             <Badge variant={sc.variant} className={cn("text-xs", sc.className)}>{sc.label}</Badge>
           )}
           {isCancelled && inv.cancelReason && (
-            <span className="max-w-40 truncate text-[10px] text-muted-foreground" title={inv.cancelReason}>
+            <span className="max-w-40 truncate text-xs text-muted-foreground" title={inv.cancelReason}>
               {inv.cancelReason}
             </span>
           )}
           {isDelayed && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded">
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded dark:bg-rose-500/15 dark:text-rose-300">
               <Clock className="h-3 w-3" />
               {inv.delayedDays ? `Delayed ${inv.delayedDays}d` : "Payment Overdue"}
             </span>
           )}
           {inv.paymentStatus === "PAID" && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
               <CheckCircle className="h-3 w-3" /> Paid
             </span>
           )}
@@ -97,15 +98,15 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
       </td>
       <td className={cn("px-4 py-3 text-right font-semibold font-mono text-sm whitespace-nowrap", isCancelled && "line-through")}>
         {formatINR(inv.total, { currency: inv.currency ?? undefined })}
-        <span className="block text-[10px] text-muted-foreground font-normal">
+        <span className="block text-xs text-muted-foreground font-normal">
           GST: {formatINR(inv.taxAmount, { currency: inv.currency ?? undefined })}
         </span>
       </td>
       <td className="px-4 py-3 text-right font-mono text-xs whitespace-nowrap">
         {isIssued && hasPaidInfo ? (
           <>
-            <span className="block text-emerald-600">{formatINR(paidAmount, { currency: inv.currency ?? undefined })}</span>
-            <span className={cn("block text-[10px]", balanceDue > 0 ? "text-amber-600" : "text-muted-foreground")}>
+            <span className="block text-emerald-700 dark:text-emerald-400">{formatINR(paidAmount, { currency: inv.currency ?? undefined })}</span>
+            <span className={cn("block text-xs", balanceDue > 0 ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
               Due {formatINR(balanceDue, { currency: inv.currency ?? undefined })}
             </span>
           </>
@@ -131,7 +132,7 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
             </Button>
           )}
           <Button
-            size="icon" variant="ghost" className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+            size="icon" variant="ghost" className="h-7 w-7 text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
             title="Export to Excel (.xlsx)" aria-label="Export to Excel"
             onClick={() => onExcel(inv)}
           >
@@ -145,12 +146,12 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
             <Download className="h-3.5 w-3.5" />
           </Button>
           {blocked ? (
-            <span className="inline-flex h-7 items-center gap-1 px-2 text-[10px] text-muted-foreground"
+            <span className="inline-flex h-7 items-center gap-1 px-2 text-xs text-muted-foreground"
               title="An invoice with payments cannot be cancelled. Reverse its payments first, then cancel it.">
               <Ban className="h-3.5 w-3.5" /> {blocked}
             </span>
           ) : isIssued && (
-            <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-rose-700 dark:text-rose-400 hover:text-rose-700 hover:bg-rose-50"
               title="Cancel this issued invoice (reason required)" onClick={() => onCancel(inv)}>
               <Ban className="h-3.5 w-3.5" /> Cancel
             </Button>

@@ -429,7 +429,7 @@ export default function ContentPage() {
   const studioActive = view === "studio" && isManagerOrAdmin;
 
   return (
-    <div className={cn("animated-fade-in", studioActive ? "p-2 sm:p-3 space-y-2 h-[calc(100vh-68px)] flex flex-col" : "p-6 space-y-6")}>
+    <div className={cn("animated-fade-in", studioActive ? "p-2 sm:p-3 space-y-2 h-[calc(100dvh-68px)] flex flex-col" : "p-6 space-y-6")}>
       <ContentHeader
         view={view}
         canManage={isManagerOrAdmin}

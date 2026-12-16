@@ -130,16 +130,16 @@ export function PoFormView({
             }
           }}
         />
-        <Card><CardContent className="p-5 grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Card><CardContent className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
           <div className="space-y-1.5">
             <Label>PO Number</Label>
-            <Input {...register("number")} placeholder="Auto-generated" />
+            <Input aria-label="PO Number" {...register("number")} placeholder="Auto-generated" />
           </div>
           <div className="space-y-1.5">
             <Label>Status</Label>
             <Controller control={control} name="status" render={({ field }) => (
               <Select value={field.value ?? "DRAFT"} onValueChange={field.onChange}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {statusOptions(editStatus).map((k) => (
                     <SelectItem key={k} value={k} disabled={k !== field.value && (k === "RECEIVED" || k === "PARTIALLY_RECEIVED")}>{STATUS_CONFIG[k]?.label ?? k}</SelectItem>
@@ -147,15 +147,15 @@ export function PoFormView({
                 </SelectContent>
               </Select>
             )} />
-            <p className="text-[10px] text-muted-foreground">Received is set by logging the vendor receipt.</p>
+            <p className="text-xs text-muted-foreground">Received is set by logging the vendor receipt.</p>
           </div>
           <div className="space-y-1.5">
             <Label>Order Date</Label>
-            <Input {...register("orderDate")} type="date" />
+            <Input aria-label="Order Date" {...register("orderDate")} type="date" />
           </div>
           <div className="space-y-1.5">
             <Label>Delivery Date</Label>
-            <Input {...register("deliveryDate")} type="date" />
+            <Input aria-label="Delivery Date" {...register("deliveryDate")} type="date" />
           </div>
         </CardContent></Card>
 
@@ -166,7 +166,7 @@ export function PoFormView({
               <Label>Client / Vendor</Label>
               <Controller control={control} name="clientId" render={({ field }) => (
                 <Select value={field.value ?? ""} onValueChange={field.onChange}>
-                  <SelectTrigger><SelectValue placeholder="Select client or vendor" /></SelectTrigger>
+                  <SelectTrigger aria-label="Client / Vendor"><SelectValue placeholder="Select client or vendor" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="">No client</SelectItem>
                     {clients.map((c) => (
@@ -184,12 +184,12 @@ export function PoFormView({
             </div>
             <div className="space-y-1.5">
               <Label>Vendor GSTIN</Label>
-              <Input {...register("vendorGstin")} placeholder="Vendor GSTIN" className="font-mono" aria-invalid={gstinInvalid} />
-              {gstinInvalid && <p className="text-[11px] text-destructive">Enter a valid 15-character GSTIN, or leave it empty.</p>}
+              <Input aria-label="Vendor GSTIN" {...register("vendorGstin")} placeholder="Vendor GSTIN" className="font-mono" aria-invalid={gstinInvalid} />
+              {gstinInvalid && <p className="text-xs text-destructive">Enter a valid 15-character GSTIN, or leave it empty.</p>}
             </div>
             <div className="space-y-1.5">
               <Label>Billing Address</Label>
-              <Input {...register("billingAddress")} placeholder="Billing address" />
+              <Input aria-label="Billing Address" {...register("billingAddress")} placeholder="Billing address" />
             </div>
           </div>
         </CardContent></Card>
@@ -205,21 +205,21 @@ export function PoFormView({
             {fields.map((field, idx) => (
               <div key={field.id} className="grid grid-cols-12 gap-2 items-center p-3 rounded-lg bg-muted/30 border border-border">
                 <div className="col-span-4">
-                  <Input {...register(`lineItems.${idx}.description`)} placeholder="Description" className="h-8 text-sm" required />
+                  <Input aria-label="Description" {...register(`lineItems.${idx}.description`)} placeholder="Description" className="h-8 text-sm" required />
                 </div>
-                <div className="col-span-2">
-                  <Input {...register(`lineItems.${idx}.hsnSac`)} placeholder="HSN/SAC" className="h-8 text-sm" />
+                <div className="sm:col-span-2">
+                  <Input aria-label="HSN/SAC" {...register(`lineItems.${idx}.hsnSac`)} placeholder="HSN/SAC" className="h-8 text-sm" />
                 </div>
                 <div className="col-span-1">
-                  <Input {...register(`lineItems.${idx}.qty`, { valueAsNumber: true })} type="number" min={0} step="any" placeholder="Qty" className="h-8 text-sm" />
+                  <Input aria-label="Qty" {...register(`lineItems.${idx}.qty`, { valueAsNumber: true })} type="number" min={0} step="any" placeholder="Qty" className="h-8 text-sm" />
                 </div>
-                <div className="col-span-2">
-                  <Input {...register(`lineItems.${idx}.unitPrice`, { valueAsNumber: true })} type="number" min={0} step="0.01" placeholder="Rate" className="h-8 text-sm" />
+                <div className="sm:col-span-2">
+                  <Input aria-label="Rate" {...register(`lineItems.${idx}.unitPrice`, { valueAsNumber: true })} type="number" min={0} step="0.01" placeholder="Rate" className="h-8 text-sm" />
                 </div>
-                <div className="col-span-2">
+                <div className="sm:col-span-2">
                   <Controller control={control} name={`lineItems.${idx}.taxPercent`} render={({ field }) => (
                     <Select value={String(field.value ?? 18)} onValueChange={(v) => field.onChange(Number(v))}>
-                      <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
+                      <SelectTrigger aria-label="Tax percent" className="h-8 text-sm"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {GST_RATES.map((r) => <SelectItem key={r} value={String(r)}>{r}% GST</SelectItem>)}
                       </SelectContent>
@@ -244,11 +244,11 @@ export function PoFormView({
         <Card><CardContent className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <Label>Notes</Label>
-            <Textarea {...register("notes")} rows={3} placeholder="Additional notes..." />
+            <Textarea aria-label="Notes" {...register("notes")} rows={3} placeholder="Additional notes..." />
           </div>
           <div className="space-y-1.5">
             <Label>Terms & Conditions</Label>
-            <Textarea {...register("termsAndConditions")} rows={3} placeholder="Terms and conditions..." />
+            <Textarea aria-label="Terms & Conditions" {...register("termsAndConditions")} rows={3} placeholder="Terms and conditions..." />
           </div>
         </CardContent></Card>
 

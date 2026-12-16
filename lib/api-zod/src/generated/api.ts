@@ -370,6 +370,7 @@ export const SetUserRolesResponse = zod.object({
 
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List clients
  */
 export const ListClientsQueryParams = zod.object({
@@ -960,6 +961,7 @@ export const GetClientMonthlyReportQueryParams = zod.object({
 
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List leads
  */
 export const ListLeadsResponseItem = zod.object({
@@ -1235,6 +1237,7 @@ export const ConvertLeadResponse = zod.object({
 
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before. Optional filter: `clientId`.
  * @summary List projects
  */
 export const ListProjectsResponseItem = zod.object({
@@ -1688,6 +1691,7 @@ export const UpdateProjectRequestStatusResponse = zod.object({
 
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before. Optional filters: `projectId`, `subprojectId`, `assigneeId`, `clientId` (a bad id is 400). Deleted tasks are hidden. X-Total-Count is always sent.
  * @summary List tasks
  */
 export const ListTasksResponseItem = zod.object({
@@ -2365,11 +2369,11 @@ export const ListCalendarSharesResponse = zod.array(ListCalendarSharesResponseIt
 
 
 /**
- * Returns every invoice unless `limit`/`offset` (or 1-based `page`) are sent; X-Total-Count always carries the total. `limit` is capped at 500.
+ * Returns every invoice unless `limit`/`offset` (or 1-based `page`) are sent; X-Total-Count always carries the total. `limit` is capped at 200. Optional filters: `clientId`, `status`.
  * @summary List invoices
  */
 export const ListInvoicesQueryParams = zod.object({
-  "limit": zod.coerce.number().optional().describe('Page size (1-500). Omit to get every invoice.'),
+  "limit": zod.coerce.number().optional().describe('Page size (1-200). Omit to get every invoice.'),
   "offset": zod.coerce.number().optional(),
   "page": zod.coerce.number().optional().describe('1-based page number, used with limit.')
 })
@@ -3094,6 +3098,7 @@ export const UpdateInvoicePaymentDetailsResponse = zod.object({
 
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List quotations
  */
 export const ListQuotationsResponseItem = zod.object({
@@ -3470,6 +3475,7 @@ export const ConvertQuotationToProformaInvoiceParams = zod.object({
 
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before. Optional filter: `clientId`.
  * @summary List proposals
  */
 export const ListProposalsResponseItem = zod.object({
@@ -3652,6 +3658,7 @@ export const DeleteProposalParams = zod.object({
 
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List purchase orders
  */
 export const ListPurchaseOrdersResponseItem = zod.object({
@@ -4270,6 +4277,7 @@ export const DeleteExpenseParams = zod.object({
 
 
 /**
+ * Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before.
  * @summary List vendors and creators
  */
 export const ListVendorsQueryParams = zod.object({
@@ -8949,6 +8957,20 @@ export const CreateAttachmentBody = zod.object({
 
 
 /**
+ * Multipart form with one file field named `file`; the record comes from the query (entityType and entityId, same values as GET /attachments). Needs attachments.upload plus access to the record. The record is checked before the file is stored, and if saving the attachment fails the stored file is removed again, so no orphan file is left behind. File type and size limits are those of POST /uploads. Returns the attachment (201).
+ * @summary Upload a file and attach it to a record in one step
+ */
+export const UploadAttachmentQueryParams = zod.object({
+  "entityType": zod.coerce.string(),
+  "entityId": zod.coerce.string()
+})
+
+export const UploadAttachmentBody = zod.object({
+  "file": zod.string().optional()
+})
+
+
+/**
  * Needs attachments.upload. People who may manage the record's attachments can delete any; everyone else only the attachments they uploaded (403).
  * @summary Delete an attachment
  */
@@ -9230,7 +9252,7 @@ export const AiGenerateClauseResponse = zod.object({
 
 
 /**
- * Needs content.create and access to the client. Creates up to 40 content posts (status IDEA, approval PENDING) and returns them. If the AI is unavailable or its reply is unusable, placeholder posts are created instead. 400 for a bad month or counts (each 0 to 31, 40 in total at most); 404 when the client does not exist; 429 when rate limited.
+ * Needs content.create and access to the client. Creates up to 40 content posts (status IDEA, approval PENDING) and returns them. If the AI is not configured the answer is 503; if it fails or its reply is unusable the answer is 502 with a clear message and nothing is saved (no placeholder posts are ever created). 400 for a bad month or counts (each 0 to 31, 40 in total at most); 404 when the client does not exist; 429 when rate limited.
  * @summary Generate a month of content posts for a client
  */
 export const AiGenerateCalendarBody = zod.object({

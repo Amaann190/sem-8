@@ -43,7 +43,7 @@ export function StatCard({
       <CardContent className="p-5">
         <div className="flex items-start justify-between">
           <div className="flex-1 min-w-0">
-            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">{label}</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">{label}</p>
             <p className="mt-1.5 text-2xl font-bold font-heading text-foreground tracking-tight">{value}</p>
             <p className="mt-1 text-xs text-muted-foreground truncate">{subtext}</p>
           </div>

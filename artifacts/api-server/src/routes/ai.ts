@@ -36,6 +36,38 @@ function boundedText(value: unknown, name: string, max = MAX_PROMPT_CHARS): stri
   return trimmed;
 }
 
+/**
+ * Reads the list of posts out of an AI reply. The model is asked for JSON, and "JSON mode" answers are objects, so
+ * the list may be the reply itself, the first array property of an object ({"posts": [...]}), or an array embedded
+ * in text. Anything else is an empty list (the caller treats that as a failure, it never invents posts).
+ */
+export function extractPostsArray(raw: string): any[] {
+  const keep = (list: unknown[]): any[] => list.filter((p) => p && typeof p === "object" && !Array.isArray(p));
+  const fromParsed = (value: unknown): any[] | null => {
+    if (Array.isArray(value)) return keep(value);
+    if (value && typeof value === "object") {
+      for (const v of Object.values(value as Record<string, unknown>)) if (Array.isArray(v)) return keep(v);
+    }
+    return null;
+  };
+  try {
+    const direct = fromParsed(JSON.parse(raw));
+    if (direct) return direct;
+  } catch {
+    // fall through to the embedded-array search
+  }
+  const match = raw.match(/\[[\s\S]*\]/);
+  if (match) {
+    try {
+      const embedded = fromParsed(JSON.parse(match[0]));
+      if (embedded) return embedded;
+    } catch {
+      // unreadable
+    }
+  }
+  return [];
+}
+
 // ---------------------------------------------------------------------------
 // Shared AI client factory
 // Priority: OPENROUTER_API_KEY → OPENAI_API_KEY (auto-detect OpenRouter) → Gemini via OpenRouter
@@ -76,7 +108,7 @@ function getAIClient(): { client: OpenAI; model: string } | null {
   return null;
 }
 
-async function generateWithAI(systemPrompt: string, userPrompt: string): Promise<string> {
+async function generateWithAI(systemPrompt: string, userPrompt: string, maxTokens = 1200): Promise<string> {
   const config = getAIClient();
 
   if (!config) {
@@ -95,7 +127,7 @@ async function generateWithAI(systemPrompt: string, userPrompt: string): Promise
     ],
     response_format: { type: "json_object" },
     temperature: 0.4,
-    max_tokens: 1200,
+    max_tokens: maxTokens,
   });
   return completion.choices[0]?.message?.content?.trim() || "{}";
 }
@@ -404,7 +436,7 @@ Required Format Distribution:
 - Static Posts / Graphics: ${staticCount}
 Total Posts: ${totalPosts}
 
-Return strictly a JSON array of objects with the following schema:
+Return strictly a JSON object of the form {"posts": [...]} where "posts" is an array of objects with the following schema:
 [
   {
     "title": "Short punchy internal title",
@@ -417,43 +449,34 @@ Return strictly a JSON array of objects with the following schema:
     "ideation": "Strategic objective and concept rationale"
   }
 ]
-Output ONLY valid JSON array without any markdown wrappers or surrounding explanation.`;
+Output ONLY the valid JSON object without any markdown wrappers or surrounding explanation.`;
 
-    let postsData: any[] = [];
+    // The AI must produce the posts. If it is unavailable, fails, or answers with something unreadable, the request
+    // fails (502) and NOTHING is saved: the old behaviour of saving canned posts and answering 201 made a failed
+    // generation look like a success (B-19).
+    let postsData: any[];
     try {
-      const raw = await generateWithAI(systemPrompt, `Generate ${totalPosts} viral, brand-aligned social media posts for ${companyName} for ${month}.`);
-      try {
-        postsData = JSON.parse(raw);
-      } catch {
-        const match = raw.match(/\[[\s\S]*\]/);
-        if (match) {
-          try { postsData = JSON.parse(match[0]); } catch (err) { logger.debug({ err }, "AI reply is not valid JSON; using the fallback posts"); }
-        }
-      }
-    } catch (err) {
-      logger.warn({ err }, "Could not read the AI reply; using the fallback posts");
+      const raw = await generateWithAI(
+        systemPrompt,
+        `Generate ${totalPosts} viral, brand-aligned social media posts for ${companyName} for ${month}. Return a JSON object {"posts": [ ... ]}.`,
+        4000,
+      );
+      postsData = extractPostsArray(raw);
+    } catch (err: any) {
+      if (err?.statusCode === 503) throw err; // AI not configured: already a clear 503 message
+      logger.warn({ err }, "AI calendar generation failed");
+      throw createError(
+        "The AI service could not generate the calendar. Nothing was saved. Please try again in a moment.",
+        502,
+        "AI_GENERATION_FAILED",
+      );
     }
-
-    if (!Array.isArray(postsData) || postsData.length === 0) {
-      // Fallback generator if AI API key is not configured or fails JSON parse
-      postsData = [];
-      const days = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28];
-      for (let i = 0; i < Math.min(totalPosts, days.length); i++) {
-        const isReel = i < Number(reelCount);
-        const isCarousel = !isReel && i < (Number(reelCount) + Number(carouselCount));
-        const format = isReel ? "Reel / 9:16" : isCarousel ? "Carousel / 4:5" : "Static / 1:1";
-        const cType = isReel ? "REEL" : isCarousel ? "CAROUSEL" : "POST";
-        postsData.push({
-          title: `${companyName} ${cType} #${i + 1}: ${campaignTheme || "Brand Highlight"}`,
-          platform: "INSTAGRAM",
-          contentType: cType,
-          format,
-          dayOfMonth: days[i],
-          caption: `🔥 Level up with ${companyName}! Discover how our proven methodology transforms results.\n\nSave this post for later and follow for more insights.`,
-          script: isReel ? "Hook: 3 mistakes you're making right now. Visual: Fast cuts with on-screen text." : null,
-          ideation: "Brand authority and social engagement",
-        });
-      }
+    if (postsData.length === 0) {
+      throw createError(
+        "The AI service returned no usable posts. Nothing was saved. Please try again.",
+        502,
+        "AI_GENERATION_FAILED",
+      );
     }
 
     const insertedRows = [];

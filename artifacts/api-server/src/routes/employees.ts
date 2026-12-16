@@ -14,8 +14,18 @@ const router = Router();
  * (review 5.1-17 / B-29). Everyone else gets null for those fields.
  */
 function redactEmployee<T extends { userId: string; salary?: unknown; emergencyContact?: unknown }>(req: any, row: T): T {
-  if (canSeeSensitivePay(req, row.userId)) return row;
+  if (canSeeSensitivePay(req, row.userId)) return { ...row, salary: salaryOrNull(row.salary) };
   return { ...row, salary: null, emergencyContact: null };
+}
+
+/**
+ * users.monthly_salary defaults to 0, so 0 (or no value) means "no salary recorded". The API used to answer null for
+ * those employees and clients check `salary == null`, so a missing salary is null again, never a made-up 0.
+ */
+export function salaryOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 // `salary` is served from users.monthly_salary, the single salary source payroll uses.

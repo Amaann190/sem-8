@@ -31,7 +31,7 @@ export function BasicInfoSection({ draft, setField, canManage, clients, clientsL
 
     <div className="space-y-1.5">
       <Label className="text-xs font-semibold">Content Title / Name</Label>
-      <Input
+      <Input aria-label="Content Title / Name"
         placeholder="Post title or content name…"
         value={draft.title}
         onChange={(e) => setField("title", e.target.value)}
@@ -54,7 +54,7 @@ export function BasicInfoSection({ draft, setField, canManage, clients, clientsL
             setField("status", v);
           }}
         >
-          <SelectTrigger className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Status" className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {statusChoices.map((k) => {
               if (k === "ADMIN_APPROVED" && !canManage) {
@@ -74,7 +74,7 @@ export function BasicInfoSection({ draft, setField, canManage, clients, clientsL
           value={draft.platform}
           onValueChange={(v: string) => setField("platform", v)}
         >
-          <SelectTrigger className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Platform" className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}><SelectValue /></SelectTrigger>
           <SelectContent>
             {PLATFORM_OPTIONS.map((p) => (
               <SelectItem key={p} value={p}>{p.charAt(0) + p.slice(1).toLowerCase()}</SelectItem>
@@ -92,7 +92,7 @@ export function BasicInfoSection({ draft, setField, canManage, clients, clientsL
           value={draft.format || "__none__"}
           onValueChange={(v: string) => setField("format", v === "__none__" ? "" : v)}
         >
-          <SelectTrigger className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}><SelectValue placeholder="Select format" /></SelectTrigger>
+          <SelectTrigger aria-label="Format" className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}><SelectValue placeholder="Select format" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="__none__">None</SelectItem>
             {FORMAT_OPTIONS.map((f) => (
@@ -108,7 +108,7 @@ export function BasicInfoSection({ draft, setField, canManage, clients, clientsL
           value={draft.clientId || "__none__"}
           onValueChange={(v: string) => setField("clientId", v === "__none__" ? "" : v)}
         >
-          <SelectTrigger disabled={!canManage || clientsLoading} className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}>
+          <SelectTrigger aria-label="Client" disabled={!canManage || clientsLoading} className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}>
             <SelectValue placeholder={clientsLoading ? "Loading clients…" : "Select client"} />
           </SelectTrigger>
           <SelectContent>
@@ -117,7 +117,7 @@ export function BasicInfoSection({ draft, setField, canManage, clients, clientsL
           </SelectContent>
         </Select>
         {!clientsLoading && !(clients ?? []).length && (
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             No clients are available to this account. Enable Clients access to assign a new client, or ask an administrator to add an existing client to Content.
           </p>
         )}

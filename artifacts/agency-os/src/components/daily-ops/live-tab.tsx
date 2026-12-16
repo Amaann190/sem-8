@@ -12,10 +12,10 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
           {/* Agency KPIs */}
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             {[
-              { label: "Completed Today", value: agency.completedToday ?? 0, tone: "text-emerald-600" },
+              { label: "Completed Today", value: agency.completedToday ?? 0, tone: "text-emerald-700 dark:text-emerald-400" },
               { label: "In Progress", value: agency.inProgress ?? 0, tone: "text-blue-600" },
               { label: "Overdue at Cutoff", value: agency.overdueAtCutoff ?? 0, tone: "text-red-600" },
-              { label: "Blocked", value: agency.blocked ?? 0, tone: "text-amber-600" },
+              { label: "Blocked", value: agency.blocked ?? 0, tone: "text-amber-700 dark:text-amber-400" },
               { label: "Missing Owner", value: agency.missingOwner ?? 0, tone: "text-purple-600" },
             ].map((k) => (
               <div key={k.label} className="bg-card p-4 rounded-xl border">
@@ -28,7 +28,7 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
           {/* Source Metadata Notice */}
           {(liveData?.sourceMetadata?.tasksWithoutEventHistory ?? 0) > 0 && (
             <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+              <AlertTriangle className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" />
               <span>{liveData?.sourceMetadata?.historyCoverageNote}</span>
             </div>
           )}
@@ -60,11 +60,11 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
                     <tr key={e.employeeId} className="hover:bg-muted/30">
                       <td className="p-3 font-medium">{e.employeeName}</td>
                       <td className="p-3 text-muted-foreground">{e.department}</td>
-                      <td className="p-3 text-right font-semibold text-emerald-600">{e.completedByEmployeeToday}</td>
+                      <td className="p-3 text-right font-semibold text-emerald-700 dark:text-emerald-400">{e.completedByEmployeeToday}</td>
                       <td className="p-3 text-right">{e.inProgress}</td>
                       <td className="p-3 text-right">{e.pending}</td>
                       <td className="p-3 text-right text-red-600 font-medium">{e.overdue}</td>
-                      <td className="p-3 text-right text-amber-600 font-medium">{e.blocked}</td>
+                      <td className="p-3 text-right text-amber-700 dark:text-amber-400 font-medium">{e.blocked}</td>
                       <td className="p-3 text-right">{e.awaitingApproval}</td>
                     </tr>
                   ))}
@@ -138,7 +138,7 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
                     <tr key={c.clientId} className="hover:bg-muted/30">
                       <td className="p-3 font-medium">{c.clientName}</td>
                       <td className="p-3 text-right">{c.activeProjects}</td>
-                      <td className="p-3 text-right text-emerald-600 font-semibold">{c.completedToday}</td>
+                      <td className="p-3 text-right text-emerald-700 dark:text-emerald-400 font-semibold">{c.completedToday}</td>
                       <td className="p-3 text-right">{c.remainingTasks}</td>
                       <td className="p-3 text-right text-red-600">{c.overdueDeliverables}</td>
                       <td className="p-3 text-right">{c.pendingApprovals}</td>

@@ -15,6 +15,7 @@ import { PRIORITY_CONFIG, isCompletedTask } from "../task-constants";
 import { formatTaskDay, isOverdueTask } from "../task-dates";
 import { DescriptionTooltip } from "../task-shared-ui";
 import type { LightboxState, TaskAttachmentItem, TaskRow } from "../task-types";
+import { clickable } from "@/lib/a11y";
 
 interface Props {
   task: TaskRow;
@@ -36,9 +37,9 @@ function AttachedWork({ task, onOpenLightbox }: { task: TaskRow; onOpenLightbox:
 
   return (
     <div className="space-y-1.5 p-2 rounded-lg bg-primary/5 border border-primary/15">
-      <span className="text-[11px] font-bold text-foreground flex items-center justify-between">
+      <span className="text-xs font-bold text-foreground flex items-center justify-between">
         <span className="flex items-center gap-1">🎨 Attached Work ({attList.length}):</span>
-        <button type="button" onClick={() => open(deliverablesSubtitle)} className="text-[10px] text-primary hover:underline font-semibold">
+        <button type="button" onClick={() => open(deliverablesSubtitle)} className="text-xs text-primary hover:underline font-semibold">
           View All
         </button>
       </span>
@@ -46,7 +47,7 @@ function AttachedWork({ task, onOpenLightbox }: { task: TaskRow; onOpenLightbox:
       {firstMedia && (
         <div
           className="relative w-full aspect-video max-h-36 rounded-md overflow-hidden bg-muted/40 border border-border/70 group/thumb cursor-pointer hover:border-primary/80 transition-all shadow-2xs my-1"
-          onClick={() => open(deliverablesSubtitle)}
+          {...clickable(() => open(deliverablesSubtitle))}
         >
           {isImg ? (
             <img
@@ -58,19 +59,19 @@ function AttachedWork({ task, onOpenLightbox }: { task: TaskRow; onOpenLightbox:
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-white gap-1">
               <VideoIcon className="h-6 w-6 text-primary" />
-              <span className="text-[10px] font-semibold">Video Deliverable</span>
+              <span className="text-xs font-semibold">Video Deliverable</span>
             </div>
           )}
-          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white">
+          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/thumb:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white">
             <Eye className="h-4 w-4" />
-            <span className="text-[10px] font-bold">Inspect</span>
+            <span className="text-xs font-bold">Inspect</span>
           </div>
-          <div className="absolute bottom-1 left-1 bg-black/75 backdrop-blur-xs text-white text-[9px] font-medium px-1.5 py-0.5 rounded flex items-center gap-1 max-w-[70%] truncate">
+          <div className="absolute bottom-1 left-1 bg-black/75 backdrop-blur-xs text-white text-xs font-medium px-1.5 py-0.5 rounded flex items-center gap-1 max-w-[70%] truncate">
             {isImg ? <ImageIcon className="h-2.5 w-2.5 shrink-0" /> : <VideoIcon className="h-2.5 w-2.5 shrink-0" />}
             <span className="truncate">{firstMedia.filename}</span>
           </div>
           {attList.length > 1 && (
-            <span className="absolute bottom-1 right-1 bg-primary text-primary-foreground text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs">
+            <span className="absolute bottom-1 right-1 bg-primary text-primary-foreground text-xs font-bold px-1.5 py-0.5 rounded shadow-xs">
               +{attList.length - 1} more
             </span>
           )}
@@ -83,7 +84,7 @@ function AttachedWork({ task, onOpenLightbox }: { task: TaskRow; onOpenLightbox:
             key={att.id}
             type="button"
             onClick={() => open(att.filename)}
-            className="flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded bg-background border border-border/60 hover:border-primary font-medium text-foreground transition-all"
+            className="flex items-center gap-1.5 text-xs px-2 py-0.5 rounded bg-background border border-border/60 hover:border-primary font-medium text-foreground transition-all"
           >
             {isMediaImage(att.filename || att.url) ? (
               <ImageIcon className="h-3 w-3 text-primary" />
@@ -115,34 +116,34 @@ export function EmployeeAssignedTaskCard({ task, today, busy, onStatusChange, on
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0", pc.className)}>{pc.label}</Badge>
+              <Badge variant="outline" className={cn("text-xs px-1.5 py-0", pc.className)}>{pc.label}</Badge>
               {task.clientName && (
-                <Badge className="text-[10px] px-1.5 py-0 font-semibold bg-primary/10 text-primary border-primary/20 hover:bg-primary/15">
+                <Badge className="text-xs px-1.5 py-0 font-semibold bg-primary/10 text-primary border-primary/20 hover:bg-primary/15">
                   {task.clientName}
                 </Badge>
               )}
               {task.projectName && (
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 font-medium">{task.projectName}</Badge>
+                  <Badge variant="secondary" className="text-xs px-1.5 py-0 font-medium">{task.projectName}</Badge>
                   {task.subprojectName && (
-                    <span className="text-[10px] text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded font-medium inline-flex items-center gap-0.5">
+                    <span className="text-xs text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded font-medium inline-flex items-center gap-0.5">
                       ↳ {task.subprojectName}
                     </span>
                   )}
                 </div>
               )}
               {task.approvalStatus === "MODIFIED" && (
-                <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-[10px] px-1.5 py-0 dark:bg-blue-950/40 dark:text-blue-400">
+                <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-xs px-1.5 py-0 dark:bg-blue-950/40 dark:text-blue-400">
                   Modified by Admin
                 </Badge>
               )}
               {task.status === "IN_REVIEW" && (
-                <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[10px] px-1.5 py-0 dark:bg-amber-950/40 dark:text-amber-400">
+                <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-xs px-1.5 py-0 dark:bg-amber-950/40 dark:text-amber-400">
                   Awaiting manager approval
                 </Badge>
               )}
               {task.status === "BLOCKED" && (
-                <Badge className="bg-rose-100 text-rose-800 border-rose-200 text-[10px] px-1.5 py-0 dark:bg-rose-950/40 dark:text-rose-400">
+                <Badge className="bg-rose-100 text-rose-800 border-rose-200 text-xs px-1.5 py-0 dark:bg-rose-950/40 dark:text-rose-400">
                   Blocked
                 </Badge>
               )}
@@ -169,7 +170,7 @@ export function EmployeeAssignedTaskCard({ task, today, busy, onStatusChange, on
                 <Button
                   size="sm"
                   disabled={busy}
-                  className="h-8 text-xs gap-1 bg-amber-500 hover:bg-amber-600 text-white font-semibold shadow-xs"
+                  className="h-8 text-xs gap-1 bg-amber-700 hover:bg-amber-800 text-white font-semibold shadow-xs"
                   onClick={() => onStatusChange(task.id, "IN_REVIEW")}
                   title="Send task for manager review"
                 >
@@ -189,7 +190,7 @@ export function EmployeeAssignedTaskCard({ task, today, busy, onStatusChange, on
             )}
             {task.status === "IN_REVIEW" && (
               <>
-                <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 text-[11px] px-2 py-1 font-semibold gap-1">
+                <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 text-xs px-2 py-1 font-semibold gap-1">
                   <Clock className="h-3 w-3" /> In Review
                 </Badge>
                 <Button
@@ -213,7 +214,7 @@ export function EmployeeAssignedTaskCard({ task, today, busy, onStatusChange, on
             >
               <Paperclip className="h-3 w-3" /> Upload Work
             </Button>
-            <Button
+            <Button aria-label="Edit notes & progress details"
               size="icon"
               variant="ghost"
               className="h-8 w-8 text-muted-foreground hover:text-foreground"
@@ -228,7 +229,7 @@ export function EmployeeAssignedTaskCard({ task, today, busy, onStatusChange, on
               disabled={busy}
               onValueChange={(newVal: string) => onStatusChange(task.id, newVal)}
             >
-              <SelectTrigger className="w-32 h-8 text-xs font-semibold">
+              <SelectTrigger aria-label="Task status" className="w-32 h-8 text-xs font-semibold">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -251,12 +252,12 @@ export function EmployeeAssignedTaskCard({ task, today, busy, onStatusChange, on
                 href={deliverableUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline bg-primary/10 px-2 py-1 rounded border border-primary/20"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline bg-primary/10 px-2 py-1 rounded border border-primary/20"
               >
                 <ExternalLink className="h-3 w-3" /> View Design Link (Figma/Drive)
               </a>
             ) : (
-              <p className="text-[11px] text-muted-foreground bg-muted/30 p-2 rounded border border-border/30">
+              <p className="text-xs text-muted-foreground bg-muted/30 p-2 rounded border border-border/30">
                 <span className="font-semibold text-foreground">Deliverable:</span> {task.deliverables}
               </p>
             )}
@@ -270,16 +271,16 @@ export function EmployeeAssignedTaskCard({ task, today, busy, onStatusChange, on
         )}
 
         <div className="flex items-center justify-between text-xs pt-2.5 border-t border-border/40 text-muted-foreground flex-wrap gap-2">
-          <div className="flex items-center gap-1 text-[11px]">
+          <div className="flex items-center gap-1 text-xs">
             <span className="font-semibold text-foreground">Assigned by:</span>
             <span>Admin</span>
           </div>
 
           {task.dueDate && (
-            <div className={cn("flex items-center gap-1.5 text-[11px]", overdue ? "text-rose-600 font-semibold" : "")}>
+            <div className={cn("flex items-center gap-1.5 text-xs", overdue ? "text-rose-700 dark:text-rose-400 font-semibold" : "")}>
               <Calendar className="h-3.5 w-3.5" />
               <span>Due {formatTaskDay(task.dueDate, true)}</span>
-              {overdue && <span className="bg-rose-100 text-rose-700 text-[9px] px-1 rounded-full uppercase font-bold tracking-wider dark:bg-rose-950 dark:text-rose-400">Overdue</span>}
+              {overdue && <span className="bg-rose-100 text-rose-700 text-xs px-1 rounded-full uppercase font-bold tracking-wider dark:bg-rose-950 dark:text-rose-400">Overdue</span>}
             </div>
           )}
         </div>

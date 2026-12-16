@@ -149,7 +149,7 @@ export function UserAccessManagement() {
         <TabsContent value="permissions" className="space-y-4">
           <div className="relative max-w-sm">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
+            <Input aria-label="Search team member by name, email"
               placeholder="Search team member by name, email..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -174,9 +174,9 @@ export function UserAccessManagement() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h3 className="font-semibold text-sm truncate">{u.name}</h3>
-                            {isSelf && <Badge variant="outline" className="text-[10px] py-0 px-1.5 shrink-0">You</Badge>}
+                            {isSelf && <Badge variant="outline" className="text-xs py-0 px-1.5 shrink-0">You</Badge>}
                             {u.isDelegatedAdmin && (
-                              <Badge className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 text-[10px] gap-1 shrink-0">
+                              <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20 text-xs gap-1 shrink-0">
                                 <Sparkles className="h-3 w-3" /> Delegated Admin
                               </Badge>
                             )}
@@ -187,7 +187,7 @@ export function UserAccessManagement() {
 
                       <div className="flex items-center gap-3 shrink-0">
                         <div className="text-right">
-                          <p className="text-[11px] text-muted-foreground">Primary Role</p>
+                          <p className="text-xs text-muted-foreground">Primary Role</p>
                           <Badge variant="secondary" className="text-xs font-medium whitespace-nowrap">
                             {roleLabelFor(u.systemRole)}
                           </Badge>
@@ -197,9 +197,9 @@ export function UserAccessManagement() {
                         <div className="flex items-center gap-2 border-l pl-3 border-border/80">
                           <div className="text-right">
                             <p className="text-xs font-semibold leading-tight whitespace-nowrap">Grant Admin Access</p>
-                            <p className="text-[10px] text-muted-foreground">{u.isDelegatedAdmin ? "ON" : "OFF"}</p>
+                            <p className="text-xs text-muted-foreground">{u.isDelegatedAdmin ? "ON" : "OFF"}</p>
                           </div>
-                          <Switch
+                          <Switch aria-label={`Delegated admin: ${u.name}`}
                             checked={Boolean(u.isDelegatedAdmin)}
                             onCheckedChange={(val) => handleToggleDelegation(u, val)}
                             disabled={!isRootAdmin || isSelf || isPrimaryAdmin || busy}
@@ -220,7 +220,7 @@ export function UserAccessManagement() {
                                 <Building2 className="h-3.5 w-3.5 text-primary" />
                                 Portal Access Mode
                               </Label>
-                              <p className="text-[11px] text-muted-foreground">
+                              <p className="text-xs text-muted-foreground">
                                 Choose which portal experience this delegated employee receives.
                               </p>
                             </div>
@@ -253,16 +253,16 @@ export function UserAccessManagement() {
                         <div className="bg-background border rounded-lg p-3.5 flex items-center justify-between">
                           <div>
                             <Label className="text-xs font-bold flex items-center gap-1.5">
-                              <Eye className="h-3.5 w-3.5 text-indigo-500" />
+                              <Eye className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                               View All Clients Permission
                             </Label>
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                               {u.viewAllClients
                                 ? "User can view all company clients across all departments."
                                 : "User remains restricted to viewing only assigned clients."}
                             </p>
                           </div>
-                          <Switch
+                          <Switch aria-label={`View all clients: ${u.name}`}
                             checked={Boolean(u.viewAllClients)}
                             onCheckedChange={(val) => handleToggleViewAllClients(u, val)}
                             disabled={!isRootAdmin || isSelf || busy}
@@ -272,10 +272,10 @@ export function UserAccessManagement() {
                         {/* Option 3: Granular Module Access Selection */}
                         <div className="space-y-2">
                           <Label className="text-xs font-bold flex items-center gap-1.5">
-                            <Key className="h-3.5 w-3.5 text-emerald-500" />
+                            <Key className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                             Delegated Administrative Modules
                           </Label>
-                          <p className="text-[11px] text-muted-foreground">
+                          <p className="text-xs text-muted-foreground">
                             Enable specific administrative capabilities for this user:
                           </p>
                           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
@@ -291,9 +291,9 @@ export function UserAccessManagement() {
                                 >
                                   <div>
                                     <p className="font-semibold text-xs">{m.label}</p>
-                                    <p className="text-[10px] text-muted-foreground line-clamp-1">{m.desc}</p>
+                                    <p className="text-xs text-muted-foreground line-clamp-1">{m.desc}</p>
                                   </div>
-                                  <Switch
+                                  <Switch aria-label={`${m.label} access for ${u.name}`}
                                     checked={isEnabled}
                                     onCheckedChange={() => handleToggleModule(u, m.id)}
                                     disabled={!isRootAdmin || isSelf || busy}
@@ -310,19 +310,19 @@ export function UserAccessManagement() {
                         <p className="text-xs font-medium text-muted-foreground">
                           Assigned Modules
                           {(u.allowedModules?.length ?? 0) > 0 && (
-                            <span className="ml-1 text-[10px] bg-muted rounded-full px-1.5 py-0.5">
+                            <span className="ml-1 text-xs bg-muted rounded-full px-1.5 py-0.5">
                               {u.allowedModules?.length}
                             </span>
                           )}
                         </p>
                         <div className="flex flex-wrap gap-1.5">
                           {(u.allowedModules || []).map((mod) => (
-                            <Badge key={mod} variant="outline" className="text-[10px] uppercase tracking-wide">
+                            <Badge key={mod} variant="outline" className="text-xs uppercase tracking-wide">
                               {moduleLabel(mod)}
                             </Badge>
                           ))}
                           {(!u.allowedModules || u.allowedModules.length === 0) && (
-                            <span className="text-[11px] text-muted-foreground italic">Standard employee modules apply because no modules are selected.</span>
+                            <span className="text-xs text-muted-foreground italic">Standard employee modules apply because no modules are selected.</span>
                           )}
                         </div>
                       </div>
@@ -353,7 +353,7 @@ export function UserAccessManagement() {
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
-                    <thead className="bg-muted/50 border-y text-muted-foreground uppercase text-[10px] font-semibold">
+                    <thead className="bg-muted/50 border-y text-muted-foreground uppercase text-xs font-semibold">
                       <tr>
                         <th className="py-2.5 px-4">Timestamp</th>
                         <th className="py-2.5 px-4">Admin User</th>
@@ -375,10 +375,10 @@ export function UserAccessManagement() {
                             <Badge
                               variant="secondary"
                               className={cn(
-                                "text-[10px]",
+                                "text-xs",
                                 log.action === "DELEGATED_ACCESS_REVOKED"
-                                  ? "bg-rose-500/10 text-rose-600 border-rose-500/20"
-                                  : "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                                  ? "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20"
+                                  : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
                               )}
                             >
                               {log.action}
@@ -387,12 +387,12 @@ export function UserAccessManagement() {
                           <td className="py-2.5 px-4">
                             <div className="space-y-1">
                               {log.permissionsAdded && log.permissionsAdded.length > 0 && (
-                                <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                                <div className="text-xs text-emerald-700 dark:text-emerald-400">
                                   + Added: {log.permissionsAdded.join(", ")}
                                 </div>
                               )}
                               {log.permissionsRemoved && log.permissionsRemoved.length > 0 && (
-                                <div className="text-[10px] text-rose-600 dark:text-rose-400">
+                                <div className="text-xs text-rose-700 dark:text-rose-400">
                                   - Removed: {log.permissionsRemoved.join(", ")}
                                 </div>
                               )}
@@ -401,7 +401,7 @@ export function UserAccessManagement() {
                            <td className="py-2.5 px-4 text-muted-foreground">
                              <div>{log.reason || "—"}</div>
                              {log.details && (
-                               <div className="mt-1 max-w-sm text-[10px] font-mono whitespace-pre-wrap break-words text-muted-foreground/70">
+                               <div className="mt-1 max-w-sm text-xs font-mono whitespace-pre-wrap break-words text-muted-foreground">
                                  {(() => {
                                    try {
                                      const details = JSON.parse(log.details);

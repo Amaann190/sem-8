@@ -60,7 +60,7 @@ export function PoListView({
         </div>
         <div className="flex items-center gap-3">
           <Select value={statusFilter} onValueChange={(v) => onStatusFilter(v ?? "ALL")}>
-            <SelectTrigger className="w-36"><SelectValue placeholder="Status" /></SelectTrigger>
+            <SelectTrigger aria-label="Status" className="w-36"><SelectValue placeholder="Status" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All Status</SelectItem>
               {Object.entries(STATUS_CONFIG).map(([k, v]) => (
@@ -79,28 +79,28 @@ export function PoListView({
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">Total PO Purchases</p>
             <p className="text-xl font-bold font-mono mt-1">{formatINR(totalPurchases)}</p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">{countedOrders.length} of {orders.length} purchase orders counted (excludes draft and cancelled)</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{countedOrders.length} of {orders.length} purchase orders counted (excludes draft and cancelled)</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">Input GST Paid</p>
             <p className="text-xl font-bold font-mono mt-1 text-slate-700 dark:text-slate-300">{formatINR(totalTaxPaid)}</p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">Total GST paid to vendors</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Total GST paid to vendors</p>
           </CardContent>
         </Card>
         <Card className="border-l-4 border-l-emerald-500">
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">Eligible ITC Claim</p>
-            <p className="text-xl font-bold font-mono mt-1 text-emerald-600">{formatINR(eligibleItcTotal)}</p>
-            <p className="text-[11px] text-emerald-600 mt-0.5">Received orders marked ITC-eligible</p>
+            <p className="text-xl font-bold font-mono mt-1 text-emerald-700 dark:text-emerald-400">{formatINR(eligibleItcTotal)}</p>
+            <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">Received orders marked ITC-eligible</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">Receipts Logged</p>
             <p className="text-xl font-bold font-mono mt-1 text-primary">{receiptsLoggedCount} / {orders.length}</p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">Official bills on record</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Official bills on record</p>
           </CardContent>
         </Card>
       </div>
@@ -144,31 +144,31 @@ export function PoListView({
                     <TableCell className="font-semibold text-primary">{po.number}</TableCell>
                     <TableCell>
                       <p className="font-medium">{po.clientName ?? po.vendorNameSnapshot ?? "—"}</p>
-                      {po.vendorGstin && <p className="text-[11px] text-muted-foreground">GSTIN: {po.vendorGstin}</p>}
+                      {po.vendorGstin && <p className="text-xs text-muted-foreground">GSTIN: {po.vendorGstin}</p>}
                     </TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}>
                       {hasReceipt ? (
                         <div>
-                          <Badge variant="outline" className="text-[11px] bg-emerald-50 text-emerald-700 border-emerald-200">
+                          <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">
                             {po.receiptNumber}
                           </Badge>
-                          {po.receiptDate && <span className="block text-[10px] text-muted-foreground">{formatDateOnly(po.receiptDate, "dd MMM yyyy")}</span>}
+                          {po.receiptDate && <span className="block text-xs text-muted-foreground">{formatDateOnly(po.receiptDate, "dd MMM yyyy")}</span>}
                         </div>
                       ) : canLogReceipt(po) ? (
-                        <Button size="sm" variant="ghost" className="h-6 text-[11px] text-amber-600 hover:text-amber-700 p-0" onClick={() => onLogReceipt(po)}>
+                        <Button size="sm" variant="ghost" className="h-6 text-xs text-amber-700 dark:text-amber-400 hover:text-amber-700 p-0" onClick={() => onLogReceipt(po)}>
                           + Log Receipt
                         </Button>
                       ) : (
-                        <span className="text-[11px] text-muted-foreground">—</span>
+                        <span className="text-xs text-muted-foreground">—</span>
                       )}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{formatDateOnly(po.orderDate, "dd MMM yyyy")}</TableCell>
                     <TableCell className="text-right font-medium font-mono">{formatINR(po.total)}</TableCell>
                     <TableCell className="text-right font-mono text-xs">
-                      <span className={cn(itcClaim ? "text-emerald-600 font-semibold" : "text-muted-foreground")}>
+                      <span className={cn(itcClaim ? "text-emerald-700 dark:text-emerald-400 font-semibold" : "text-muted-foreground")}>
                         {formatINR(po.taxAmount)}
                       </span>
-                      {itcClaim && <span className="block text-[10px] text-emerald-600">ITC Claimable</span>}
+                      {itcClaim && <span className="block text-xs text-emerald-700 dark:text-emerald-400">ITC Claimable</span>}
                     </TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}>
                       <PoStatusSelect status={po.status} disabled={statusPending} onChange={(v) => onStatus(po, v)} />

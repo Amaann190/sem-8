@@ -213,7 +213,7 @@ export default function InvoicesPage() {
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
-            className="gap-2 border-emerald-500/30 text-emerald-600 hover:bg-emerald-50"
+            className="gap-2 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50"
             disabled={generatingRetainers}
             onClick={generateRetainers}
           >
@@ -238,11 +238,11 @@ export default function InvoicesPage() {
             </CardContent></Card>
             <Card><CardContent className="p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Collected (payments)</p>
-              <p className="text-xl font-bold mt-1 text-emerald-600">{formatINR(summary?.totalCollected ?? summary?.totalRevenue)}</p>
+              <p className="text-xl font-bold mt-1 text-emerald-700 dark:text-emerald-400">{formatINR(summary?.totalCollected ?? summary?.totalRevenue)}</p>
             </CardContent></Card>
             <Card><CardContent className="p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Outstanding Balance</p>
-              <p className="text-xl font-bold mt-1 text-amber-600">{formatINR(summary?.outstanding)}</p>
+              <p className="text-xl font-bold mt-1 text-amber-700 dark:text-amber-400">{formatINR(summary?.outstanding)}</p>
             </CardContent></Card>
             <Card><CardContent className="p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Overdue Payments</p>
@@ -287,14 +287,14 @@ export default function InvoicesPage() {
             size="sm"
             variant={typeFilter === "DELAYED" ? "default" : "ghost"}
             onClick={() => setTypeFilter("DELAYED")}
-            className={cn("text-xs h-7 rounded-lg", delayedCount > 0 && "text-rose-600 font-semibold")}
+            className={cn("text-xs h-7 rounded-lg", delayedCount > 0 && "text-rose-700 dark:text-rose-400 font-semibold")}
           >
             Delayed Payments ({delayedCount})
           </Button>
         </div>
 
         <Select value={statusFilter} onValueChange={v => setStatusFilter(v ?? "ALL")}>
-          <SelectTrigger className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
+          <SelectTrigger aria-label="Status" className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">All Statuses</SelectItem>
             {Object.entries(STATUS_CONFIG).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}

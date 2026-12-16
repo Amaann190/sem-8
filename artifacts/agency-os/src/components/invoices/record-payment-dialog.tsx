@@ -67,7 +67,7 @@ export function RecordPaymentDialog({
           <div className="space-y-1.5">
             <Label>Payment Status *</Label>
             <Select value={paymentStatus} onValueChange={setPaymentStatus}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Payment Status"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="PAID">Paid in Full</SelectItem>
                 <SelectItem value="DELAYED_PAYMENT">Delayed Payment Received</SelectItem>
@@ -80,7 +80,7 @@ export function RecordPaymentDialog({
 
           <div className="space-y-1.5">
             <Label>Payment Delay (Days past Due Date)</Label>
-            <Input
+            <Input aria-label="Payment Delay (Days past Due Date)"
               type="number"
               min="0"
               placeholder="0"
@@ -88,14 +88,14 @@ export function RecordPaymentDialog({
               aria-invalid={delayedDays < 0}
               onChange={(e) => setDelayedDays(Math.max(0, parseInt(e.target.value, 10) || 0))}
             />
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               If the client delayed payment past due date, enter delay days to update their payment behavior flags automatically.
             </p>
           </div>
 
           <div className="space-y-1.5">
             <Label>Payment Notes / Transaction ID</Label>
-            <Textarea
+            <Textarea aria-label="Payment Notes / Transaction ID"
               rows={2}
               placeholder="e.g. Received via NEFT ref #AX9824, promised remaining balance next Monday"
               value={paymentNotes}

@@ -20,6 +20,7 @@ import { cn, formatDateOnly } from "@/lib/utils";
 import { apiJson } from "@/lib/api-fetch";
 import { serverMessage } from "@/lib/server-error";
 import { validateProjectDates } from "@/components/projects/project-logic";
+import { clickable } from "@/lib/a11y";
 
 /** The task fields this panel reads from the shared task list. */
 interface SubprojectTask {
@@ -65,13 +66,13 @@ interface SubprojectFormData {
 }
 
 const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
-  NOT_STARTED: { label: "Not Started", className: "bg-slate-100 text-slate-700 border-slate-200" },
-  PLANNING: { label: "Planning", className: "bg-purple-100 text-purple-700 border-purple-200" },
-  IN_PROGRESS: { label: "In Progress", className: "bg-blue-100 text-blue-700 border-blue-200" },
-  UNDER_REVIEW: { label: "Under Review", className: "bg-amber-100 text-amber-700 border-amber-200" },
-  COMPLETED: { label: "Completed", className: "bg-emerald-100 text-emerald-700 border-emerald-200" },
-  ON_HOLD: { label: "On Hold", className: "bg-orange-100 text-orange-700 border-orange-200" },
-  CANCELLED: { label: "Cancelled", className: "bg-rose-100 text-rose-700 border-rose-200" },
+  NOT_STARTED: { label: "Not Started", className: "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-500/15 dark:text-slate-300 dark:border-slate-500/30" },
+  PLANNING: { label: "Planning", className: "bg-purple-100 text-purple-700 border-purple-200 dark:bg-purple-500/15 dark:text-purple-300 dark:border-purple-500/30" },
+  IN_PROGRESS: { label: "In Progress", className: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30" },
+  UNDER_REVIEW: { label: "Under Review", className: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" },
+  COMPLETED: { label: "Completed", className: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
+  ON_HOLD: { label: "On Hold", className: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30" },
+  CANCELLED: { label: "Cancelled", className: "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30" },
 };
 
 export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; isAdmin: boolean }) {
@@ -214,7 +215,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
             variant="outline"
             size="sm"
             onClick={openAdd}
-            className="h-6 px-2 text-[11px] gap-1 font-medium"
+            className="h-6 px-2 text-xs gap-1 font-medium"
             data-testid={`add-subproject-btn-${projectId}`}
           >
             <Plus className="h-3 w-3" /> Add Subproject
@@ -236,26 +237,26 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
               return (
                 <div
                   key={sub.id}
-                  onClick={() => openViewDetails(sub)}
+                  {...clickable(() => openViewDetails(sub))}
                   className="flex items-center justify-between gap-2 p-2 rounded-md bg-muted/30 border border-border/40 text-xs hover:bg-muted/60 transition-colors cursor-pointer group"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="font-medium text-foreground truncate">{sub.name}</span>
-                    <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 h-4 border shrink-0", sc.className)}>
+                    <Badge variant="outline" className={cn("text-xs px-1.5 py-0 h-4 border shrink-0", sc.className)}>
                       {sc.label}
                     </Badge>
-                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border shrink-0 bg-primary/5 text-primary border-primary/20 flex items-center gap-1">
+                    <Badge variant="outline" className="text-xs px-1.5 py-0 h-4 border shrink-0 bg-primary/5 text-primary border-primary/20 flex items-center gap-1">
                       <CheckSquare className="h-2.5 w-2.5" />
                       {linkedTasks.length > 0 ? `${completedCount}/${linkedTasks.length} tasks` : "0 tasks"}
                     </Badge>
                     {sub.assignedEmployeeName && (
-                      <span className="text-[11px] text-muted-foreground hidden sm:flex items-center gap-1 shrink-0">
+                      <span className="text-xs text-muted-foreground hidden sm:flex items-center gap-1 shrink-0">
                         <User className="h-3 w-3" />
                         {sub.assignedEmployeeName}
                       </span>
                     )}
                     {sub.dueDate && (
-                      <span className="text-[11px] text-muted-foreground hidden md:flex items-center gap-1 shrink-0">
+                      <span className="text-xs text-muted-foreground hidden md:flex items-center gap-1 shrink-0">
                         <Calendar className="h-3 w-3" />
                         {formatDateOnly(sub.dueDate, "dd MMM")}
                       </span>
@@ -263,7 +264,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <Button
+                    <Button aria-label="View Subproject Details"
                       size="icon"
                       variant="ghost"
                       className="h-6 w-6 text-muted-foreground hover:text-foreground"
@@ -274,7 +275,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                     </Button>
                     {isAdmin && (
                       <>
-                        <Button
+                        <Button aria-label="Edit Subproject"
                           size="icon"
                           variant="ghost"
                           className="h-6 w-6 text-muted-foreground hover:text-foreground"
@@ -283,7 +284,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                         >
                           <Pencil className="h-3 w-3" />
                         </Button>
-                        <Button
+                        <Button aria-label="Delete Subproject"
                           size="icon"
                           variant="ghost"
                           className="h-6 w-6 text-destructive hover:text-destructive"
@@ -304,7 +305,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
 
       {/* VIEW SUBPROJECT DETAILS DIALOG (READ-ONLY FOR ALL, ESPECIALLY EMPLOYEES) */}
       <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center justify-between gap-2 pr-6">
               <DialogTitle className="text-lg font-bold flex items-center gap-2">
@@ -412,11 +413,11 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                         <div key={t.id} className="flex items-center justify-between p-2 rounded-md bg-muted/30 border border-border/40 text-xs">
                           <div className="min-w-0 flex items-center gap-2">
                             <span className="font-medium text-foreground truncate">{t.title}</span>
-                            <Badge variant="outline" className="text-[9px] px-1 py-0">{t.status}</Badge>
-                            <Badge variant="secondary" className="text-[9px] px-1 py-0">{t.priority}</Badge>
+                            <Badge variant="outline" className="text-xs px-1 py-0">{t.status}</Badge>
+                            <Badge variant="secondary" className="text-xs px-1 py-0">{t.priority}</Badge>
                           </div>
                           {t.assigneeName && (
-                            <span className="text-[11px] text-muted-foreground shrink-0 flex items-center gap-1">
+                            <span className="text-xs text-muted-foreground shrink-0 flex items-center gap-1">
                               <User className="h-3 w-3" />
                               {t.assigneeName}
                             </span>
@@ -444,21 +445,21 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
       {/* CREATE / EDIT SUBPROJECT DIALOG (ADMIN ONLY) */}
       {isAdmin && (
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{editingSubproject ? "Edit Subproject" : "Add Subproject"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 mt-2">
               <div className="space-y-1.5">
                 <Label>Subproject Name *</Label>
-                <Input
+                <Input aria-label="Subproject Name"
                   {...register("name", { required: true })}
                   placeholder="e.g. Module A, Reel 1..."
                   data-testid="subproject-name-input"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>Status</Label>
                   <Controller
@@ -466,7 +467,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                     name="status"
                     render={({ field }) => (
                       <Select value={field.value || "NOT_STARTED"} onValueChange={field.onChange}>
-                        <SelectTrigger><SelectValue placeholder="Status" /></SelectTrigger>
+                        <SelectTrigger aria-label="Status"><SelectValue placeholder="Status" /></SelectTrigger>
                         <SelectContent>
                           {Object.entries(STATUS_CONFIG).map(([k, v]) => (
                             <SelectItem key={k} value={k}>{v.label}</SelectItem>
@@ -484,7 +485,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                     name="priority"
                     render={({ field }) => (
                       <Select value={field.value || "MEDIUM"} onValueChange={field.onChange}>
-                        <SelectTrigger><SelectValue placeholder="Priority" /></SelectTrigger>
+                        <SelectTrigger aria-label="Priority"><SelectValue placeholder="Priority" /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="LOW">Low</SelectItem>
                           <SelectItem value="MEDIUM">Medium</SelectItem>
@@ -504,7 +505,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                   name="assignedTo"
                   render={({ field }) => (
                     <Select value={field.value || ""} onValueChange={field.onChange}>
-                      <SelectTrigger><SelectValue placeholder="Select assigned employee" /></SelectTrigger>
+                      <SelectTrigger aria-label="Assigned Employee"><SelectValue placeholder="Select assigned employee" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="">Unassigned</SelectItem>
                         {(users ?? []).map((u) => (
@@ -516,14 +517,14 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>Start Date</Label>
-                  <Input type="date" {...register("startDate", { deps: ["dueDate"] })} />
+                  <Input aria-label="Start Date" type="date" {...register("startDate", { deps: ["dueDate"] })} />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Due Date</Label>
-                  <Input
+                  <Input aria-label="Due Date"
                     type="date"
                     {...register("dueDate", { validate: (v) => validateProjectDates(getValues("startDate"), v) ?? true })}
                     aria-invalid={!!errors.dueDate}
@@ -534,27 +535,27 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
 
               <div className="space-y-1.5">
                 <Label>Description</Label>
-                <Textarea {...register("description")} placeholder="Brief overview or description..." rows={2} />
+                <Textarea aria-label="Description" {...register("description")} placeholder="Brief overview or description..." rows={2} />
               </div>
 
               <div className="space-y-1.5">
                 <Label>Objective</Label>
-                <Textarea {...register("objective")} placeholder="Core goals or objective of this subproject..." rows={2} />
+                <Textarea aria-label="Objective" {...register("objective")} placeholder="Core goals or objective of this subproject..." rows={2} />
               </div>
 
               <div className="space-y-1.5">
                 <Label>Requirements</Label>
-                <Textarea {...register("requirements")} placeholder="Technical or functional requirements..." rows={2} />
+                <Textarea aria-label="Requirements" {...register("requirements")} placeholder="Technical or functional requirements..." rows={2} />
               </div>
 
               <div className="space-y-1.5">
                 <Label>Deliverables</Label>
-                <Textarea {...register("deliverables")} placeholder="Expected outputs or deliverables..." rows={2} />
+                <Textarea aria-label="Deliverables" {...register("deliverables")} placeholder="Expected outputs or deliverables..." rows={2} />
               </div>
 
               <div className="space-y-1.5">
                 <Label>Notes</Label>
-                <Textarea {...register("notes")} placeholder="Additional notes or references..." rows={2} />
+                <Textarea aria-label="Notes" {...register("notes")} placeholder="Additional notes or references..." rows={2} />
               </div>
 
               <DialogFooter>

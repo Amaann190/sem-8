@@ -1,4 +1,7 @@
 import type { Request, Response } from "express";
+import { db } from "@workspace/db";
+import { sql, type SQL } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 import { createError } from "../middleware/errorHandler";
 
 export interface PageParams {
@@ -54,4 +57,19 @@ export function setTotalCount(res: Response, total: number): void {
 export function sliceForPage<T>(rows: T[], page: PageParams): T[] {
   if (page.limit === Number.MAX_SAFE_INTEGER && page.offset === 0) return rows;
   return rows.slice(page.offset, page.offset + page.limit);
+}
+
+/** Largest page any list endpoint hands out. */
+export const MAX_PAGE_SIZE = 200;
+
+/** Opt-in paging used by the list endpoints: no page parameter keeps the old "everything" response. */
+export function parseOptInPage(req: Request): PageParams {
+  return parsePagination(req, { defaultLimit: null, maxLimit: MAX_PAGE_SIZE });
+}
+
+/** `count(*)` of a table under a filter, for X-Total-Count when a page was requested. */
+export async function countWhere(table: PgTable, where?: SQL): Promise<number> {
+  const query = db.select({ total: sql<number>`count(*)::int` }).from(table as any);
+  const [row] = await (where ? query.where(where) : query);
+  return Number((row as { total?: number } | undefined)?.total ?? 0);
 }

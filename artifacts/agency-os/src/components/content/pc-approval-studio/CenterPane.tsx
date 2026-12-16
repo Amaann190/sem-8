@@ -38,18 +38,18 @@ export function CenterPane() {
                   type="button"
                   onClick={() => actions.moveToStep(step.statusKey)}
                   className={cn(
-                    "flex items-center gap-1 px-2 py-1 rounded text-[11px] transition-all font-medium",
+                    "flex items-center gap-1 px-2 py-1 rounded text-xs transition-all font-medium",
                     isCurrent
                       ? "bg-primary text-primary-foreground font-bold shadow-xs"
                       : isPassed
-                      ? "text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-emerald-500/10"
+                      ? "text-emerald-700 dark:text-emerald-400 font-semibold hover:bg-emerald-500/10"
                       : "text-muted-foreground opacity-60 hover:opacity-100"
                   )}
                 >
-                  {isPassed ? <Check className="h-3 w-3 text-emerald-500" /> : step.icon}
+                  {isPassed ? <Check className="h-3 w-3 text-emerald-700 dark:text-emerald-400" /> : step.icon}
                   <span>{step.label}</span>
                 </button>
-                {idx < 4 && <ChevronRight className="h-3 w-3 text-muted-foreground/30 shrink-0" />}
+                {idx < 4 && <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />}
               </React.Fragment>
             );
           })}
@@ -61,7 +61,7 @@ export function CenterPane() {
             size="sm"
             variant={centerMode === "PLAYER" ? "default" : "ghost"}
             onClick={() => setCenterMode("PLAYER")}
-            className="h-6 text-[11px] px-2 font-medium"
+            className="h-6 text-xs px-2 font-medium"
           >
             <Film className="h-3 w-3 mr-1" /> Canvas
           </Button>
@@ -69,7 +69,7 @@ export function CenterPane() {
             size="sm"
             variant={centerMode === "BRIEF" ? "default" : "ghost"}
             onClick={() => setCenterMode("BRIEF")}
-            className="h-6 text-[11px] px-2 font-medium"
+            className="h-6 text-xs px-2 font-medium"
           >
             <FileText className="h-3 w-3 mr-1" /> Script & Hook
           </Button>
@@ -77,7 +77,7 @@ export function CenterPane() {
             size="sm"
             variant={centerMode === "SHOTS" ? "default" : "ghost"}
             onClick={() => setCenterMode("SHOTS")}
-            className="h-6 text-[11px] px-2 font-medium"
+            className="h-6 text-xs px-2 font-medium"
           >
             <Camera className="h-3 w-3 mr-1" /> Shot List
           </Button>
@@ -85,7 +85,7 @@ export function CenterPane() {
             size="sm"
             variant={centerMode === "COMPARE" ? "default" : "ghost"}
             onClick={() => setCenterMode("COMPARE")}
-            className="h-6 text-[11px] px-2 font-medium"
+            className="h-6 text-xs px-2 font-medium"
           >
             <Columns className="h-3 w-3 mr-1" /> Compare
           </Button>
@@ -93,7 +93,7 @@ export function CenterPane() {
             size="sm"
             variant={centerMode === "GRID" ? "default" : "ghost"}
             onClick={() => setCenterMode("GRID")}
-            className="h-6 text-[11px] px-2 font-medium"
+            className="h-6 text-xs px-2 font-medium"
           >
             <Grid className="h-3 w-3 mr-1" /> 3×3 Grid
           </Button>

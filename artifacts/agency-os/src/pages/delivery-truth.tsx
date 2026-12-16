@@ -204,16 +204,16 @@ export default function DeliveryTruthPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-40 h-9 text-xs" />
+          <Input aria-label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-40 h-9 text-xs" />
           <Select value={clientId} onValueChange={setClientId}>
-            <SelectTrigger className="w-44 h-9 text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Client" className="w-44 h-9 text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">All Clients</SelectItem>
               {clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
             </SelectContent>
           </Select>
           <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={exportMonthlyReportExcel} disabled={!data || exporting}>
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" /> {exporting ? "Exporting…" : "Export Report"}
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" /> {exporting ? "Exporting…" : "Export Report"}
           </Button>
           <Button size="sm" className="gap-1.5 text-xs" onClick={freezeSnapshot} disabled={freezing}>
             <Lock className="h-3.5 w-3.5" /> {freezing ? "Freezing…" : "Freeze Month Snapshot"}
@@ -240,16 +240,16 @@ export default function DeliveryTruthPage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
         {[
           { label: "Total Planned", val: kpis.totalPlanned ?? 0, tone: "text-foreground" },
-          { label: "Published & Verified", val: kpis.publishedAndVerified ?? 0, tone: "text-emerald-600" },
-          { label: "Approved, Awaiting Upload", val: kpis.approvedAwaitingUpload ?? 0, tone: "text-amber-600" },
-          { label: "Uploaded, Awaiting Publish", val: kpis.uploadedAwaitingPublish ?? 0, tone: "text-sky-600" },
+          { label: "Published & Verified", val: kpis.publishedAndVerified ?? 0, tone: "text-emerald-700 dark:text-emerald-400" },
+          { label: "Approved, Awaiting Upload", val: kpis.approvedAwaitingUpload ?? 0, tone: "text-amber-700 dark:text-amber-400" },
+          { label: "Uploaded, Awaiting Publish", val: kpis.uploadedAwaitingPublish ?? 0, tone: "text-sky-700 dark:text-sky-400" },
           { label: "Pending Reviews", val: kpis.pendingReviews ?? 0, tone: "text-violet-600" },
           { label: "Overdue / Scheduled Late", val: (kpis.scheduledOverdue ?? 0) + (kpis.overdueTasks ?? 0), tone: "text-destructive" },
         ].map((k) => (
           <Card key={k.label}>
             <CardContent className="p-4">
               <div className={`text-2xl font-bold ${k.tone}`}>{k.val}</div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">{k.label}</div>
+              <div className="text-xs text-muted-foreground mt-0.5">{k.label}</div>
             </CardContent>
           </Card>
         ))}
@@ -258,7 +258,7 @@ export default function DeliveryTruthPage() {
       {/* ATTENTION REQUIRED */}
       <Card className="border-amber-500/30">
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm flex items-center gap-2 text-amber-600 dark:text-amber-400">
+          <CardTitle className="text-sm flex items-center gap-2 text-amber-700 dark:text-amber-400">
             <AlertTriangle className="h-4 w-4" /> ATTENTION REQUIRED ({alerts.length})
           </CardTitle>
           <CardDescription className="text-xs">
@@ -269,7 +269,7 @@ export default function DeliveryTruthPage() {
           {isLoading ? (
             <div className="py-6 text-center text-xs text-muted-foreground">Scanning operational truth…</div>
           ) : alerts.length === 0 ? (
-            <div className="py-6 text-center text-xs text-emerald-600 flex items-center justify-center gap-1.5">
+            <div className="py-6 text-center text-xs text-emerald-700 dark:text-emerald-400 flex items-center justify-center gap-1.5">
               <CheckCircle2 className="h-4 w-4" /> Zero bottlenecks detected for {month}.
             </div>
           ) : (
@@ -278,17 +278,17 @@ export default function DeliveryTruthPage() {
                 <div key={a.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <Badge variant={a.severity === "CRITICAL" ? "destructive" : "secondary"} className="text-[10px]">
+                      <Badge variant={a.severity === "CRITICAL" ? "destructive" : "secondary"} className="text-xs">
                         {a.category.replace(/_/g, " ")}
                       </Badge>
                       <span className="font-semibold truncate">{a.title}</span>
                     </div>
-                    <div className="text-[11px] text-muted-foreground mt-0.5">
+                    <div className="text-xs text-muted-foreground mt-0.5">
                       {a.subtitle} • Owner: <strong>{a.responsibleName}</strong> {a.dueDate ? `• Due: ${a.dueDate}` : ""}
                     </div>
                   </div>
                   <Link href={a.actionUrl}>
-                    <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1 shrink-0">
+                    <Button size="sm" variant="outline" className="h-7 text-xs gap-1 shrink-0">
                       Open <ArrowUpRight className="h-3 w-3" />
                     </Button>
                   </Link>
@@ -329,13 +329,13 @@ export default function DeliveryTruthPage() {
                     <td className="py-2 px-2 text-right font-mono">{c.approved}</td>
                     <td className="py-2 px-2 text-right font-mono">{c.uploaded}</td>
                     <td className="py-2 px-2 text-right font-mono font-bold text-primary">{c.published}</td>
-                    <td className="py-2 px-2 text-right font-mono text-emerald-600">{c.verified}</td>
+                    <td className="py-2 px-2 text-right font-mono text-emerald-700 dark:text-emerald-400">{c.verified}</td>
                     <td className="py-2 px-2 text-right font-mono">{c.remaining}</td>
                     <td className="py-2 px-2 text-right">
                       {c.atRisk ? (
-                        <Badge variant="destructive" className="text-[10px]">At Risk ({c.deliveryPct}%)</Badge>
+                        <Badge variant="destructive" className="text-xs">At Risk ({c.deliveryPct}%)</Badge>
                       ) : (
-                        <Badge variant="outline" className="text-[10px]">{c.deliveryPct}%</Badge>
+                        <Badge variant="outline" className="text-xs">{c.deliveryPct}%</Badge>
                       )}
                     </td>
                   </tr>
@@ -356,26 +356,26 @@ export default function DeliveryTruthPage() {
             <div key={d.id} className="border rounded-lg p-3 text-xs space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="font-semibold truncate">{d.clientName} — {d.title}</div>
-                <Badge variant="outline" className="text-[10px]">{d.contentType}</Badge>
+                <Badge variant="outline" className="text-xs">{d.contentType}</Badge>
               </div>
-              <div className="grid grid-cols-5 gap-1.5 text-[10px] text-center">
+              <div className="grid grid-cols-5 gap-1.5 text-xs text-center">
                 <div className="p-1.5 rounded bg-muted/40"><div>Ideation</div><strong>{d.ideationStatus}</strong></div>
                 <div className="p-1.5 rounded bg-muted/40"><div>Creative</div><strong>{d.creativeStatus}</strong></div>
                 <div className="p-1.5 rounded bg-muted/40"><div>Final File</div><strong>{d.finalFileStatus}</strong></div>
                 <div className="p-1.5 rounded bg-muted/40"><div>Publishing</div><strong>{d.publishingStatus}</strong></div>
                 <div className="p-1.5 rounded bg-muted/40"><div>Live URL</div><strong>{d.liveUrlStatus}</strong></div>
               </div>
-              <div className="text-[11px] bg-primary/5 border border-primary/20 rounded px-2.5 py-1.5">
+              <div className="text-xs bg-primary/5 border border-primary/20 rounded px-2.5 py-1.5">
                 <strong>Next action:</strong> {d.nextAction}
               </div>
-              <div className="text-[11px] text-muted-foreground flex justify-between">
+              <div className="text-xs text-muted-foreground flex justify-between">
                 <span>Responsible: <strong>{d.responsibleName}</strong></span>
                 <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {d.dueDate || "No date"}</span>
               </div>
             </div>
           ))}
           {deliverables.length > DELIVERABLE_CARD_LIMIT && (
-            <p className="md:col-span-2 text-center text-[11px] text-muted-foreground">
+            <p className="md:col-span-2 text-center text-xs text-muted-foreground">
               Showing the first {DELIVERABLE_CARD_LIMIT} of {deliverables.length} deliverables. The Excel export lists all of them.
             </p>
           )}
@@ -409,7 +409,7 @@ export default function DeliveryTruthPage() {
                       Captured {new Date(s.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
                     </span>
                   </div>
-                  <div className="font-mono text-[11px]">
+                  <div className="font-mono text-xs">
                     Planned: {s.snapshotJson?.kpis?.totalPlanned ?? 0} • Verified: {s.snapshotJson?.kpis?.publishedAndVerified ?? 0}
                   </div>
                 </div>

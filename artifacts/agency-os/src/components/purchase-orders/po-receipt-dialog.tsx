@@ -96,12 +96,12 @@ export function PoReceiptDialog({
         <div className="space-y-4 mt-2">
           <div className="p-3 bg-muted rounded-lg text-xs space-y-1">
             <p><span className="text-muted-foreground">PO Total:</span> <span className="font-mono font-bold">{formatINR(po?.total)}</span></p>
-            <p><span className="text-muted-foreground">PO GST Paid:</span> <span className="font-mono font-bold text-emerald-600">{formatINR(po?.taxAmount)}</span></p>
+            <p><span className="text-muted-foreground">PO GST Paid:</span> <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{formatINR(po?.taxAmount)}</span></p>
           </div>
 
           <div className="space-y-1.5">
             <Label>Vendor Receipt / Invoice Number *</Label>
-            <Input
+            <Input aria-label="Vendor Receipt / Invoice Number"
               placeholder="e.g. BILL-9824 or REC-2026-01"
               value={receiptNumber}
               onChange={(e) => setReceiptNumber(e.target.value)}
@@ -110,16 +110,16 @@ export function PoReceiptDialog({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Receipt Date</Label>
-              <Input type="date" value={receiptDate} max={todayIST()} onChange={(e) => setReceiptDate(e.target.value)} />
+              <Input aria-label="Receipt Date" type="date" value={receiptDate} max={todayIST()} onChange={(e) => setReceiptDate(e.target.value)} />
             </div>
 
             <div className="space-y-1.5">
               <Label>Payment Mode</Label>
               <Select value={paymentMode} onValueChange={setPaymentMode}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Payment Mode"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="BANK_TRANSFER">Bank Transfer / NEFT</SelectItem>
                   <SelectItem value="UPI">UPI</SelectItem>
@@ -133,7 +133,7 @@ export function PoReceiptDialog({
 
           <div className="space-y-1.5">
             <Label>Vendor GSTIN</Label>
-            <Input
+            <Input aria-label="Vendor GSTIN"
               placeholder="15-character GSTIN"
               value={vendorGstin}
               className="font-mono"
@@ -144,7 +144,7 @@ export function PoReceiptDialog({
 
           <div className="space-y-1.5">
             <Label>Receipt Document / Bill URL</Label>
-            <Input placeholder="e.g. https://drive.google.com/... or file attachment" value={receiptUrl} onChange={(e) => setReceiptUrl(e.target.value)} />
+            <Input aria-label="Receipt Document / Bill URL" placeholder="e.g. https://drive.google.com/... or file attachment" value={receiptUrl} onChange={(e) => setReceiptUrl(e.target.value)} />
           </div>
 
           <div className="pt-2">

@@ -28,18 +28,18 @@ export function AdminApprovalQueue({ tasks, busy, onModify, onReject, onApprove,
               <div className="flex items-start justify-between gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 uppercase text-[9px] tracking-wider px-1.5 py-0.5 font-bold">
+                    <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 uppercase text-xs tracking-wider px-1.5 py-0.5 font-bold dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
                       {task.approvalStatus === "MANAGER_APPROVED" ? "Manager Approved" : "Pending Approval"}
                     </Badge>
                     {task.priority && (
-                      <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0.5 font-semibold", pc.className)}>
+                      <Badge variant="outline" className={cn("text-xs px-1.5 py-0.5 font-semibold", pc.className)}>
                         {pc.label}
                       </Badge>
                     )}
                   </div>
                   <h3 className="text-base font-semibold leading-snug pt-1">{task.title}</h3>
                 </div>
-                <Button
+                <Button aria-label="Delete task"
                   size="icon"
                   variant="ghost"
                   className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
@@ -59,7 +59,7 @@ export function AdminApprovalQueue({ tasks, busy, onModify, onReject, onApprove,
                 <div>
                   <span className="text-muted-foreground block font-medium">Requested By</span>
                   <span className="font-semibold text-foreground">{task.requestedByName || "Unknown"}</span>
-                  {task.requestedByEmail && <span className="text-[10px] text-muted-foreground block truncate">{task.requestedByEmail}</span>}
+                  {task.requestedByEmail && <span className="text-xs text-muted-foreground block truncate">{task.requestedByEmail}</span>}
                 </div>
                 <div>
                   <span className="text-muted-foreground block font-medium">Requested Date</span>
@@ -71,7 +71,7 @@ export function AdminApprovalQueue({ tasks, busy, onModify, onReject, onApprove,
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-foreground">{task.projectName}</span>
                       {task.subprojectName && (
-                        <span className="text-[11px] text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded font-medium">
+                        <span className="text-xs text-primary bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded font-medium">
                           ↳ {task.subprojectName}
                         </span>
                       )}
@@ -100,7 +100,7 @@ export function AdminApprovalQueue({ tasks, busy, onModify, onReject, onApprove,
                   size="sm"
                   variant="outline"
                   onClick={() => onReject(task)}
-                  className="text-xs h-8 px-2.5 text-rose-600 hover:bg-rose-50 border-rose-200 hover:border-rose-300 dark:text-rose-400 dark:hover:bg-rose-950/20"
+                  className="text-xs h-8 px-2.5 text-rose-700 hover:bg-rose-50 border-rose-200 hover:border-rose-300 dark:text-rose-400 dark:hover:bg-rose-950/20"
                 >
                   Reject
                 </Button>
@@ -108,7 +108,7 @@ export function AdminApprovalQueue({ tasks, busy, onModify, onReject, onApprove,
                   size="sm"
                   disabled={busy}
                   onClick={() => onApprove(task)}
-                  className="text-xs h-8 px-3 bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-600 dark:hover:bg-emerald-700 font-medium"
+                  className="text-xs h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-700 dark:hover:bg-emerald-800 font-medium"
                 >
                   Approve
                 </Button>

@@ -113,18 +113,18 @@ export function WriteWithAI({ context, onFill }: WriteWithAIProps) {
         </div>
         <div className="text-left flex-1">
           <p className="text-sm font-semibold text-violet-700 dark:text-violet-300">Write with AI</p>
-          <p className="text-xs text-violet-500 dark:text-violet-500 mt-0.5">
+          <p className="text-xs text-violet-600 dark:text-violet-500 mt-0.5">
             Describe your {config.label.toLowerCase()} in plain language — AI will fill the form for you
           </p>
         </div>
-        <Sparkles className="h-4 w-4 text-violet-400 shrink-0 group-hover:text-violet-600 transition-colors" />
+        <Sparkles className="h-4 w-4 text-violet-600 dark:text-violet-400 shrink-0 group-hover:text-violet-600 transition-colors" />
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Wand2 className="h-4 w-4 text-violet-500" />
+              <Wand2 className="h-4 w-4 text-violet-600 dark:text-violet-400" />
               Write {config.label} with AI
             </DialogTitle>
             <DialogDescription>
@@ -133,7 +133,7 @@ export function WriteWithAI({ context, onFill }: WriteWithAIProps) {
           </DialogHeader>
 
           <div className="space-y-4 mt-2">
-            <Textarea
+            <Textarea aria-label="Describe what to write"
               autoFocus
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}

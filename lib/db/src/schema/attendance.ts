@@ -35,6 +35,7 @@ export const attendanceTable = pgTable("attendance", {
   index("attendance_date_idx").on(table.date),
   index("attendance_overtime_status_idx").on(table.overtimeStatus),
   index("attendance_overtime_approved_by_idx").on(table.overtimeApprovedBy),
+  check("attendance_date_format", sql`${table.date} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`),
   check("attendance_overtime_status_check", sql`${table.overtimeStatus} IS NULL OR ${table.overtimeStatus} IN ('PENDING', 'APPROVED', 'REJECTED')`),
 ]);
 

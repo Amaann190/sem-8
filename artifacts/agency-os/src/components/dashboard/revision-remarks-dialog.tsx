@@ -33,7 +33,7 @@ export function RevisionRemarksDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="text-base font-bold text-foreground flex items-center gap-2">
-            <Undo2 className="h-4 w-4 text-amber-600" />
+            <Undo2 className="h-4 w-4 text-amber-700 dark:text-amber-400" />
             Request Revisions on Task
           </DialogTitle>
         </DialogHeader>
@@ -48,14 +48,14 @@ export function RevisionRemarksDialog({
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold">Feedback / Rejection Remarks{requireReason ? " (required):" : " (Optional):"}</Label>
-            <Textarea
+            <Textarea aria-label="Feedback / Rejection Remarks"
               rows={3}
               placeholder="e.g. Please change logo position, adjust brand color, and export in 1080x1080 resolution…"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               className="text-xs"
             />
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               The task will be moved back to <strong>In Progress</strong> and the assignee will be notified of your remarks.
             </p>
           </div>

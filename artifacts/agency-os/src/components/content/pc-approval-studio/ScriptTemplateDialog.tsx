@@ -40,7 +40,7 @@ export function ScriptTemplateDialog({ open, onOpenChange, topic, onTopicChange 
           </p>
           <div className="space-y-1">
             <label className="text-xs font-bold">Topic or Inspiration Reference</label>
-            <Input
+            <Input aria-label="Topic or Inspiration Reference"
               placeholder="e.g. 3 secret agency frameworks for 10x ROI"
               value={topic}
               onChange={(e) => onTopicChange(e.target.value)}

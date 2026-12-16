@@ -29,6 +29,7 @@ import { canManageModule } from "@/lib/permissions";
 import { CompanyDetailsForm } from "@/components/common/company-details-form";
 import { CURRENCIES, currencyOptionLabel } from "@/lib/currencies";
 import { serverMessage } from "@/lib/server-error";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 /** `agency_settings.working_days` is a comma list of weekday numbers, 0 = Sunday ... 6 = Saturday. */
 type SettingsForm = AgencySettingsUpdate & { workingDays?: string };
@@ -51,7 +52,7 @@ export default function SettingsPage() {
   const qc = useQueryClient();
   const { user } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const { data: settings, isLoading } = useGetSettings();
+  const { data: settings, isLoading, isError: settingsError, error: settingsErr, refetch: refetchSettings } = useGetSettings();
 
   const isSuperAdmin = user?.systemRole === "SUPER_ADMIN";
   const canUpdateSettings = canManageModule(user, "settings");
@@ -126,7 +127,9 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {isLoading ? (
+      {settingsError && !settings ? (
+        <LoadErrorState title="Could not load settings" error={settingsErr} onRetry={() => void refetchSettings()} />
+      ) : isLoading ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-3 space-y-2">
             <Skeleton className="h-10 w-full rounded-lg" />
@@ -144,7 +147,7 @@ export default function SettingsPage() {
             
             {/* Vertical Navigation Sidebar */}
             <div className="lg:col-span-3 w-full shrink-0 space-y-2">
-              <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-2 hidden lg:block">
+              <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider px-2 hidden lg:block">
                 Settings Menu
               </div>
               <TabsList className="flex flex-row lg:flex-col h-auto w-full bg-card border border-border/80 rounded-xl p-1.5 shrink-0 space-y-0 lg:space-y-1 overflow-x-auto lg:overflow-x-visible justify-start gap-1 lg:gap-0 scrollbar-none shadow-2xs">
@@ -157,7 +160,7 @@ export default function SettingsPage() {
                   <Building2 className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">General</div>
-                    <div className="text-[10px] opacity-80 font-normal mt-1 truncate">Profile & work schedule</div>
+                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Profile & work schedule</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">General</span>
                 </TabsTrigger>
@@ -170,7 +173,7 @@ export default function SettingsPage() {
                   <Palette className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Branding & Theme</div>
-                    <div className="text-[10px] opacity-80 font-normal mt-1 truncate">Colors, logo & dark mode</div>
+                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Colors, logo & dark mode</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Branding</span>
                 </TabsTrigger>
@@ -183,7 +186,7 @@ export default function SettingsPage() {
                   <BadgeIndianRupee className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Taxes & Currency</div>
-                    <div className="text-[10px] opacity-80 font-normal mt-1 truncate">Default GST & currencies</div>
+                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Default GST & currencies</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Taxes & Currency</span>
                 </TabsTrigger>
@@ -196,7 +199,7 @@ export default function SettingsPage() {
                   <Building2 className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Company Details</div>
-                    <div className="text-[10px] opacity-80 font-normal mt-1 truncate">GSTIN, address & bank for invoices</div>
+                    <div className="text-xs opacity-80 font-normal mt-1 truncate">GSTIN, address & bank for invoices</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Company</span>
                 </TabsTrigger>
@@ -209,7 +212,7 @@ export default function SettingsPage() {
                   <Shield className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Security & Access</div>
-                    <div className="text-[10px] opacity-80 font-normal mt-1 truncate">Session rules & permissions</div>
+                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Session rules & permissions</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Security</span>
                 </TabsTrigger>
@@ -222,7 +225,7 @@ export default function SettingsPage() {
                   <Plug className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Integrations</div>
-                    <div className="text-[10px] opacity-80 font-normal mt-1 truncate">Social API & AI Copilot</div>
+                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Social API & AI Copilot</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Integrations</span>
                 </TabsTrigger>
@@ -233,10 +236,10 @@ export default function SettingsPage() {
                     className="justify-start gap-3 px-3 py-2.5 w-full text-left rounded-lg text-xs lg:text-sm font-medium transition-all data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-xs hover:bg-muted/60"
                     data-testid="tab-user-access"
                   >
-                    <Shield className="h-4 w-4 shrink-0 text-amber-500" />
+                    <Shield className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
                     <div className="hidden lg:block text-left truncate">
                       <div className="font-semibold text-xs leading-none">User Access Management</div>
-                      <div className="text-[10px] opacity-80 font-normal mt-1 truncate">Delegated admin & permissions</div>
+                      <div className="text-xs opacity-80 font-normal mt-1 truncate">Delegated admin & permissions</div>
                     </div>
                     <span className="lg:hidden whitespace-nowrap">User Access</span>
                   </TabsTrigger>
@@ -250,7 +253,7 @@ export default function SettingsPage() {
                   <Bell className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Notifications</div>
-                    <div className="text-[10px] opacity-80 font-normal mt-1 truncate">Alert preferences</div>
+                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Alert preferences</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Notifications</span>
                 </TabsTrigger>
@@ -275,7 +278,7 @@ export default function SettingsPage() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div className="space-y-2">
                         <Label className="text-xs font-medium">Agency Name *</Label>
-                        <Input
+                        <Input aria-label="Agency Name"
                           {...register("agencyName", { required: "Required", validate: (v) => String(v ?? "").trim().length > 0 || "Required" })}
                           aria-invalid={!!errors.agencyName}
                           disabled={!canUpdateSettings}
@@ -287,7 +290,7 @@ export default function SettingsPage() {
                       </div>
                       <div className="space-y-2">
                         <Label className="text-xs font-medium">Website URL</Label>
-                        <Input
+                        <Input aria-label="Website URL"
                           {...register("website")}
                           disabled={!canUpdateSettings}
                           placeholder="https://AGENCYOS.com"
@@ -300,7 +303,7 @@ export default function SettingsPage() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div className="space-y-2">
                         <Label className="text-xs font-medium">Contact Email</Label>
-                        <Input
+                        <Input aria-label="Contact Email"
                           {...register("email")}
                           disabled={!canUpdateSettings}
                           type="email"
@@ -311,7 +314,7 @@ export default function SettingsPage() {
                       </div>
                       <div className="space-y-2">
                         <Label className="text-xs font-medium">Contact Phone</Label>
-                        <Input
+                        <Input aria-label="Contact Phone"
                           {...register("phone")}
                           disabled={!canUpdateSettings}
                           placeholder="+91 98765 43210"
@@ -323,7 +326,7 @@ export default function SettingsPage() {
 
                     <div className="space-y-2">
                       <Label className="text-xs font-medium">Business Address</Label>
-                      <Input
+                      <Input aria-label="Business Address"
                         {...register("address")}
                         disabled={!canUpdateSettings}
                         placeholder="123 Creative Studio, Bangalore, India"
@@ -340,7 +343,7 @@ export default function SettingsPage() {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="space-y-2">
                           <Label className="text-xs font-medium">Work Day Start Time</Label>
-                          <Input
+                          <Input aria-label="Work Day Start Time"
                             {...register("workDayStart")}
                             disabled={!canUpdateSettings}
                             type="time"
@@ -350,7 +353,7 @@ export default function SettingsPage() {
                         </div>
                         <div className="space-y-2">
                           <Label className="text-xs font-medium">Work Day End Time</Label>
-                          <Input
+                          <Input aria-label="Work Day End Time"
                             {...register("workDayEnd")}
                             disabled={!canUpdateSettings}
                             type="time"
@@ -362,7 +365,7 @@ export default function SettingsPage() {
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         <div className="space-y-2">
                           <Label className="text-xs font-medium">Late Grace Period (minutes)</Label>
-                          <Input
+                          <Input aria-label="Late Grace Period (minutes)"
                             {...register("gracePeriodMin", {
                               validate: (v) => {
                                 const t = String(v ?? "").trim();
@@ -379,30 +382,30 @@ export default function SettingsPage() {
                             data-testid="agency-grace-period"
                             className="h-10"
                           />
-                          <p className="text-[11px] text-muted-foreground">Check-ins after start time plus this many minutes are marked Late.</p>
+                          <p className="text-xs text-muted-foreground">Check-ins after start time plus this many minutes are marked Late.</p>
                           {errors.gracePeriodMin && <p className="text-xs text-destructive">{errors.gracePeriodMin.message}</p>}
                         </div>
                         <div className="space-y-2">
                           <Label className="text-xs font-medium">Half-Day Cutoff</Label>
-                          <Input
+                          <Input aria-label="Half-Day Cutoff"
                             {...register("halfDayCutoffTime")}
                             disabled={!canUpdateSettings}
                             type="time"
                             data-testid="agency-half-day-cutoff"
                             className="h-10"
                           />
-                          <p className="text-[11px] text-muted-foreground">Check-ins after this time count as a half day.</p>
+                          <p className="text-xs text-muted-foreground">Check-ins after this time count as a half day.</p>
                         </div>
                         <div className="space-y-2">
                           <Label className="text-xs font-medium">Mark-Absent Cutoff</Label>
-                          <Input
+                          <Input aria-label="Mark-Absent Cutoff"
                             {...register("absentCutoffTime")}
                             disabled={!canUpdateSettings}
                             type="time"
                             data-testid="agency-absent-cutoff"
                             className="h-10"
                           />
-                          <p className="text-[11px] text-muted-foreground">Absent can only be marked for today after this time (IST).</p>
+                          <p className="text-xs text-muted-foreground">Absent can only be marked for today after this time (IST).</p>
                         </div>
                       </div>
                       <div className="space-y-2">
@@ -455,9 +458,9 @@ export default function SettingsPage() {
                     {/* Brand Color Picker */}
                     <div className="space-y-3">
                       <Label className="text-xs font-medium">Brand Accent Color</Label>
-                      <p className="text-[11px] text-muted-foreground">Saved with your settings, but not yet applied to the app theme or printed documents.</p>
+                      <p className="text-xs text-muted-foreground">Saved with your settings, but not yet applied to the app theme or printed documents.</p>
                       <div className="flex flex-wrap items-center gap-4 p-4 rounded-xl border border-border bg-muted/20">
-                        <Input
+                        <Input aria-label="Brand Accent Color"
                           {...register("primaryColor")}
                           disabled={!canUpdateSettings}
                           type="color"
@@ -506,7 +509,7 @@ export default function SettingsPage() {
                           className="gap-2 h-9 px-4"
                           data-testid="light-theme-btn"
                         >
-                          <Sun className="h-4 w-4 text-amber-500" /> Light Theme
+                          <Sun className="h-4 w-4 text-amber-700 dark:text-amber-400" /> Light Theme
                         </Button>
                         <Button
                           type="button"
@@ -515,7 +518,7 @@ export default function SettingsPage() {
                           className="gap-2 h-9 px-4"
                           data-testid="dark-theme-btn"
                         >
-                          <Moon className="h-4 w-4 text-indigo-400" /> Dark Theme
+                          <Moon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" /> Dark Theme
                         </Button>
                       </div>
                     </div>
@@ -559,7 +562,7 @@ export default function SettingsPage() {
                               onValueChange={field.onChange}
                               disabled={!canUpdateSettings}
                             >
-                              <SelectTrigger data-testid="agency-currency-select" className="h-10">
+                              <SelectTrigger aria-label="Select currency" data-testid="agency-currency-select" className="h-10">
                                 <SelectValue placeholder="Select currency" />
                               </SelectTrigger>
                               <SelectContent>
@@ -572,10 +575,10 @@ export default function SettingsPage() {
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-2">
                           <Label className="text-xs font-medium">Tax Label</Label>
-                          <Input
+                          <Input aria-label="Tax Label"
                             {...register("taxLabel")}
                             disabled={!canUpdateSettings}
                             placeholder="GST"
@@ -585,7 +588,7 @@ export default function SettingsPage() {
                         </div>
                         <div className="space-y-2">
                           <Label className="text-xs font-medium">Tax Percent (%)</Label>
-                          <Input
+                          <Input aria-label="Tax Percent (%)"
                             {...register("taxPercent", {
                               validate: (v) => {
                                 const t = String(v ?? "").trim();
@@ -650,16 +653,16 @@ export default function SettingsPage() {
                       <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Access Control Status</h4>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div className="p-3 rounded-lg border bg-muted/20 flex items-center justify-between">
-                          <span className="text-muted-foreground flex items-center gap-2"><Lock className="h-3.5 w-3.5 text-emerald-500" /> Role-Based Access (RBAC)</span>
-                          <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40">Enforced</Badge>
+                          <span className="text-muted-foreground flex items-center gap-2"><Lock className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" /> Role-Based Access (RBAC)</span>
+                          <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40">Enforced</Badge>
                         </div>
                         <div className="p-3 rounded-lg border bg-muted/20 flex items-center justify-between">
-                          <span className="text-muted-foreground flex items-center gap-2"><Key className="h-3.5 w-3.5 text-indigo-500" /> JWT Token Expiry</span>
-                          <Badge variant="outline" className="text-[10px] bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40">Short-lived + auto-refresh</Badge>
+                          <span className="text-muted-foreground flex items-center gap-2"><Key className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" /> JWT Token Expiry</span>
+                          <Badge variant="outline" className="text-xs bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40">Short-lived + auto-refresh</Badge>
                         </div>
                         <div className="p-3 rounded-lg border bg-muted/20 flex items-center justify-between">
-                          <span className="text-muted-foreground flex items-center gap-2"><Clock className="h-3.5 w-3.5 text-blue-500" /> Audit Logging</span>
-                          <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 dark:bg-blue-950/40">Active</Badge>
+                          <span className="text-muted-foreground flex items-center gap-2"><Clock className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" /> Audit Logging</span>
+                          <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 dark:bg-blue-950/40">Active</Badge>
                         </div>
                       </div>
                     </div>
@@ -683,7 +686,7 @@ export default function SettingsPage() {
                     <div className="p-4 rounded-xl border bg-muted/20 space-y-3">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <Sparkles className="h-4 w-4 text-violet-500" />
+                          <Sparkles className="h-4 w-4 text-violet-600 dark:text-violet-400" />
                           <h4 className="text-sm font-semibold">Ayrshare Social Publishing API</h4>
                         </div>
                         <Badge variant="outline" className="text-muted-foreground">
@@ -699,7 +702,7 @@ export default function SettingsPage() {
                     <div className="p-4 rounded-xl border bg-muted/20 space-y-3">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <Sparkles className="h-4 w-4 text-indigo-500" />
+                          <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                           <h4 className="text-sm font-semibold">AI Template Copilot (Gemini & Groq)</h4>
                         </div>
                         <Badge variant="outline" className="text-muted-foreground">
@@ -738,7 +741,7 @@ export default function SettingsPage() {
                       <div key={idx} className="flex items-center justify-between p-3 rounded-lg border bg-muted/10">
                         <div>
                           <p className="text-xs font-semibold text-foreground">{item.label}</p>
-                          <p className="text-[11px] text-muted-foreground">{item.desc}</p>
+                          <p className="text-xs text-muted-foreground">{item.desc}</p>
                         </div>
                         <input
                           type="checkbox"
@@ -778,7 +781,7 @@ export default function SettingsPage() {
             </div>
           ) : (
             <div className="rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 p-4 flex gap-3 items-center">
-              <ShieldAlert className="h-5 w-5 text-amber-500 shrink-0" />
+              <ShieldAlert className="h-5 w-5 text-amber-700 dark:text-amber-400 shrink-0" />
               <p className="text-xs text-amber-700 dark:text-amber-400">
                 You are viewing system settings in read-only mode. Only system Administrators (Super Admin) can update agency configurations.
               </p>

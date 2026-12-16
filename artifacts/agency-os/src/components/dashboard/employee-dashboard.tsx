@@ -79,13 +79,13 @@ export function EmployeeDashboard({
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold font-heading">
-            {greeting}, {safeStats.employeeName?.split(" ")[0] || "there"} 👋
+            {greeting}, {safeStats.employeeName?.split(" ")[0] || user?.name?.split(" ")[0] || "there"} 👋
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">{todayStr}</p>
         </div>
         <div className="flex items-center gap-2">
           {unreadCount > 0 && (
-            <Badge variant="outline" className="text-[11px] gap-1.5 px-2.5 py-1 bg-primary/5 text-primary">
+            <Badge variant="outline" className="text-xs gap-1.5 px-2.5 py-1 bg-primary/5 text-primary">
               🔔 {unreadCount} new notification{unreadCount !== 1 ? "s" : ""}
             </Badge>
           )}

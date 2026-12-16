@@ -52,18 +52,18 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
     const { fullScreen } = this.props;
     return (
-      <div className={`${fullScreen ? "min-h-screen bg-slate-50 dark:bg-slate-950" : "min-h-[60vh]"} flex items-center justify-center p-6`}>
+      <div className={`${fullScreen ? "min-h-dvh bg-slate-50 dark:bg-slate-950" : "min-h-[60dvh]"} flex items-center justify-center p-6`}>
         <div className="w-full max-w-md p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg text-center space-y-4">
-          <div className="h-12 w-12 rounded-full bg-red-100 dark:bg-red-950 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto text-xl">
+          <div className="h-12 w-12 rounded-full bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-400 flex items-center justify-center mx-auto text-xl">
             ⚠️
           </div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-50 font-heading">Something went wrong.</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             {fullScreen
               ? "An unexpected component crash occurred. Click reload below to refresh the page."
               : "This page hit an unexpected error. You can try again, switch to another page, or reload."}
           </p>
-          <div className="text-xs font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 p-2.5 rounded select-all border border-slate-200 dark:border-slate-700">
+          <div className="text-xs font-mono text-slate-700 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 p-2.5 rounded select-all border border-slate-200 dark:border-slate-700">
             Error ID: {this.state.errorId}
           </div>
           <div className="flex gap-2">

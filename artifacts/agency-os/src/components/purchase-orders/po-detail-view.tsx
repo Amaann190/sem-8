@@ -88,7 +88,7 @@ export function PoDetailView({
           {po.vendorGstin && <p className="text-sm"><span className="font-medium">Vendor GSTIN:</span> {po.vendorGstin}</p>}
           {po.receiptNumber && (
             <p className="text-sm">
-              <span className="font-medium">Receipt:</span> <Badge variant="outline" className="text-[11px] bg-emerald-50 text-emerald-700 border-emerald-200">{po.receiptNumber}</Badge>
+              <span className="font-medium">Receipt:</span> <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30">{po.receiptNumber}</Badge>
               {po.receiptDate && <span className="text-muted-foreground"> on {formatDateOnly(po.receiptDate, "dd MMM yyyy")}</span>}
             </p>
           )}

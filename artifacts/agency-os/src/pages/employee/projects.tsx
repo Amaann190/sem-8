@@ -72,7 +72,7 @@ const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
 };
 
 const PRIORITY_CONFIG: Record<string, { label: string; className: string }> = {
-  LOW: { label: "Low", className: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400" },
+  LOW: { label: "Low", className: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-400" },
   MEDIUM: { label: "Medium", className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300" },
   HIGH: { label: "High", className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300" },
   URGENT: { label: "Urgent", className: "bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300" },
@@ -368,7 +368,7 @@ export default function EmployeeProjectsPage() {
             <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">In Progress</p>
             <p className="text-2xl font-bold font-heading text-foreground mt-1">{totalInProgress}</p>
           </div>
-          <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-500">
+          <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
             <PlayCircle className="h-5 w-5" />
           </div>
         </div>
@@ -378,7 +378,7 @@ export default function EmployeeProjectsPage() {
             <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Completed Projects</p>
             <p className="text-2xl font-bold font-heading text-foreground mt-1">{totalCompleted}</p>
           </div>
-          <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-500">
+          <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
             <CheckCircle2 className="h-5 w-5" />
           </div>
         </div>
@@ -396,7 +396,7 @@ export default function EmployeeProjectsPage() {
       ) : filteredProjects.length === 0 ? (
         <div className="text-center py-16 bg-card border border-border rounded-2xl p-8">
           <div className="inline-flex p-4 rounded-2xl bg-muted/60 mb-4">
-            <FolderKanban className="h-10 w-10 text-muted-foreground/40" />
+            <FolderKanban className="h-10 w-10 text-muted-foreground" />
           </div>
           <h3 className="text-lg font-semibold text-foreground">
             {canManageProjects && viewFilter === "all" ? "No projects found" : "No assigned projects found"}
@@ -449,10 +449,10 @@ export default function EmployeeProjectsPage() {
                         )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        <Badge variant="outline" className={cn("text-[10px] uppercase font-bold border", priorityConfig.className)}>
+                        <Badge variant="outline" className={cn("text-xs uppercase font-bold border", priorityConfig.className)}>
                           {priorityConfig.label}
                         </Badge>
-                        <Badge variant="outline" className={cn("text-[10px] uppercase font-bold border", statusConfig.className)}>
+                        <Badge variant="outline" className={cn("text-xs uppercase font-bold border", statusConfig.className)}>
                           {statusConfig.label}
                         </Badge>
                       </div>
@@ -472,7 +472,7 @@ export default function EmployeeProjectsPage() {
 
                     {/* Status Progress Bar */}
                     <div className="p-2.5 rounded-lg bg-muted/30 border border-border/60 space-y-2" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-between text-[11px] font-bold">
+                      <div className="flex items-center justify-between text-xs font-bold">
                         <span className="text-muted-foreground uppercase flex items-center gap-1">
                           <Sparkles className="h-3 w-3 text-primary" /> Progress
                         </span>
@@ -509,7 +509,7 @@ export default function EmployeeProjectsPage() {
                         size="sm"
                         onClick={(e) => handleOpenCompleteModal(e, p)}
                         disabled={updateProjectMutation.isPending}
-                        className="w-full gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-8 text-xs"
+                        className="w-full gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold h-8 text-xs"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" /> Mark as Completed
                       </Button>
@@ -521,7 +521,7 @@ export default function EmployeeProjectsPage() {
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between text-[11px] pt-1 text-muted-foreground">
+                    <div className="flex items-center justify-between text-xs pt-1 text-muted-foreground">
                       <span className="flex items-center gap-1">
                         <Calendar className="h-3.5 w-3.5" /> Due: {p.dueDate ? formatDateOnly(p.dueDate) : "N/A"}
                       </span>
@@ -547,7 +547,7 @@ export default function EmployeeProjectsPage() {
 
       {/* Create Project Dialog */}
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg font-heading">
               <FolderKanban className="h-5 w-5 text-primary" /> Create New Project
@@ -560,9 +560,9 @@ export default function EmployeeProjectsPage() {
           <form onSubmit={handleCreateSubmit} className="space-y-4 my-2">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">
-                Project Name <span className="text-rose-500">*</span>
+                Project Name <span className="text-rose-600 dark:text-rose-400">*</span>
               </Label>
-              <Input
+              <Input aria-label="Project Name"
                 placeholder="e.g. Website Redesign & Brand Launch"
                 value={newProjectData.name}
                 onChange={(e) => setNewProjectData({ ...newProjectData, name: e.target.value })}
@@ -578,7 +578,7 @@ export default function EmployeeProjectsPage() {
                   value={newProjectData.clientId}
                   onValueChange={(val) => setNewProjectData({ ...newProjectData, clientId: val })}
                 >
-                  <SelectTrigger className="text-xs">
+                  <SelectTrigger aria-label="Client (Optional)" className="text-xs">
                     <SelectValue placeholder="Select client" />
                   </SelectTrigger>
                   <SelectContent>
@@ -598,7 +598,7 @@ export default function EmployeeProjectsPage() {
                   value={newProjectData.assignedTo}
                   onValueChange={(val) => setNewProjectData({ ...newProjectData, assignedTo: val })}
                 >
-                  <SelectTrigger className="text-xs">
+                  <SelectTrigger aria-label="Primary Assignee" className="text-xs">
                     <SelectValue placeholder="Assign team member" />
                   </SelectTrigger>
                   <SelectContent>
@@ -627,7 +627,7 @@ export default function EmployeeProjectsPage() {
                   value={newProjectData.priority}
                   onValueChange={(val) => setNewProjectData({ ...newProjectData, priority: val })}
                 >
-                  <SelectTrigger className="text-xs">
+                  <SelectTrigger aria-label="Priority" className="text-xs">
                     <SelectValue placeholder="Select priority" />
                   </SelectTrigger>
                   <SelectContent>
@@ -645,7 +645,7 @@ export default function EmployeeProjectsPage() {
                   value={newProjectData.status}
                   onValueChange={(val) => setNewProjectData({ ...newProjectData, status: val })}
                 >
-                  <SelectTrigger className="text-xs">
+                  <SelectTrigger aria-label="Initial Status" className="text-xs">
                     <SelectValue placeholder="Select status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -661,7 +661,7 @@ export default function EmployeeProjectsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Start Date</Label>
-                <Input
+                <Input aria-label="Start Date"
                   type="date"
                   value={newProjectData.startDate}
                   onChange={(e) => setNewProjectData({ ...newProjectData, startDate: e.target.value })}
@@ -671,7 +671,7 @@ export default function EmployeeProjectsPage() {
 
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Due Date</Label>
-                <Input
+                <Input aria-label="Due Date"
                   type="date"
                   value={newProjectData.dueDate}
                   onChange={(e) => setNewProjectData({ ...newProjectData, dueDate: e.target.value })}
@@ -682,7 +682,7 @@ export default function EmployeeProjectsPage() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Project Scope & Description</Label>
-              <Textarea
+              <Textarea aria-label="Project Scope & Description"
                 rows={3}
                 placeholder="High-level objectives, deliverables, and scope overview..."
                 value={newProjectData.description}
@@ -693,7 +693,7 @@ export default function EmployeeProjectsPage() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Instructions for Assignee (Optional)</Label>
-              <Textarea
+              <Textarea aria-label="Instructions for Assignee (Optional)"
                 rows={2}
                 placeholder="Specific guidance, link to assets, initial action items..."
                 value={newProjectData.assignmentDescription}
@@ -728,7 +728,7 @@ export default function EmployeeProjectsPage() {
       <Dialog open={!!completeProjectTarget} onOpenChange={(open) => !open && setCompleteProjectTarget(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-lg font-heading text-emerald-600 dark:text-emerald-400">
+            <DialogTitle className="flex items-center gap-2 text-lg font-heading text-emerald-700 dark:text-emerald-400">
               <CheckCircle2 className="h-5 w-5" /> Mark Project as Completed
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground mt-1">
@@ -739,16 +739,16 @@ export default function EmployeeProjectsPage() {
           <div className="space-y-3 my-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-bold text-foreground">
-                Completion Summary / Notes <span className="text-rose-500">*</span>
+                Completion Summary / Notes <span className="text-rose-600 dark:text-rose-400">*</span>
               </Label>
-              <Textarea
+              <Textarea aria-label="Completion Summary / Notes"
                 rows={3}
                 value={completionNotesText}
                 onChange={(e) => setCompletionNotesText(e.target.value)}
                 placeholder="e.g. Completed all assigned reels. Uploaded final creatives. Delivered source files."
                 className="text-xs"
               />
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Summarize what was completed. This will be sent to the admin/manager.
               </p>
             </div>
@@ -762,7 +762,7 @@ export default function EmployeeProjectsPage() {
               size="sm"
               onClick={handleConfirmComplete}
               disabled={updateProjectMutation.isPending}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-1.5"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold gap-1.5"
             >
               <Check className="h-4 w-4" /> Confirm & Complete
             </Button>

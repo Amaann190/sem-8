@@ -40,7 +40,7 @@ export function DroppableStage({
 
         {stageLeads.length === 0 && (
           <div className="flex items-center justify-center py-6 h-full">
-            <div className="flex flex-col items-center text-muted-foreground/40">
+            <div className="flex flex-col items-center text-muted-foreground">
               <TrendingUp className="h-5 w-5 mb-1" />
               <p className="text-xs">Drop here</p>
             </div>

@@ -45,7 +45,7 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
 
       <div className="space-y-1.5">
         <Label>Lead Title</Label>
-        <Input
+        <Input aria-label="Lead Title"
           {...register("title", { validate: (v) => v.trim().length > 0 || "Title is required" })}
           placeholder="Social Media Management"
           aria-invalid={!!errors.title}
@@ -53,21 +53,21 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
         {errors.title && <p className="text-xs text-destructive">{errors.title.message}</p>}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label>Company Name</Label>
-          <Input {...register("companyName")} placeholder="Acme Inc" />
+          <Input aria-label="Company Name" {...register("companyName")} placeholder="Acme Inc" />
         </div>
         <div className="space-y-1.5">
           <Label>Contact Name</Label>
-          <Input {...register("contactName")} placeholder="Jane Doe" />
+          <Input aria-label="Contact Name" {...register("contactName")} placeholder="Jane Doe" />
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label>Value (₹)</Label>
-          <Input
+          <Input aria-label="Value (₹)"
             {...register("value", { validate: (v) => validateLeadValue(v) ?? true })}
             type="number" min={0} step="any" placeholder="50000"
             aria-invalid={!!errors.value}
@@ -78,7 +78,7 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
           <Label>Stage</Label>
           <Controller control={control} name="stage" render={({ field }) => (
             <Select value={field.value || "LEAD"} onValueChange={(v) => field.onChange(v ?? "LEAD")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Stage"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {STAGES.map((s) => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}
               </SelectContent>
@@ -87,10 +87,10 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label>Email</Label>
-          <Input
+          <Input aria-label="Email"
             {...register("email", {
               validate: (v) => !v.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) || "Enter a valid email",
             })}
@@ -100,14 +100,14 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
         </div>
         <div className="space-y-1.5">
           <Label>Phone Number</Label>
-          <Input {...register("phone")} type="tel" placeholder="+91 98765 43210" />
+          <Input aria-label="Phone Number" {...register("phone")} type="tel" placeholder="+91 98765 43210" />
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <Label>Expected Close Date</Label>
-          <Input {...register("expectedCloseDate")} type="date" />
+          <Input aria-label="Expected Close Date" {...register("expectedCloseDate")} type="date" />
         </div>
       </div>
 
@@ -117,20 +117,20 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
           <Phone className="h-3.5 w-3.5" />
           Schedule Next Call
         </Label>
-        <Input
+        <Input aria-label="Schedule Next Call"
           {...register("nextCallDate")}
           type="date"
           className="border-blue-200 focus-visible:ring-blue-300"
           min={todayIST()}
         />
-        <p className="text-[10px] text-blue-500/80">
+        <p className="text-xs text-blue-500/80">
           On that day, this lead will appear in the Sales Tasks tab with a reminder.
         </p>
       </div>
 
       <div className="space-y-1.5">
         <Label>Description / Research Notes</Label>
-        <Textarea
+        <Textarea aria-label="Description / Research Notes"
           {...register("description")}
           rows={6}
           placeholder={`• Company Location: Mumbai, Maharashtra
@@ -146,7 +146,7 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
 
       <div className="space-y-1.5">
         <Label>Internal Notes</Label>
-        <Textarea
+        <Textarea aria-label="Internal Notes"
           {...register("notes")}
           rows={3}
           placeholder="Follow-up after demo, waiting for budget approval…"

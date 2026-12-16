@@ -90,7 +90,7 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
     const employeeTasks = await db
       .select({ projectId: tasksTable.projectId })
       .from(tasksTable)
-      .where(eq(tasksTable.assigneeId, userId));
+      .where(and(eq(tasksTable.assigneeId, userId), isNull(tasksTable.deletedAt)));
 
     const assignedProjectIds = Array.from(new Set(employeeTasks.map((t) => t.projectId).filter(Boolean))) as string[];
 
@@ -113,7 +113,7 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
         status: tasksTable.status,
       })
       .from(tasksTable)
-      .where(sql`${tasksTable.projectId} is not null`);
+      .where(and(sql`${tasksTable.projectId} is not null`, isNull(tasksTable.deletedAt)));
 
     const myTasks = tasks.filter((t) => t.projectId && myProjectIds.includes(t.projectId));
 
@@ -270,7 +270,7 @@ router.get("/recent-activity", requirePermission("tasks.view"), asyncHandler(asy
         approvedAt: tasksTable.approvedAt,
       })
       .from(tasksTable)
-      .where(eq(tasksTable.assigneeId, userId));
+      .where(and(eq(tasksTable.assigneeId, userId), isNull(tasksTable.deletedAt)));
 
     const employeeTaskRequests = await db
       .select({
@@ -283,7 +283,7 @@ router.get("/recent-activity", requirePermission("tasks.view"), asyncHandler(asy
         approvedAt: tasksTable.approvedAt,
       })
       .from(tasksTable)
-      .where(eq(tasksTable.requestedBy, userId));
+      .where(and(eq(tasksTable.requestedBy, userId), isNull(tasksTable.deletedAt)));
 
     const myLeaves = canViewLeaves ? await db
       .select()

@@ -1,4 +1,4 @@
-import { pgTable, text, json, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, json, timestamp, index, uniqueIndex, check } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -57,6 +57,10 @@ export const purchaseOrdersTable = pgTable("purchase_orders", {
   index("purchase_orders_vendor_id_idx").on(table.vendorId),
   index("purchase_orders_status_idx").on(table.status),
   uniqueIndex("purchase_orders_fy_number_unique").on(table.financialYear, table.number).where(sql`${table.number} IS NOT NULL`),
+  // D-16: the stored total always equals subtotal - discounts + tax, and money is never negative.
+  check("purchase_orders_total_matches_parts", sql`${table.total} = ${table.subtotal} - ${table.discountAmount} + ${table.taxAmount}`),
+  check("purchase_orders_itc_eligible_bool", sql`${table.itcEligible} IS NULL OR ${table.itcEligible} IN ('true', 'false')`),
+  check("purchase_orders_money_non_negative", sql`${table.subtotal} >= 0 AND ${table.taxAmount} >= 0 AND ${table.cgstAmount} >= 0 AND ${table.sgstAmount} >= 0 AND ${table.igstAmount} >= 0 AND ${table.discount} >= 0 AND ${table.discountAmount} >= 0 AND ${table.total} >= 0`),
 ]);
 
 export const purchaseOrderItemsTable = pgTable("purchase_order_items", {
@@ -80,6 +84,7 @@ export const purchaseOrderItemsTable = pgTable("purchase_order_items", {
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("purchase_order_items_po_id_idx").on(table.purchaseOrderId),
+  check("purchase_order_items_non_negative", sql`${table.qty} >= 0 AND ${table.unitPrice} >= 0 AND (${table.taxPercent} IS NULL OR (${table.taxPercent} >= 0 AND ${table.taxPercent} <= 100)) AND (${table.discount} IS NULL OR ${table.discount} >= 0)`),
 ]);
 
 export const insertPurchaseOrderSchema = createInsertSchema(purchaseOrdersTable).omit({ id: true, createdAt: true, updatedAt: true });

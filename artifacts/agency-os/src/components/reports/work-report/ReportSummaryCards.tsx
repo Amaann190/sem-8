@@ -37,7 +37,7 @@ export function ReportHoursSummary({ projects }: { projects: ProjectEntry[] }) {
           <div className="p-4 rounded-xl bg-muted/30 border border-border/60 flex items-center justify-between">
             <div>
               <p className="text-xs text-muted-foreground font-medium">Completed Deliverables</p>
-              <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{completedCount}</p>
+              <p className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1">{completedCount}</p>
             </div>
             <CheckCircle2 className="h-8 w-8 text-emerald-500/30" />
           </div>
@@ -66,7 +66,7 @@ export function ReportNarrativeCards({
           <CardDescription className="text-xs">Reflect on performance, highlights, milestones reached, or key achievements.</CardDescription>
         </CardHeader>
         <CardContent className="p-6">
-          <Textarea
+          <Textarea aria-label="Self assessment"
             disabled={disabled}
             value={form.selfAssessment}
             onChange={(e) => onField("selfAssessment", e.target.value)}
@@ -84,7 +84,7 @@ export function ReportNarrativeCards({
           <CardDescription className="text-xs">Outline general performance summary and key objectives for the upcoming month.</CardDescription>
         </CardHeader>
         <CardContent className="p-6">
-          <Textarea
+          <Textarea aria-label="Summary and next-month objectives"
             disabled={disabled}
             value={form.summary}
             onChange={(e) => onField("summary", e.target.value)}

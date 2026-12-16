@@ -72,8 +72,8 @@ export function SortableLeadCard({
         )}
       </div>
 
-      {lead.companyName && <p className="text-[11px] text-muted-foreground mt-0.5">{lead.companyName}</p>}
-      {lead.contactName && <p className="text-[11px] text-muted-foreground">{lead.contactName}</p>}
+      {lead.companyName && <p className="text-xs text-muted-foreground mt-0.5">{lead.companyName}</p>}
+      {lead.contactName && <p className="text-xs text-muted-foreground">{lead.contactName}</p>}
 
       {(lead.value ?? 0) > 0 && (
         <div className="flex items-center gap-1 mt-1.5 text-xs text-primary font-medium">
@@ -83,7 +83,7 @@ export function SortableLeadCard({
       )}
 
       {lead.expectedCloseDate && (
-        <div className="flex items-center gap-1 mt-1 text-[10px] text-muted-foreground">
+        <div className="flex items-center gap-1 mt-1 text-xs text-muted-foreground">
           <Calendar className="h-3 w-3" />
           <span>Close: {formatDateOnly(lead.expectedCloseDate)}</span>
         </div>
@@ -91,8 +91,8 @@ export function SortableLeadCard({
 
       {bucket && (
         <div className={cn(
-          "flex items-center gap-1 mt-1 text-[10px] font-medium rounded px-1 py-0.5",
-          callIsOverdue ? "text-red-600 bg-red-50" : callIsToday ? "text-amber-600 bg-amber-50" : "text-blue-600 bg-blue-50/60",
+          "flex items-center gap-1 mt-1 text-xs font-medium rounded px-1 py-0.5",
+          callIsOverdue ? "text-red-700 bg-red-50 dark:bg-red-500/15 dark:text-red-300" : callIsToday ? "text-amber-800 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-300" : "text-blue-600 bg-blue-50/60",
         )}>
           <Phone className="h-3 w-3" />
           <span>Call: {formatDateOnly(lead.nextCallDate)}</span>
@@ -102,11 +102,11 @@ export function SortableLeadCard({
       )}
 
       {lead.daysInStage != null && lead.daysInStage > 0 && (
-        <p className="text-[10px] text-muted-foreground mt-1">{lead.daysInStage}d in stage</p>
+        <p className="text-xs text-muted-foreground mt-1">{lead.daysInStage}d in stage</p>
       )}
 
       {lead.description && (
-        <p className="text-[10px] text-muted-foreground/70 mt-1.5 line-clamp-2 bg-muted/30 p-1.5 rounded border border-border/40 font-mono whitespace-pre-wrap">
+        <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2 bg-muted/30 p-1.5 rounded border border-border/40 font-mono whitespace-pre-wrap">
           {lead.description}
         </p>
       )}

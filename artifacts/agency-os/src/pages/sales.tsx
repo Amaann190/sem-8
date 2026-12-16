@@ -14,9 +14,10 @@ import { cn } from "@/lib/utils";
 import { serverMessage } from "@/lib/server-error";
 import { formatINR } from "@/lib/money";
 import {
-  DndContext, DragOverlay, closestCorners, PointerSensor, useSensor, useSensors,
+  DndContext, DragOverlay, closestCorners, MouseSensor, TouchSensor, KeyboardSensor, useSensor, useSensors,
   type DragStartEvent, type DragEndEvent,
 } from "@dnd-kit/core";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { STAGES, isStageKey } from "@/components/sales/sales-config";
 import { SortableLeadCard } from "@/components/sales/lead-card";
 import { DroppableStage } from "@/components/sales/stage-column";
@@ -24,6 +25,7 @@ import { SalesTasksTab } from "@/components/sales/sales-tasks-tab";
 import { LeadFormDialog } from "@/components/sales/lead-form-dialog";
 import { ConvertLeadDialog } from "@/components/sales/convert-lead-dialog";
 import { leadFormToPayload, type LeadFormValues } from "@/components/sales/lead-logic";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 export default function SalesPage() {
   const qc = useQueryClient();
@@ -34,9 +36,15 @@ export default function SalesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [convertLead, setConvertLead] = useState<Lead | null>(null);
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  // Mouse drags after 8 px, touch drags after a short press (so the board still scrolls with a swipe on a phone),
+  // and the keyboard can lift a card with Space/Enter and move it with the arrow keys (5.7-3).
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
-  const { data: leadsData, isLoading } = useListLeads();
+  const { data: leadsData, isLoading, isError: leadsError, error: leadsErr, refetch: refetchLeads } = useListLeads();
   const { data: pipelineData } = useGetPipelineSummary();
   const leads: Lead[] = Array.isArray(leadsData) ? leadsData : [];
   const pipeline = Array.isArray(pipelineData) ? pipelineData : [];
@@ -198,10 +206,10 @@ export default function SalesPage() {
                     "flex-1 min-w-[110px] rounded-xl border border-l-[3px] bg-card px-3 py-3 shrink-0 shadow-xs scale-hover",
                     stageColor,
                   )}>
-                    <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">{stage.label}</p>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{stage.label}</p>
                     <p className="text-xl font-bold font-heading mt-1">{s?.count ?? 0}</p>
                     {(s?.totalValue ?? 0) > 0 && (
-                      <p className="text-[10px] text-primary font-medium mt-0.5">{formatINR(s?.totalValue ?? 0, { decimals: 0 })}</p>
+                      <p className="text-xs text-primary font-medium mt-0.5">{formatINR(s?.totalValue ?? 0, { decimals: 0 })}</p>
                     )}
                   </div>
                 );
@@ -210,7 +218,9 @@ export default function SalesPage() {
           )}
 
           {/* Kanban board */}
-          {isLoading ? (
+          {leadsError && !leadsData ? (
+            <LoadErrorState title="Could not load the pipeline" error={leadsErr} onRetry={() => void refetchLeads()} />
+          ) : isLoading ? (
             <div className="flex gap-4 overflow-x-auto pb-2 flex-1">
               {STAGES.map((s) => (
                 <div key={s.key} className="min-w-[220px] rounded-xl border border-border bg-muted/30 p-3">

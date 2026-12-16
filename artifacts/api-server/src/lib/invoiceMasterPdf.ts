@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import os from "os";
+import crypto from "crypto";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { fileURLToPath } from "url";
@@ -40,7 +41,51 @@ function getGeneratePdfScript(): string | null {
   return null;
 }
 
+/**
+ * Each PDF starts a headless-browser process (python + playwright), which is heavy. At most PDF_MAX_CONCURRENCY
+ * (default 2) run at once; the rest wait in a queue of at most PDF_MAX_QUEUE (default 20). A request that finds the
+ * queue full gets null, so the caller answers with the printable HTML instead of piling more processes onto the box.
+ */
+const MAX_CONCURRENT = Math.max(1, parseInt(process.env.PDF_MAX_CONCURRENCY || "2", 10) || 2);
+const MAX_QUEUE = Math.max(0, parseInt(process.env.PDF_MAX_QUEUE || "20", 10) || 20);
+let running = 0;
+const waiting: Array<() => void> = [];
+
+async function acquireSlot(): Promise<boolean> {
+  if (running < MAX_CONCURRENT) {
+    running++;
+    return true;
+  }
+  if (waiting.length >= MAX_QUEUE) return false;
+  // The releasing job hands its slot over directly, so `running` stays correct.
+  await new Promise<void>((resolve) => waiting.push(resolve));
+  return true;
+}
+
+function releaseSlot(): void {
+  const next = waiting.shift();
+  if (next) next();
+  else running--;
+}
+
+/** Current load, for tests and diagnostics. */
+export function pdfQueueState(): { running: number; waiting: number; maxConcurrent: number; maxQueue: number } {
+  return { running, waiting: waiting.length, maxConcurrent: MAX_CONCURRENT, maxQueue: MAX_QUEUE };
+}
+
 export async function generateInvoiceMasterPdf(inv: any, company: CompanySettings): Promise<Buffer | null> {
+  if (!(await acquireSlot())) {
+    logger.warn({ waiting: waiting.length }, "PDF queue is full; the caller falls back to HTML");
+    return null;
+  }
+  try {
+    return await renderPdf(inv, company);
+  } finally {
+    releaseSlot();
+  }
+}
+
+async function renderPdf(inv: any, company: CompanySettings): Promise<Buffer | null> {
   const pythonExe = getPythonExecutable();
   const scriptPath = getGeneratePdfScript();
   if (!pythonExe || !scriptPath) {
@@ -48,7 +93,7 @@ export async function generateInvoiceMasterPdf(inv: any, company: CompanySetting
   }
 
   const htmlContent = generateInvoiceMasterHtml(inv, company);
-  const randomSuffix = Math.random().toString(36).substring(2, 9);
+  const randomSuffix = crypto.randomUUID();
   const tempHtml = path.join(os.tmpdir(), `invoice_${randomSuffix}.html`);
   const tempPdf = path.join(os.tmpdir(), `invoice_${randomSuffix}.pdf`);
 

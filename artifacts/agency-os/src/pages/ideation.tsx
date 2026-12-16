@@ -347,7 +347,7 @@ export default function IdeationPage() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <Lightbulb className="h-6 w-6 text-amber-500" /> Ideation & Monthly Content Planning
+            <Lightbulb className="h-6 w-6 text-amber-700 dark:text-amber-400" /> Ideation & Monthly Content Planning
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             Dedicated ideation workspace with mandatory reference packs, review gates, and full Excel/PDF reporting.
@@ -361,7 +361,7 @@ export default function IdeationPage() {
           <Button
             variant="outline"
             size="sm"
-            className="gap-1.5 text-xs text-emerald-600"
+            className="gap-1.5 text-xs text-emerald-700 dark:text-emerald-400"
             onClick={() => exportMonthlyIdeationExcel({ clientLabel, month, targets: mergedTargets, overview: ov, ideas })}
           >
             <FileSpreadsheet className="h-3.5 w-3.5" /> Export Excel
@@ -384,9 +384,9 @@ export default function IdeationPage() {
       <Card>
         <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
-            <Label className="text-[11px] text-muted-foreground">Client</Label>
+            <Label className="text-xs text-muted-foreground">Client</Label>
             <Select value={clientId} onValueChange={setClientId}>
-              <SelectTrigger className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Client" className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Clients</SelectItem>
                 {clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
@@ -394,13 +394,13 @@ export default function IdeationPage() {
             </Select>
           </div>
           <div>
-            <Label className="text-[11px] text-muted-foreground">Month</Label>
-            <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-8 text-xs mt-1" />
+            <Label className="text-xs text-muted-foreground">Month</Label>
+            <Input aria-label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-8 text-xs mt-1" />
           </div>
           <div>
-            <Label className="text-[11px] text-muted-foreground">Content Type</Label>
+            <Label className="text-xs text-muted-foreground">Content Type</Label>
             <Select value={contentType} onValueChange={setContentType}>
-              <SelectTrigger className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Content Type" className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Types</SelectItem>
                 {CONTENT_TYPES.map((t) => <SelectItem key={t} value={t}>{t.replace(/_/g, " ")}</SelectItem>)}
@@ -408,9 +408,9 @@ export default function IdeationPage() {
             </Select>
           </div>
           <div>
-            <Label className="text-[11px] text-muted-foreground">Approval Status</Label>
+            <Label className="text-xs text-muted-foreground">Approval Status</Label>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Approval Status" className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Statuses</SelectItem>
                 <SelectItem value="DRAFT">Draft</SelectItem>
@@ -424,9 +424,9 @@ export default function IdeationPage() {
             </Select>
           </div>
           <div>
-            <Label className="text-[11px] text-muted-foreground">Assigned Ideator</Label>
+            <Label className="text-xs text-muted-foreground">Assigned Ideator</Label>
             <Select value={ideatorFilter} onValueChange={setIdeatorFilter}>
-              <SelectTrigger className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Assigned Ideator" className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Ideators</SelectItem>
                 {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
@@ -449,16 +449,16 @@ export default function IdeationPage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
         {[
           { label: "Total Planned", val: ov.totalPlanned, tone: "text-foreground" },
-          { label: "Production Ready", val: ov.productionReady, tone: "text-emerald-600" },
-          { label: "Awaiting Approval", val: ov.awaitingApproval, tone: "text-sky-600" },
-          { label: "Changes Req.", val: ov.changesRequested, tone: "text-amber-600" },
-          { label: "No References", val: ov.withoutReferences, tone: "text-rose-600" },
+          { label: "Production Ready", val: ov.productionReady, tone: "text-emerald-700 dark:text-emerald-400" },
+          { label: "Awaiting Approval", val: ov.awaitingApproval, tone: "text-sky-700 dark:text-sky-400" },
+          { label: "Changes Req.", val: ov.changesRequested, tone: "text-amber-700 dark:text-amber-400" },
+          { label: "No References", val: ov.withoutReferences, tone: "text-rose-700 dark:text-rose-400" },
           { label: "Overdue", val: ov.overdueIdeation, tone: "text-destructive" },
         ].map((m) => (
           <Card key={m.label}>
             <CardContent className="p-3.5">
               <div className={`text-xl font-bold ${m.tone}`}>{m.val}</div>
-              <div className="text-[11px] text-muted-foreground">{m.label}</div>
+              <div className="text-xs text-muted-foreground">{m.label}</div>
             </CardContent>
           </Card>
         ))}
@@ -505,20 +505,20 @@ export default function IdeationPage() {
                     <tr key={idea.id} className="hover:bg-muted/20">
                       <td className="py-2.5 px-2">
                         <div className="font-semibold text-foreground">{idea.title}</div>
-                        <div className="text-[11px] text-muted-foreground">{idea.clientName} {idea.campaignName ? `• ${idea.campaignName}` : ""}</div>
+                        <div className="text-xs text-muted-foreground">{idea.clientName} {idea.campaignName ? `• ${idea.campaignName}` : ""}</div>
                       </td>
-                      <td className="py-2.5 px-2"><Badge variant="outline" className="text-[10px]">{idea.contentType}</Badge></td>
-                      <td className="py-2.5 px-2 font-mono text-[11px]">{idea.proposedDate || "—"}</td>
+                      <td className="py-2.5 px-2"><Badge variant="outline" className="text-xs">{idea.contentType}</Badge></td>
+                      <td className="py-2.5 px-2 font-mono text-xs">{idea.proposedDate || "—"}</td>
                       <td className="py-2.5 px-2">
                         {idea.references.length > 0 ? (
-                          <span className="text-emerald-600 font-medium">{idea.references.length} attached</span>
+                          <span className="text-emerald-700 dark:text-emerald-400 font-medium">{idea.references.length} attached</span>
                         ) : (
-                          <span className="text-rose-600 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Missing</span>
+                          <span className="text-rose-700 dark:text-rose-400 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Missing</span>
                         )}
                       </td>
                       <td className="py-2.5 px-2">{idea.ideatorName}</td>
                       <td className="py-2.5 px-2">
-                        <Badge variant={idea.status === "READY_FOR_PRODUCTION" || idea.status === "APPROVED" ? "default" : "secondary"} className="text-[10px]">
+                        <Badge variant={idea.status === "READY_FOR_PRODUCTION" || idea.status === "APPROVED" ? "default" : "secondary"} className="text-xs">
                           {idea.status.replace(/_/g, " ")}
                         </Badge>
                       </td>
@@ -546,11 +546,11 @@ export default function IdeationPage() {
             <p className="text-xs text-muted-foreground">
               Client: <strong>{clientLabel}</strong>
             </p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {CONTENT_TYPES.map((t) => (
                 <div key={t} className="space-y-1">
                   <Label className="text-xs">{t.replace(/_/g, " ")}</Label>
-                  <Input
+                  <Input aria-label={`${t.replace(/_/g, " ")} target`}
                     type="number"
                     min={0}
                     value={planTargets[t] ?? 0}
@@ -570,7 +570,7 @@ export default function IdeationPage() {
 
       {/* Idea Detail / Create Dialog */}
       <Dialog open={ideaDialogOpen} onOpenChange={setIdeaDialogOpen}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{activeIdea ? `Idea: ${activeIdea.title}` : "Create New Content Idea"}</DialogTitle>
           </DialogHeader>
@@ -578,7 +578,7 @@ export default function IdeationPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <Label className="text-xs">Client *</Label>
-                <select
+                <select aria-label="Client"
                   value={form.clientId}
                   onChange={(e) => setForm((p) => ({ ...p, clientId: e.target.value }))}
                   className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -589,7 +589,7 @@ export default function IdeationPage() {
               </div>
               <div>
                 <Label className="text-xs">Content Type *</Label>
-                <select
+                <select aria-label="Content Type"
                   value={form.contentType}
                   onChange={(e) => setForm((p) => ({ ...p, contentType: e.target.value }))}
                   className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -599,46 +599,46 @@ export default function IdeationPage() {
               </div>
               <div>
                 <Label className="text-xs">Proposed Date</Label>
-                <Input type="date" value={form.proposedDate} onChange={(e) => setForm((p) => ({ ...p, proposedDate: e.target.value }))} className="h-8 text-xs mt-1" />
+                <Input aria-label="Proposed Date" type="date" value={form.proposedDate} onChange={(e) => setForm((p) => ({ ...p, proposedDate: e.target.value }))} className="h-8 text-xs mt-1" />
               </div>
               <div className="sm:col-span-2">
                 <Label className="text-xs">Topic / Idea Title *</Label>
-                <Input value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Behind-the-scenes packaging reel" className="h-8 text-xs mt-1" />
+                <Input aria-label="Topic / Idea Title" value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Behind-the-scenes packaging reel" className="h-8 text-xs mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Campaign / Pillar</Label>
-                <Input value={form.campaignName} onChange={(e) => setForm((p) => ({ ...p, campaignName: e.target.value }))} placeholder="Campaign / Content pillar" className="h-8 text-xs mt-1" />
+                <Input aria-label="Campaign / Pillar" value={form.campaignName} onChange={(e) => setForm((p) => ({ ...p, campaignName: e.target.value }))} placeholder="Campaign / Content pillar" className="h-8 text-xs mt-1" />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">Main Concept *</Label>
-                <Textarea value={form.mainConcept} onChange={(e) => setForm((p) => ({ ...p, mainConcept: e.target.value }))} className="text-xs h-16 mt-1" />
+                <Textarea aria-label="Main Concept" value={form.mainConcept} onChange={(e) => setForm((p) => ({ ...p, mainConcept: e.target.value }))} className="text-xs h-16 mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Creative Direction</Label>
-                <Textarea value={form.creativeDirection} onChange={(e) => setForm((p) => ({ ...p, creativeDirection: e.target.value }))} className="text-xs h-16 mt-1" />
+                <Textarea aria-label="Creative Direction" value={form.creativeDirection} onChange={(e) => setForm((p) => ({ ...p, creativeDirection: e.target.value }))} className="text-xs h-16 mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Hook / Opening Line</Label>
-                <Input value={form.hook} onChange={(e) => setForm((p) => ({ ...p, hook: e.target.value }))} className="h-8 text-xs mt-1" />
+                <Input aria-label="Hook / Opening Line" value={form.hook} onChange={(e) => setForm((p) => ({ ...p, hook: e.target.value }))} className="h-8 text-xs mt-1" />
               </div>
               <div>
                 <Label className="text-xs">CTA</Label>
-                <Input value={form.cta} onChange={(e) => setForm((p) => ({ ...p, cta: e.target.value }))} className="h-8 text-xs mt-1" />
+                <Input aria-label="CTA" value={form.cta} onChange={(e) => setForm((p) => ({ ...p, cta: e.target.value }))} className="h-8 text-xs mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Content Outline</Label>
-                <Textarea value={form.outline} onChange={(e) => setForm((p) => ({ ...p, outline: e.target.value }))} className="text-xs h-14 mt-1" />
+                <Textarea aria-label="Content Outline" value={form.outline} onChange={(e) => setForm((p) => ({ ...p, outline: e.target.value }))} className="text-xs h-14 mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Caption Direction & Assets</Label>
-                <Textarea value={form.captionDirection} onChange={(e) => setForm((p) => ({ ...p, captionDirection: e.target.value }))} className="text-xs h-14 mt-1" />
+                <Textarea aria-label="Caption Direction & Assets" value={form.captionDirection} onChange={(e) => setForm((p) => ({ ...p, captionDirection: e.target.value }))} className="text-xs h-14 mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Assigned Ideator</Label>
-                <select
+                <select aria-label="Assigned Ideator"
                   value={form.assignedIdeatorId}
                   onChange={(e) => setForm((p) => ({ ...p, assignedIdeatorId: e.target.value }))}
                   className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -649,7 +649,7 @@ export default function IdeationPage() {
               </div>
               <div>
                 <Label className="text-xs">Reviewer</Label>
-                <select
+                <select aria-label="Reviewer"
                   value={form.reviewerId}
                   onChange={(e) => setForm((p) => ({ ...p, reviewerId: e.target.value }))}
                   className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -673,14 +673,14 @@ export default function IdeationPage() {
                   <h4 className="text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5">
                     <Link2 className="h-3.5 w-3.5 text-primary" /> Idea References ({activeIdea.references?.length || 0})
                   </h4>
-                  <span className="text-[11px] text-muted-foreground">Mandatory before submitting for review</span>
+                  <span className="text-xs text-muted-foreground">Mandatory before submitting for review</span>
                 </div>
 
                 <div className="space-y-1.5">
                   {(activeIdea.references || []).map((ref) => (
                     <div key={ref.id} className="flex items-center justify-between gap-2 text-xs border rounded-md px-2.5 py-1.5 bg-muted/20">
                       <div className="truncate flex items-center gap-2">
-                        <Badge variant="outline" className="text-[10px]">{ref.type}</Badge>
+                        <Badge variant="outline" className="text-xs">{ref.type}</Badge>
                         {ref.url ? (
                           <a href={safeHttpUrl(ref.url) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-primary underline flex items-center gap-1 truncate">
                             {ref.title || ref.url} <ExternalLink className="h-3 w-3 shrink-0" />
@@ -689,7 +689,7 @@ export default function IdeationPage() {
                           <span>{ref.title || ref.notes}</span>
                         )}
                       </div>
-                      <button type="button" onClick={async () => { if (await confirmAction({ title: "Remove this reference?", confirmLabel: "Remove" })) deleteReference(ref.id); }} className="text-muted-foreground hover:text-destructive">
+                      <button aria-label="Remove reference" type="button" onClick={async () => { if (await confirmAction({ title: "Remove this reference?", confirmLabel: "Remove" })) deleteReference(ref.id); }} className="text-muted-foreground hover:text-destructive">
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
@@ -697,15 +697,15 @@ export default function IdeationPage() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                  <select
+                  <select aria-label="Reference type"
                     value={newRef.type}
                     onChange={(e) => setNewRef((p) => ({ ...p, type: e.target.value }))}
                     className="h-8 rounded-md border border-border bg-background px-2 text-xs"
                   >
                     {REF_TYPES.map((rt) => <option key={rt} value={rt}>{rt}</option>)}
                   </select>
-                  <Input placeholder="Title / Note" value={newRef.title} onChange={(e) => setNewRef((p) => ({ ...p, title: e.target.value }))} className="h-8 text-xs" />
-                  <Input placeholder="Reference URL (IG / YT / Pinterest)" value={newRef.url} onChange={(e) => setNewRef((p) => ({ ...p, url: e.target.value }))} className="h-8 text-xs" />
+                  <Input aria-label="Title / Note" placeholder="Title / Note" value={newRef.title} onChange={(e) => setNewRef((p) => ({ ...p, title: e.target.value }))} className="h-8 text-xs" />
+                  <Input aria-label="Reference URL (IG / YT / Pinterest)" placeholder="Reference URL (IG / YT / Pinterest)" value={newRef.url} onChange={(e) => setNewRef((p) => ({ ...p, url: e.target.value }))} className="h-8 text-xs" />
                   <Button type="button" size="sm" variant="outline" className="h-8 text-xs" disabled={busy} onClick={addReference}>
                     + Add Reference
                   </Button>
@@ -723,7 +723,7 @@ export default function IdeationPage() {
 
                   {["SUBMITTED_FOR_REVIEW", "UNDER_REVIEW", "RESUBMITTED", "APPROVED", "READY_FOR_PRODUCTION"].includes(activeIdea.status) && (
                     <div className="space-y-2">
-                      <Textarea
+                      <Textarea aria-label="Reviewer comments / rejection or reopen reason"
                         placeholder="Reviewer comments / rejection or reopen reason..."
                         value={reviewComment}
                         onChange={(e) => setReviewComment(e.target.value)}
@@ -736,13 +736,13 @@ export default function IdeationPage() {
                           </Button>
                         ) : (
                           <>
-                            <Button size="sm" variant="outline" className="text-xs text-amber-600 gap-1" disabled={busy} onClick={() => reviewIdea("CHANGES_REQUESTED")}>
+                            <Button size="sm" variant="outline" className="text-xs text-amber-700 dark:text-amber-400 gap-1" disabled={busy} onClick={() => reviewIdea("CHANGES_REQUESTED")}>
                               <RotateCcw className="h-3.5 w-3.5" /> Request Changes
                             </Button>
                             <Button size="sm" variant="outline" className="text-xs text-destructive gap-1" disabled={busy} onClick={() => reviewIdea("REJECTED")}>
                               <XCircle className="h-3.5 w-3.5" /> Reject
                             </Button>
-                            <Button size="sm" className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1" disabled={busy} onClick={() => reviewIdea("APPROVED")}>
+                            <Button size="sm" className="text-xs bg-emerald-700 hover:bg-emerald-800 text-white gap-1" disabled={busy} onClick={() => reviewIdea("APPROVED")}>
                               <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Send to Production
                             </Button>
                           </>

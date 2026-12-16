@@ -16,7 +16,7 @@ import type { ContentComment } from "./content-logic";
 import { safeHttpUrl } from "@/lib/pdf-utils";
 
 export const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
-  IDEA: { label: "Idea", className: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300" },
+  IDEA: { label: "Idea", className: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" },
   SCRIPTING: { label: "Scripting", className: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" },
   SHOOTING: { label: "Shooting", className: "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300" },
   DESIGNING: { label: "Designing", className: "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300" },
@@ -52,13 +52,13 @@ export const FORMAT_OPTIONS = ["VIDEO", "PHOTO", "GRAPHIC", "CAROUSEL", "REEL", 
 export const PLATFORM_OPTIONS = ["INSTAGRAM", "FACEBOOK", "YOUTUBE", "LINKEDIN", "TIKTOK", "TWITTER", "PINTEREST"];
 
 export const PLATFORM_ICON: Record<string, React.ReactNode> = {
-  INSTAGRAM: React.createElement(Instagram, { className: "h-3.5 w-3.5 text-pink-500" }),
-  YOUTUBE: React.createElement(Youtube, { className: "h-3.5 w-3.5 text-red-500" }),
-  FACEBOOK: React.createElement(Facebook, { className: "h-3.5 w-3.5 text-blue-500" }),
+  INSTAGRAM: React.createElement(Instagram, { className: "h-3.5 w-3.5 text-pink-600 dark:text-pink-400" }),
+  YOUTUBE: React.createElement(Youtube, { className: "h-3.5 w-3.5 text-red-600 dark:text-red-400" }),
+  FACEBOOK: React.createElement(Facebook, { className: "h-3.5 w-3.5 text-blue-600 dark:text-blue-400" }),
   LINKEDIN: React.createElement(Linkedin, { className: "h-3.5 w-3.5 text-blue-600" }),
-  TIKTOK: React.createElement("span", { className: "h-3.5 w-3.5 text-[10px] font-bold leading-none" }, "TK"),
-  TWITTER: React.createElement("span", { className: "h-3.5 w-3.5 text-[10px] font-bold leading-none" }, "𝕏"),
-  PINTEREST: React.createElement("span", { className: "h-3.5 w-3.5 text-[10px] font-bold leading-none" }, "P"),
+  TIKTOK: React.createElement("span", { className: "h-3.5 w-3.5 text-xs font-bold leading-none" }, "TK"),
+  TWITTER: React.createElement("span", { className: "h-3.5 w-3.5 text-xs font-bold leading-none" }, "𝕏"),
+  PINTEREST: React.createElement("span", { className: "h-3.5 w-3.5 text-xs font-bold leading-none" }, "P"),
 };
 
 export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

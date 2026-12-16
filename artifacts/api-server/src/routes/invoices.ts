@@ -13,7 +13,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
-import { parsePagination, setTotalCount } from "../lib/pagination";
+import { parseOptInPage, setTotalCount } from "../lib/pagination";
 import { generateInvoiceMasterExcel } from "../lib/invoiceMasterExcel";
 import { generateInvoiceMasterPdf } from "../lib/invoiceMasterPdf";
 import { generateInvoiceMasterHtml } from "../lib/invoiceMasterHtml";
@@ -327,19 +327,29 @@ router.get("/next-number", requirePermission("invoices.view"), asyncHandler(asyn
   return res.json({ nextNumber: next.number, financialYear: next.financialYear });
 }));
 
-// Optional `?limit=&offset=` (or 1-based `?page=`). Without them every invoice is returned, exactly as before;
-// `X-Total-Count` is always set so a caller can page through the rest.
+// Optional `?limit=&offset=` (or 1-based `?page=`, at most 200 per page). Without them every invoice is returned,
+// exactly as before; `X-Total-Count` is always set so a caller can page through the rest.
+// Optional filters: `clientId` (one client's invoices, FA-33) and `status`.
 router.get("/", requirePermission("invoices.view"), asyncHandler(async (req, res) => {
-  const page = parsePagination(req, { defaultLimit: null, maxLimit: 500 });
+  const page = parseOptInPage(req);
+  const conditions = [isNull(invoicesTable.deletedAt)];
+  const clientIdFilter = typeof req.query.clientId === "string" ? req.query.clientId : "";
+  if (clientIdFilter) {
+    if (!isValidUUID(clientIdFilter)) throw createError("clientId must be a valid id", 400, "VALIDATION_ERROR", "clientId");
+    conditions.push(eq(invoicesTable.clientId, clientIdFilter));
+  }
+  const statusFilter = typeof req.query.status === "string" ? req.query.status.trim().toUpperCase() : "";
+  if (statusFilter) conditions.push(eq(invoicesTable.status, statusFilter));
+  const where = and(...conditions);
   const [{ total }] = await db
     .select({ total: sql<number>`count(*)::int` })
     .from(invoicesTable)
-    .where(isNull(invoicesTable.deletedAt));
+    .where(where);
   const query = db
     .select(invoiceColumns())
     .from(invoicesTable)
     .leftJoin(clientsTable, eq(invoicesTable.clientId, clientsTable.id))
-    .where(isNull(invoicesTable.deletedAt))
+    .where(where)
     .orderBy(desc(invoicesTable.createdAt), desc(invoicesTable.id));
   const rows = page.requested ? await query.limit(page.limit).offset(page.offset) : await query;
   setTotalCount(res, Number(total) || 0);
@@ -906,7 +916,7 @@ function exportName(prefix: string, number: string | null | undefined, clientNam
 
 async function sendExcel(res: any, inv: any) {
   const company = await getCompanySettings();
-  const buffer = generateInvoiceMasterExcel(inv, company);
+  const buffer = await generateInvoiceMasterExcel(inv, company);
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   res.setHeader("Content-Disposition", `attachment; filename="${exportName("Invoice", inv.number || inv.invoiceNumber, inv.clientName, "xlsx")}"`);
   res.setHeader("Content-Length", buffer.length);

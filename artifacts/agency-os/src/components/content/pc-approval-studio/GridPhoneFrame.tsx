@@ -6,6 +6,7 @@ import { formatPostDate } from "./format-date";
 import { gridMediaUrl, parseMediaUrl } from "./media";
 import { useStudio } from "./studio-context";
 import type { PostRecord } from "./types";
+import { clickable } from "@/lib/a11y";
 
 interface Props {
   displayedGridSlice: PostRecord[];
@@ -44,7 +45,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
               <span className="w-0.5 h-2 bg-white/90 rounded-xs" />
               <span className="w-0.5 h-2.5 bg-white/90 rounded-xs" />
             </div>
-            <span className="text-[10px] font-bold">5G</span>
+            <span className="text-xs font-bold">5G</span>
             <div className="w-4 h-2 border border-white/80 rounded-xs p-[1px] flex items-center">
               <div className="h-full w-2.5 bg-white rounded-xs" />
             </div>
@@ -61,7 +62,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                   ? activePost.clientName.toLowerCase().replace(/[^a-z0-9]/g, "_")
                   : "client_official"}
               </span>
-              <Badge className="h-3.5 px-1 text-[9px] bg-blue-500 hover:bg-blue-600 text-white border-0 font-bold">
+              <Badge className="h-3.5 px-1 text-xs bg-blue-500 hover:bg-blue-600 text-white border-0 font-bold">
                 ✓
               </Badge>
               <ChevronDown className="h-3 w-3 text-neutral-400" />
@@ -87,15 +88,15 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                 <div className="font-bold text-sm leading-tight text-white">
                   {totalCount}
                 </div>
-                <div className="text-[10px] text-neutral-400">Posts</div>
+                <div className="text-xs text-neutral-400">Posts</div>
               </div>
               <div>
                 <div className="font-bold text-sm leading-tight text-white">—</div>
-                <div className="text-[10px] text-neutral-400">Followers</div>
+                <div className="text-xs text-neutral-400">Followers</div>
               </div>
               <div>
                 <div className="font-bold text-sm leading-tight text-white">—</div>
-                <div className="text-[10px] text-neutral-400">Following</div>
+                <div className="text-xs text-neutral-400">Following</div>
               </div>
             </div>
           </div>
@@ -103,7 +104,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
           {/* Bio & Links */}
           <div className="text-xs space-y-0.5">
             <p className="font-bold text-white text-xs">{activePost.clientName || "AGENCYOS Client"}</p>
-            <p className="text-[11px] text-neutral-400">Layout preview only: follower counts are placeholders</p>
+            <p className="text-xs text-neutral-400">Layout preview only: follower counts are placeholders</p>
             
             
           </div>
@@ -112,19 +113,19 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
           <div className="grid grid-cols-3 gap-1.5 mt-2.5">
             <button
               type="button"
-              className="h-7 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-semibold text-white flex items-center justify-center gap-1"
+              className="h-7 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-white flex items-center justify-center gap-1"
             >
               Following <ChevronDown className="h-3 w-3" />
             </button>
             <button
               type="button"
-              className="h-7 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-semibold text-white flex items-center justify-center"
+              className="h-7 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-white flex items-center justify-center"
             >
               Message
             </button>
             <button
               type="button"
-              className="h-7 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-semibold text-white flex items-center justify-center"
+              className="h-7 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-white flex items-center justify-center"
             >
               Contact
             </button>
@@ -144,7 +145,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                     {h.icon}
                   </div>
                 </div>
-                <span className="text-[10px] text-neutral-400 font-medium">{h.name}</span>
+                <span className="text-xs text-neutral-400 font-medium">{h.name}</span>
               </div>
             ))}
           </div>
@@ -182,7 +183,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
             return (
               <div
                 key={p.id || i}
-                onClick={() => selectFromGrid(p)}
+                {...clickable(() => selectFromGrid(p))}
                 className={cn(
                   "relative aspect-square overflow-hidden cursor-pointer group bg-neutral-950 transition-all duration-150",
                   p.id === activePost.id
@@ -205,7 +206,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                   </div>
 
                   <div className="text-center my-auto px-0.5">
-                    <p className="font-bold text-[10px] leading-tight text-white line-clamp-2">
+                    <p className="font-bold text-xs leading-tight text-white line-clamp-2">
                       {p.title || `Post #${i + 1}`}
                     </p>
                     {p.conceptHook && (
@@ -305,13 +306,13 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                 )}
 
                 {/* Hover Overlay with Instagram Engagement Simulation */}
-                <div className="absolute inset-0 bg-black/80 backdrop-blur-xs opacity-0 group-hover:opacity-100 flex flex-col justify-between p-2 text-white transition-opacity z-10">
+                <div className="absolute inset-0 bg-black/80 backdrop-blur-xs opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 flex flex-col justify-between p-2 text-white transition-opacity z-10">
                   <div className="flex items-center justify-between text-[8px] font-bold">
                     <span className="uppercase text-primary">{p.format || "POST"}</span>
                     
                   </div>
 
-                  <p className="text-[10px] font-bold leading-tight line-clamp-2 text-center text-white">
+                  <p className="text-xs font-bold leading-tight line-clamp-2 text-center text-white">
                     {p.title || "Post"}
                   </p>
 
@@ -351,7 +352,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
               className="relative aspect-square bg-neutral-900/40 border border-neutral-800/40 flex flex-col items-center justify-center text-neutral-600 gap-1"
             >
               <Plus className="h-4 w-4 opacity-30" />
-              <span className="text-[9px] font-mono opacity-30">Slot #{displayedGridSlice.length + padIdx + 1}</span>
+              <span className="text-xs font-mono opacity-30">Slot #{displayedGridSlice.length + padIdx + 1}</span>
             </div>
           ))}
         </div>

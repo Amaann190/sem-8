@@ -112,12 +112,14 @@
   --secondary-foreground: 262 20% 25%;
 
   --muted: 262 10% 96%;
-  --muted-foreground: 262 10% 50%;
+  /* 5.4:1 on the muted background (was 4.1:1, below the 4.5:1 AA minimum) */
+  --muted-foreground: 262 10% 42%;
 
   --accent: 262 15% 93%;
   --accent-foreground: 262 20% 25%;
 
-  --destructive: 4 86% 58%;
+  /* darkened so destructive text and white-on-destructive both pass 4.5:1 */
+  --destructive: 4 78% 44%;
   --destructive-foreground: 0 0% 100%;
 
   --input: 262 10% 91%;
@@ -205,7 +207,7 @@
   --popover-foreground: 262 10% 95%;
   --popover-border: 262 15% 20%;
 
-  --primary: 262 72% 65%;
+  --primary: 262 80% 72%;
   --primary-foreground: 262 20% 8%;
 
   --secondary: 262 18% 18%;
@@ -217,7 +219,7 @@
   --accent: 262 18% 18%;
   --accent-foreground: 262 10% 88%;
 
-  --destructive: 4 75% 55%;
+  --destructive: 4 82% 62%;
   --destructive-foreground: 0 0% 100%;
 
   --input: 262 15% 22%;
@@ -244,8 +246,39 @@
     @apply border-border;
   }
 
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
   body {
     @apply font-sans antialiased bg-background text-foreground;
+    /* no sideways page scroll on a phone: wide content scrolls inside its own container */
+    overflow-x: hidden;
+  }
+
+  /* Touch targets: on phones every button and form control is at least 40 px tall (WCAG 2.5.8 asks 24 px, the
+     common mobile guideline is 40-48). Checkboxes, radios and switches keep their own size and get a larger hit
+     area from their ::after; opt a dense control out with data-touch="compact". */
+  @media (max-width: 767px) {
+    button:not([role="checkbox"]):not([role="switch"]):not([role="radio"]):not([data-touch="compact"]):not([role="menuitem"]):not([role="option"]),
+    [role="button"]:not([data-touch="compact"]),
+    [role="tab"]:not([data-touch="compact"]),
+    select,
+    input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="file"]),
+    textarea {
+      min-height: 2.5rem;
+    }
+    button:not([role="checkbox"]):not([role="switch"]):not([role="radio"]):not([data-touch="compact"]):not([role="menuitem"]):not([role="option"]):empty,
+    button:not([role="checkbox"]):not([role="switch"]):not([role="radio"]):not([data-touch="compact"]):has(> svg:only-child) {
+      min-width: 2.5rem;
+    }
+  }
+
+  /* Visible keyboard focus everywhere (components with their own ring keep it). */
+  :where(a, button, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
 
   /* Date, Time & Calendar Native Picker Theme Adaptation & Contrast */
@@ -492,5 +525,17 @@
   .border.active-elevate-2:not(.no-active-interaction-elevate)::after,
   .border.hover-elevate:not(.no-hover-interaction-elevate)::after {
     inset: -1px;
+  }
+}
+
+/* Respect the operating-system "reduce motion" setting: no animations or transitions, no smooth scroll. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

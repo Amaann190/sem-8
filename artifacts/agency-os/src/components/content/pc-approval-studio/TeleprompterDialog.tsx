@@ -35,7 +35,7 @@ export function TeleprompterDialog({ open, onOpenChange }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl max-h-[90vh] bg-black text-white border-slate-800 flex flex-col p-6">
+      <DialogContent className="sm:max-w-4xl max-h-[90dvh] bg-black text-white border-slate-800 flex flex-col p-6">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Film className="h-5 w-5 text-amber-500" />
@@ -46,7 +46,7 @@ export function TeleprompterDialog({ open, onOpenChange }: Props) {
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2 text-xs">
               <span>Speed:</span>
-              <input
+              <input aria-label="Scroll speed"
                 type="range"
                 min="1"
                 max="5"
@@ -58,7 +58,7 @@ export function TeleprompterDialog({ open, onOpenChange }: Props) {
 
             <div className="flex items-center gap-2 text-xs">
               <span>Size:</span>
-              <input
+              <input aria-label="Font size"
                 type="range"
                 min="20"
                 max="60"

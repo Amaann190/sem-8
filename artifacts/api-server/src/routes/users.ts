@@ -8,7 +8,7 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
 import { syncUserEmployeeAndRole } from "../services/userService";
-import { parsePagination, setTotalCount } from "../lib/pagination";
+import { parsePagination, setTotalCount, MAX_PAGE_SIZE } from "../lib/pagination";
 import { isRootUser, countOtherActiveRoots, normalizeRoleName, ROLE_NAME_PATTERN, isElevatedRoleName } from "../lib/userGuards";
 import { validateBody } from "../middleware/validate";
 import { CreateUserBody, UpdateUserBody } from "@workspace/api-zod";
@@ -73,7 +73,7 @@ function parseModules(row: any) {
 router.get("/audit-logs", requirePermission("users.view"), asyncHandler(async (req, res) => {
   // Newest first. Default page is 100 rows (as before), `limit` is capped at 500, `offset` pages further back,
   // and `X-Total-Count` carries the number of audit rows.
-  const page = parsePagination(req, { defaultLimit: 100, maxLimit: 500 });
+  const page = parsePagination(req, { defaultLimit: 100, maxLimit: MAX_PAGE_SIZE });
   const [logs, [{ total }]] = await Promise.all([
     db.select().from(auditLogsTable).orderBy(desc(auditLogsTable.createdAt), desc(auditLogsTable.id)).limit(page.limit).offset(page.offset),
     db.select({ total: sql<number>`count(*)::int` }).from(auditLogsTable),

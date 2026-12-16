@@ -122,7 +122,7 @@ export function MediaLightbox({
       <DialogContent
         className={cn(
           "max-w-4xl w-[95vw] p-0 flex flex-col bg-background/95 backdrop-blur-md border border-border/80 shadow-2xl transition-all duration-200 overflow-hidden",
-          isFullScreen ? "max-w-[98vw] h-[96vh]" : "max-h-[92vh] h-[85vh]"
+          isFullScreen ? "max-w-[98vw] h-[96dvh]" : "max-h-[92dvh] h-[85dvh]"
         )}
       >
         <DialogDescription className="sr-only">
@@ -147,7 +147,7 @@ export function MediaLightbox({
               <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
                 <span className="truncate max-w-[200px]">{displayFilename}</span>
                 {items.length > 1 && (
-                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 font-mono">
+                  <Badge variant="outline" className="text-xs px-1.5 py-0 h-4 font-mono">
                     {currentIndex + 1} of {items.length}
                   </Badge>
                 )}
@@ -160,7 +160,7 @@ export function MediaLightbox({
           <div className="flex items-center gap-1.5 shrink-0 pr-6">
             {isImage && (
               <div className="hidden sm:flex items-center gap-1 bg-muted/60 rounded-md p-0.5 border border-border/50">
-                <Button
+                <Button aria-label="Zoom Out"
                   size="icon"
                   variant="ghost"
                   className="h-7 w-7 text-muted-foreground hover:text-foreground"
@@ -173,12 +173,12 @@ export function MediaLightbox({
                 <button
                   type="button"
                   onClick={handleResetZoom}
-                  className="text-[10px] font-mono px-1.5 py-0.5 rounded text-muted-foreground hover:text-foreground"
+                  className="text-xs font-mono px-1.5 py-0.5 rounded text-muted-foreground hover:text-foreground"
                   title="Reset Zoom"
                 >
                   {Math.round(zoom * 100)}%
                 </button>
-                <Button
+                <Button aria-label="Zoom In"
                   size="icon"
                   variant="ghost"
                   className="h-7 w-7 text-muted-foreground hover:text-foreground"
@@ -191,7 +191,7 @@ export function MediaLightbox({
               </div>
             )}
 
-            <Button
+            <Button aria-label={isFullScreen ? "Exit fullscreen" : "Fullscreen"}
               size="icon"
               variant="ghost"
               className="h-7 w-7 text-muted-foreground hover:text-foreground hidden sm:flex"
@@ -229,7 +229,7 @@ export function MediaLightbox({
         <div className="relative flex-1 bg-black/90 flex items-center justify-center overflow-auto p-4 select-none min-h-0">
           {items.length > 1 && (
             <>
-              <Button
+              <Button aria-label="Previous media (Left Arrow)"
                 size="icon"
                 variant="ghost"
                 className="absolute left-3 top-1/2 -translate-y-1/2 z-20 h-10 w-10 rounded-full bg-black/50 hover:bg-black/80 text-white border border-white/20 shadow-lg disabled:opacity-20"
@@ -239,7 +239,7 @@ export function MediaLightbox({
               >
                 <ChevronLeft className="h-6 w-6" />
               </Button>
-              <Button
+              <Button aria-label="Next media (Right Arrow)"
                 size="icon"
                 variant="ghost"
                 className="absolute right-3 top-1/2 -translate-y-1/2 z-20 h-10 w-10 rounded-full bg-black/50 hover:bg-black/80 text-white border border-white/20 shadow-lg disabled:opacity-20"
@@ -357,7 +357,7 @@ export function MediaLightbox({
                     onApprove();
                     onOpenChange(false);
                   }}
-                  className="h-8 text-xs px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 shadow-sm"
+                  className="h-8 text-xs px-3 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold gap-1.5 shadow-sm"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Complete Task
                 </Button>

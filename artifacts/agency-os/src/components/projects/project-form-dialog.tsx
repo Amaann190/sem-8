@@ -105,7 +105,7 @@ export function ProjectFormDialog({
         <form onSubmit={handleSubmit(submit)} className="space-y-4 mt-2">
           <div className="space-y-1.5">
             <Label>Project Name</Label>
-            <Input
+            <Input aria-label="Project Name"
               {...register("name", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })}
               placeholder="Website Redesign"
               data-testid="project-name"
@@ -114,7 +114,7 @@ export function ProjectFormDialog({
             {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Client</Label>
               <Controller
@@ -122,7 +122,7 @@ export function ProjectFormDialog({
                 name="clientId"
                 render={({ field }) => (
                   <Select value={field.value || "none"} onValueChange={(val) => field.onChange(val === "none" ? "" : val)}>
-                    <SelectTrigger><SelectValue placeholder="Select client" /></SelectTrigger>
+                    <SelectTrigger aria-label="Client"><SelectValue placeholder="Select client" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">No client</SelectItem>
                       {clients.map((c) => (
@@ -141,7 +141,7 @@ export function ProjectFormDialog({
                 name="assignedTo"
                 render={({ field }) => (
                   <Select value={field.value || "none"} onValueChange={(val) => field.onChange(val === "none" ? "" : val)}>
-                    <SelectTrigger><SelectValue placeholder="Assign employee" /></SelectTrigger>
+                    <SelectTrigger aria-label="Primary Assignee"><SelectValue placeholder="Assign employee" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">Unassigned</SelectItem>
                       {users.map((u) => (
@@ -164,12 +164,12 @@ export function ProjectFormDialog({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Status</Label>
               <Controller control={control} name="status" render={({ field }) => (
                 <Select value={field.value ?? "NOT_STARTED"} onValueChange={field.onChange}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(STATUS_CONFIG).map(([k, v]) => (
                       <SelectItem key={k} value={k}>{v.label}</SelectItem>
@@ -182,7 +182,7 @@ export function ProjectFormDialog({
               <Label>Priority</Label>
               <Controller control={control} name="priority" render={({ field }) => (
                 <Select value={field.value ?? "MEDIUM"} onValueChange={field.onChange}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="LOW">Low</SelectItem>
                     <SelectItem value="MEDIUM">Medium</SelectItem>
@@ -194,14 +194,14 @@ export function ProjectFormDialog({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Start Date</Label>
-              <Input {...register("startDate", { deps: ["dueDate"] })} type="date" />
+              <Input aria-label="Start Date" {...register("startDate", { deps: ["dueDate"] })} type="date" />
             </div>
             <div className="space-y-1.5">
               <Label>Due Date</Label>
-              <Input
+              <Input aria-label="Due Date"
                 {...register("dueDate", { validate: (v) => validateProjectDates(getValues("startDate"), v) ?? true })}
                 type="date"
                 aria-invalid={!!errors.dueDate}
@@ -213,12 +213,12 @@ export function ProjectFormDialog({
 
           <div className="space-y-1.5">
             <Label>Assignment Description / Notes for Employee</Label>
-            <Textarea {...register("assignmentDescription")} rows={2} placeholder="Scope, requirements, or special instructions for the assigned employee..." />
+            <Textarea aria-label="Assignment Description / Notes for Employee" {...register("assignmentDescription")} rows={2} placeholder="Scope, requirements, or special instructions for the assigned employee..." />
           </div>
 
           <div className="space-y-1.5">
             <Label>General Description</Label>
-            <Textarea {...register("description")} rows={2} placeholder="General project overview..." />
+            <Textarea aria-label="General Description" {...register("description")} rows={2} placeholder="General project overview..." />
           </div>
 
           <DialogFooter>

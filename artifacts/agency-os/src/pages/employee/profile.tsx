@@ -93,7 +93,7 @@ export default function EmployeeProfilePage() {
               <h3 className="text-lg font-bold text-foreground">{user?.name}</h3>
               <p className="text-xs text-muted-foreground">{user?.email}</p>
               <div className="flex items-center gap-2 pt-1">
-                <Badge variant="outline" className="text-[10px] font-semibold bg-primary/10 text-primary">
+                <Badge variant="outline" className="text-xs font-semibold bg-primary/10 text-primary">
                   {user?.systemRole || "EMPLOYEE"}
                 </Badge>
               </div>
@@ -116,7 +116,7 @@ export default function EmployeeProfilePage() {
           <form onSubmit={handleChangePassword} className="space-y-4 max-w-md">
             <div>
               <Label className="text-xs font-semibold">Current Password</Label>
-              <Input
+              <Input aria-label="Current Password"
                 type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
@@ -126,7 +126,7 @@ export default function EmployeeProfilePage() {
             </div>
             <div>
               <Label className="text-xs font-semibold">New Password</Label>
-              <Input
+              <Input aria-label="New Password"
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -136,7 +136,7 @@ export default function EmployeeProfilePage() {
             </div>
             <div>
               <Label className="text-xs font-semibold">Confirm New Password</Label>
-              <Input
+              <Input aria-label="Confirm New Password"
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}

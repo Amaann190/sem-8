@@ -8,7 +8,7 @@ import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { assertOneOf } from "../lib/stateMachine";
-import { parsePagination, setTotalCount } from "../lib/pagination";
+import { parsePagination, setTotalCount, MAX_PAGE_SIZE } from "../lib/pagination";
 
 const router = Router();
 
@@ -58,7 +58,7 @@ router.get("/", asyncHandler(async (req, res) => {
 
   // Without `limit` the old default (100, max 200) applies. `limit`/`offset` (or `page`) select a slice and
   // `X-Total-Count` always carries the number of rows matching the filters.
-  const page = parsePagination(req, { defaultLimit: 100, maxLimit: 200 });
+  const page = parsePagination(req, { defaultLimit: 100, maxLimit: MAX_PAGE_SIZE });
   const where = and(...conditions);
 
   const [userNotifications, [{ total }], [{ unread }]] = await Promise.all([

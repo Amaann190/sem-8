@@ -42,7 +42,7 @@ export function ReportCard({
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <ReportStatusBadge status={report.status} />
-            <Badge variant="outline" className="font-mono text-[11px] px-2 py-0.5 border-border">
+            <Badge variant="outline" className="font-mono text-xs px-2 py-0.5 border-border">
               v{report.currentVersion}
             </Badge>
           </div>
@@ -50,29 +50,29 @@ export function ReportCard({
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-muted/30 p-3.5 rounded-xl border border-border/60 text-xs">
           <div>
-            <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-bold">Reporting Period</span>
+            <span className="text-muted-foreground block text-xs uppercase tracking-wider font-bold">Reporting Period</span>
             <span className="font-semibold text-foreground text-xs block mt-0.5">{report.period || "Monthly"}</span>
           </div>
           <div>
-            <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-bold">Projects Logged</span>
+            <span className="text-muted-foreground block text-xs uppercase tracking-wider font-bold">Projects Logged</span>
             <span className="font-semibold text-foreground text-xs block mt-0.5">{projectCount} projects</span>
           </div>
           <div>
-            <span className="text-muted-foreground block text-[10px] uppercase tracking-wider font-bold">Clients Handled</span>
+            <span className="text-muted-foreground block text-xs uppercase tracking-wider font-bold">Clients Handled</span>
             <span className="font-semibold text-foreground text-xs block mt-0.5 truncate">{report.clientHandled || "N/A"}</span>
           </div>
         </div>
 
         {report.reopenRequested && (
           <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 font-medium text-xs flex items-center gap-2">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
             <span className="truncate">Reopen requested: &quot;{report.reopenReason}&quot;</span>
           </div>
         )}
 
         {report.status === REPORT_STATUS.NEEDS_CHANGES && report.managerFeedback && (
           <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs flex items-start gap-2">
-            <MessageSquare className="h-3.5 w-3.5 shrink-0 text-amber-500 mt-0.5" />
+            <MessageSquare className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400 mt-0.5" />
             <div className="line-clamp-2">
               <strong className="font-semibold">Manager Feedback:</strong> {report.managerFeedback}
             </div>

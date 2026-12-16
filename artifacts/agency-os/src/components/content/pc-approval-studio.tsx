@@ -191,7 +191,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
 
   return (
     <StudioContext.Provider value={studio}>
-      <div className="flex flex-col h-[calc(100vh-8.5rem)] min-h-[600px] bg-background border rounded-xl overflow-hidden shadow-xs">
+      <div className="flex flex-col h-[calc(100dvh-8.5rem)] min-h-[600px] bg-background border rounded-xl overflow-hidden shadow-xs">
         {/* Hidden file input for Replace Cut and Browse Local File */}
         <input
           type="file"

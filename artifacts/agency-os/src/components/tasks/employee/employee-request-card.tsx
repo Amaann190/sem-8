@@ -27,7 +27,7 @@ export function EmployeeRequestCard({ task, busy, onEdit, onDelete }: Props) {
           <div className="space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <TaskApprovalBadge status={task.approvalStatus} pendingLabel="Pending Approval" />
-              <Badge variant="outline" className={cn("text-[9px] px-1.5 py-0 uppercase font-semibold", pc.className)}>
+              <Badge variant="outline" className={cn("text-xs px-1.5 py-0 uppercase font-semibold", pc.className)}>
                 {pc.label}
               </Badge>
             </div>
@@ -37,10 +37,10 @@ export function EmployeeRequestCard({ task, busy, onEdit, onDelete }: Props) {
           {/* Edit & Delete actions ONLY on Pending Requests */}
           {isPending && (
             <div className="flex items-center gap-0.5 shrink-0">
-              <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => onEdit(task)}>
+              <Button aria-label="Edit request" size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => onEdit(task)}>
                 <Edit3 className="h-3.5 w-3.5" />
               </Button>
-              <Button
+              <Button aria-label="Delete request"
                 size="icon"
                 variant="ghost"
                 disabled={busy}
@@ -59,7 +59,7 @@ export function EmployeeRequestCard({ task, busy, onEdit, onDelete }: Props) {
           </p>
         )}
 
-        <div className="space-y-1 text-[11px] text-muted-foreground border-t border-border/40 pt-2">
+        <div className="space-y-1 text-xs text-muted-foreground border-t border-border/40 pt-2">
           {task.projectName && (
             <p className="flex items-center gap-1.5 flex-wrap">
               <span className="font-semibold text-foreground">Project:</span> {task.projectName}
@@ -78,14 +78,14 @@ export function EmployeeRequestCard({ task, busy, onEdit, onDelete }: Props) {
           {/* Rejection Remarks display */}
           {task.approvalStatus === "REJECTED" && task.rejectionReason && (
             <div className="mt-2.5 p-2 rounded-lg bg-rose-50/50 dark:bg-rose-950/10 border border-rose-100 dark:border-rose-950 text-rose-700 dark:text-rose-300">
-              <span className="font-bold block text-[10px] uppercase tracking-wider mb-0.5">Rejection remarks:</span>
+              <span className="font-bold block text-xs uppercase tracking-wider mb-0.5">Rejection remarks:</span>
               {task.rejectionReason}
             </div>
           )}
 
           {/* Admin approval info */}
           {(task.approvalStatus === "APPROVED" || task.approvalStatus === "MODIFIED") && task.approvedByName && (
-            <p className="text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
+            <p className="text-emerald-700 dark:text-emerald-400 font-semibold mt-1">
               Approved by {task.approvedByName} {task.approvedAt ? `on ${formatTaskDateTime(task.approvedAt, false)}` : ""}
             </p>
           )}

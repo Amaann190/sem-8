@@ -7,6 +7,7 @@ import {
 } from "../content-constants";
 import { isRevisionPost } from "./filter-posts";
 import { postDisplayLabel, type ClientChoice, type LightboxState, type UserOption } from "./types";
+import { clickable } from "@/lib/a11y";
 
 interface Props {
   currentMonth: Date;
@@ -50,13 +51,13 @@ export function ContentCalendarView({
                 "min-h-28 border-b border-r border-border p-1.5 cursor-pointer transition-colors group relative flex flex-col justify-between",
                 hasPosts ? "hover:bg-primary/5" : "hover:bg-muted/30"
               )}
-              onClick={() => {
+              {...clickable(() => {
                 if (hasPosts) {
                   onOpenDay(dateStr);
                 } else if (canManage) {
                   onCreateOn(dateStr);
                 }
-              }}
+              })}
               title={hasPosts ? `Click date to view all ${dayPosts.length} posts for this day` : canManage ? "Click to schedule post" : ""}
             >
               <div>
@@ -88,21 +89,21 @@ export function ContentCalendarView({
                           e.stopPropagation();
                           onOpenDay(dateStr);
                         }}
-                        className="text-[9px] px-1.5 py-0 rounded-full font-bold bg-primary/15 hover:bg-primary text-primary hover:text-primary-foreground transition-colors cursor-pointer shadow-2xs"
+                        className="text-xs px-1.5 py-0 rounded-full font-bold bg-primary/15 hover:bg-primary text-primary hover:text-primary-foreground transition-colors cursor-pointer shadow-2xs"
                       >
                         {dayPosts.length}
                       </button>
                     )}
                   </div>
                   {canManage && (
-                    <button
+                    <button aria-label="Schedule new post for this day"
                       type="button"
                       title="Schedule new post for this day"
                       onClick={(e) => {
                         e.stopPropagation();
                         onCreateOn(dateStr);
                       }}
-                      className="h-4 w-4 rounded flex items-center justify-center hover:bg-primary/20 text-muted-foreground hover:text-primary opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="h-4 w-4 rounded flex items-center justify-center hover:bg-primary/20 text-muted-foreground hover:text-primary opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
                     >
                       <Plus className="h-3 w-3" />
                     </button>
@@ -128,7 +129,7 @@ export function ContentCalendarView({
                       <div
                         key={p.id}
                         className={cn(
-                          "h-6 flex items-center gap-1.5 text-[10px] rounded-md px-1.5 py-0 truncate cursor-pointer transition-colors border group/item",
+                          "h-6 flex items-center gap-1.5 text-xs rounded-md px-1.5 py-0 truncate cursor-pointer transition-colors border group/item",
                           isRevision
                             ? "bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950 dark:text-amber-200 font-semibold"
                             : isPublished
@@ -137,12 +138,12 @@ export function ContentCalendarView({
                             ? "bg-sky-500/12 text-sky-900 dark:text-sky-200 border-sky-500/30 hover:bg-sky-500/20"
                             : "bg-primary/10 border-primary/20 hover:bg-primary/20"
                         )}
-                        onClick={(e) => { e.stopPropagation(); onOpen(p); }}
+                        {...clickable((e) => { e.stopPropagation(); onOpen(p); })}
                       >
                         {isRevision ? (
-                          <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0" />
+                          <AlertTriangle className="h-3 w-3 text-amber-700 dark:text-amber-400 shrink-0" />
                         ) : isPublished ? (
-                          <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                          <CheckCircle2 className="h-3 w-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
                         ) : (
                           PLATFORM_ICON[p.platform ?? "INSTAGRAM"]
                         )}
@@ -178,10 +179,10 @@ export function ContentCalendarView({
                             assignedUser ? (
                               <div
                                 title={`Assigned to: ${assignedUser.name} (Click to reassign)`}
-                                className="h-4 min-w-4 px-1 rounded-full bg-primary/20 hover:bg-primary/30 text-primary font-bold text-[9px] flex items-center justify-center shrink-0 border border-primary/30 relative cursor-pointer"
+                                className="h-4 min-w-4 px-1 rounded-full bg-primary/20 hover:bg-primary/30 text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-primary/30 relative cursor-pointer"
                               >
                                 <span>{assigneeInitials}</span>
-                                <select
+                                <select aria-label="Change assignee"
                                   value={p.assigneeId || "none"}
                                   onChange={(e) => onAssign(p.id, e.target.value)}
                                   className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
@@ -198,10 +199,10 @@ export function ContentCalendarView({
                             ) : (
                               <div
                                 title="Click to assign team member"
-                                className="h-4 w-4 rounded-full bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center opacity-0 group-hover/item:opacity-100 relative cursor-pointer transition-opacity"
+                                className="h-4 w-4 rounded-full bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center opacity-0 group-hover/item:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 relative cursor-pointer transition-opacity"
                               >
                                 <UserPlus className="h-2.5 w-2.5" />
-                                <select
+                                <select aria-label="Assign post"
                                   value="none"
                                   onChange={(e) => onAssign(p.id, e.target.value)}
                                   className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
@@ -220,7 +221,7 @@ export function ContentCalendarView({
                             assignedUser ? (
                               <div
                                 title={`Assigned to: ${assignedUser.name}`}
-                                className="h-4 min-w-4 px-1 rounded-full bg-primary/20 text-primary font-bold text-[9px] flex items-center justify-center shrink-0 border border-primary/30 pointer-events-none select-none"
+                                className="h-4 min-w-4 px-1 rounded-full bg-primary/20 text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-primary/30 pointer-events-none select-none"
                               >
                                 <span>{assigneeInitials}</span>
                               </div>
@@ -229,7 +230,7 @@ export function ContentCalendarView({
                         </div>
 
                         {pFileUrl && (
-                          <button
+                          <button aria-label="Download deliverable file"
                             type="button"
                             title="Download deliverable file"
                             className="h-4 w-4 rounded flex items-center justify-center text-primary/80 hover:text-primary hover:bg-primary/20 transition-colors shrink-0"
@@ -251,11 +252,11 @@ export function ContentCalendarView({
                         e.stopPropagation();
                         onOpenDay(dateStr);
                       }}
-                      className="w-full text-left flex items-center justify-between text-[10px] font-bold text-primary hover:text-primary-foreground hover:bg-primary bg-primary/15 border border-primary/30 px-2 py-1 rounded-md transition-all cursor-pointer group/more shadow-2xs mt-1"
+                      className="w-full text-left flex items-center justify-between text-xs font-bold text-primary hover:text-primary-foreground hover:bg-primary bg-primary/15 border border-primary/30 px-2 py-1 rounded-md transition-all cursor-pointer group/more shadow-2xs mt-1"
                       title={`Click to view all ${dayPosts.length} posts for this day`}
                     >
                       <span>+{dayPosts.length - 3} more</span>
-                      <span className="text-[9px] font-bold underline group-hover/more:text-primary-foreground">
+                      <span className="text-xs font-bold underline group-hover/more:text-primary-foreground">
                         View all ({dayPosts.length})
                       </span>
                     </button>

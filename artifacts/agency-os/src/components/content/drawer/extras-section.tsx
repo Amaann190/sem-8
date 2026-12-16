@@ -33,13 +33,13 @@ export function ExtrasSection({ draft, setField, canManage }: Props) {
     {/* Flag & Status Control */}
     <div className="bg-card border border-border rounded-xl p-4 flex items-center justify-between">
       <div className="flex items-center gap-2.5">
-        <RotateCcw className="h-4 w-4 text-amber-500 shrink-0" />
+        <RotateCcw className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" />
         <div>
           <p className="text-sm font-semibold">Needs Revision Flag</p>
           <p className="text-xs text-muted-foreground">Flag this post for pending revisions or team attention</p>
         </div>
       </div>
-      <Switch
+      <Switch aria-label="Needs revision flag"
         disabled={!canManage}
         checked={isNeedsRevision(draft.needsRevision)}
         onCheckedChange={(v) => setField("needsRevision", v)}
@@ -62,9 +62,9 @@ export function ExtrasSection({ draft, setField, canManage }: Props) {
         <div className="space-y-2">
           {draft.customProperties.map((prop, i) => (
             <div key={i} className="flex items-center gap-2">
-              <Input className="h-8 text-xs" placeholder="Property name" value={prop.key} onChange={(e) => updateCustomProp(i, "key", e.target.value)} />
-              <Input className="h-8 text-xs" placeholder="Value" value={prop.value} onChange={(e) => updateCustomProp(i, "value", e.target.value)} />
-              <button className="shrink-0 text-muted-foreground hover:text-destructive transition-colors p-1" onClick={() => removeCustomProp(i)}>
+              <Input aria-label="Property name" className="h-8 text-xs" placeholder="Property name" value={prop.key} onChange={(e) => updateCustomProp(i, "key", e.target.value)} />
+              <Input aria-label="Value" className="h-8 text-xs" placeholder="Value" value={prop.value} onChange={(e) => updateCustomProp(i, "value", e.target.value)} />
+              <button aria-label="Remove property" className="shrink-0 text-muted-foreground hover:text-destructive transition-colors p-1" onClick={() => removeCustomProp(i)}>
                 <X className="h-4 w-4" />
               </button>
             </div>

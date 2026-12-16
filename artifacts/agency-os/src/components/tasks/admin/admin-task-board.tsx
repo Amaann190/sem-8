@@ -53,11 +53,11 @@ export function AdminTaskBoard({
             <div className="flex items-center justify-between px-3 py-2.5 bg-card/60 border-b border-border/50">
               <div className="flex items-center gap-2">
                 <p className="text-sm font-semibold">{col.label}</p>
-                <span className="inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full bg-muted text-[11px] font-semibold text-muted-foreground">
+                <span className="inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full bg-muted text-xs font-semibold text-muted-foreground">
                   {doneHidden ? `${completedCount} hidden` : colTasks.length}
                 </span>
               </div>
-              <Button
+              <Button aria-label="Add task to this column"
                 size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-foreground"
                 onClick={() => onAdd(col.key)}
               >
@@ -89,19 +89,19 @@ export function AdminTaskBoard({
                   <EyeOff className="h-5 w-5 opacity-40 text-muted-foreground" />
                   <div>
                     <p className="text-xs font-semibold text-foreground">Completed Tasks Hidden</p>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                    <p className="text-xs text-muted-foreground mt-0.5">
                       {completedCount} task{completedCount === 1 ? "" : "s"} marked as done
                     </p>
                   </div>
-                  <Button size="sm" variant="outline" className="h-6 text-[10px] px-2 font-semibold" onClick={onShowCompleted}>
+                  <Button size="sm" variant="outline" className="h-6 text-xs px-2 font-semibold" onClick={onShowCompleted}>
                     <Eye className="h-2.5 w-2.5 mr-1" /> Show Done
                   </Button>
                 </div>
               ) : colTasks.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-8 text-muted-foreground/40">
+                <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
                   <CheckSquare className="h-6 w-6 mb-1.5" />
                   <p className="text-xs font-medium">No tasks</p>
-                  <p className="text-[10px] mt-0.5">Drag here or click +</p>
+                  <p className="text-xs mt-0.5">Drag here or click +</p>
                 </div>
               ) : null}
             </div>

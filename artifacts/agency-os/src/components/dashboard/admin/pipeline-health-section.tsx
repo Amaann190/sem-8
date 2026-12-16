@@ -43,10 +43,10 @@ export function PipelineAndHealthSection({ stats, navigate }: { stats: AdminStat
                       <div className="flex items-center gap-2">
                         <span className="h-2 w-2 rounded-full bg-primary/40 group-hover:bg-primary transition-colors" />
                         <span className="text-xs font-semibold text-foreground">{stage.label}</span>
-                        <Badge variant="secondary" className="text-[9px] px-1.5 py-0 h-4">{stage.count} lead{stage.count !== 1 ? "s" : ""}</Badge>
+                        <Badge variant="secondary" className="text-xs px-1.5 py-0 h-4">{stage.count} lead{stage.count !== 1 ? "s" : ""}</Badge>
                       </div>
                       {(stage.value ?? 0) > 0 && (
-                        <span className="text-xs font-bold text-emerald-500">
+                        <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
                           ₹{(stage.value ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
                         </span>
                       )}

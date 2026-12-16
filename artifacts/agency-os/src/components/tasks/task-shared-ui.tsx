@@ -11,7 +11,7 @@ export function DescriptionTooltip({ description, children }: { description?: st
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent className="z-50 bg-slate-900 border border-slate-800 text-slate-100 dark:bg-slate-950 dark:border-slate-850 p-3 max-w-sm whitespace-pre-wrap rounded-lg shadow-xl leading-relaxed text-xs font-normal">
-        <div className="font-semibold text-slate-400 mb-1 border-b border-slate-800 pb-1">Description</div>
+        <div className="font-semibold text-slate-600 dark:text-slate-400 mb-1 border-b border-slate-800 pb-1">Description</div>
         {description}
       </TooltipContent>
     </Tooltip>
@@ -38,7 +38,7 @@ export function TaskApprovalBadge({ status, pendingLabel = "Pending" }: { status
 export function TaskLoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="flex flex-col items-center justify-center gap-2 py-12 text-center border border-dashed border-rose-300 rounded-xl bg-rose-50/40 dark:bg-rose-950/10">
-      <AlertCircle className="h-8 w-8 text-rose-500" />
+      <AlertCircle className="h-8 w-8 text-rose-600 dark:text-rose-400" />
       <p className="text-sm font-semibold text-foreground">Could not load tasks</p>
       <p className="text-xs text-muted-foreground max-w-md">{message}</p>
       <Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>

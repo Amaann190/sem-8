@@ -17,7 +17,7 @@ export function AdminStatChips({ counts }: { counts: TaskCounts }) {
         <div key={label} className={cn("bg-card border border-l-[3px] rounded-xl p-4 scale-hover shadow-xs", accent)}>
           <div className="flex items-start justify-between">
             <div>
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</p>
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{label}</p>
               <p className="text-2xl font-bold font-heading mt-1">{value}</p>
             </div>
             <div className="p-2 rounded-xl bg-primary/10 text-primary shrink-0">{icon}</div>

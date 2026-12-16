@@ -34,6 +34,7 @@ import { cn, formatDateOnly, extractClientFields } from "@/lib/utils";
 import { ENABLE_PROPOSALS } from "@/lib/constants";
 import { apiJson } from "@/lib/api-fetch";
 import { serverMessage } from "@/lib/server-error";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 const STATUS_MAP: Record<string, string> = {
   NOT_STARTED: "Not Started",
@@ -52,18 +53,18 @@ const INV_STATUS_MAP: Record<string, { label: string; variant: "default" | "seco
 };
 
 const HEALTH_MAP: Record<string, { label: string; className: string }> = {
-  GREEN: { label: "Healthy", className: "bg-emerald-100 text-emerald-700 border-emerald-200" },
-  YELLOW: { label: "At Risk", className: "bg-amber-100 text-amber-700 border-amber-200" },
-  RED: { label: "Critical", className: "bg-rose-100 text-rose-700 border-rose-200" },
+  GREEN: { label: "Healthy", className: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
+  YELLOW: { label: "At Risk", className: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" },
+  RED: { label: "Critical", className: "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30" },
 };
 
 const ACTIVITY_TYPES = [
-  { value: "NOTE", label: "Note", icon: MessageSquare, color: "text-blue-500" },
-  { value: "CALL", label: "Call", icon: PhoneIcon, color: "text-green-500" },
-  { value: "EMAIL", label: "Email", icon: MailIcon, color: "text-purple-500" },
-  { value: "MEETING", label: "Meeting", icon: Calendar, color: "text-orange-500" },
-  ...(ENABLE_PROPOSALS ? [{ value: "PROPOSAL", label: "Proposal", icon: FileText, color: "text-indigo-500" }] : []),
-  { value: "ISSUE", label: "Issue", icon: AlertCircle, color: "text-red-500" },
+  { value: "NOTE", label: "Note", icon: MessageSquare, color: "text-blue-600 dark:text-blue-400" },
+  { value: "CALL", label: "Call", icon: PhoneIcon, color: "text-green-700 dark:text-green-400" },
+  { value: "EMAIL", label: "Email", icon: MailIcon, color: "text-purple-600 dark:text-purple-400" },
+  { value: "MEETING", label: "Meeting", icon: Calendar, color: "text-orange-700 dark:text-orange-400" },
+  ...(ENABLE_PROPOSALS ? [{ value: "PROPOSAL", label: "Proposal", icon: FileText, color: "text-indigo-600 dark:text-indigo-400" }] : []),
+  { value: "ISSUE", label: "Issue", icon: AlertCircle, color: "text-red-600 dark:text-red-400" },
 ];
 
 function ActivityIcon({ type }: { type: string }) {
@@ -101,7 +102,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
 
   const [editDialogOpen, setEditDialogOpen] = useState(false);
 
-  const { data: client, isLoading } = useGetClient(id);
+  const { data: client, isLoading, isError: clientError, error: clientErr, refetch: refetchClient } = useGetClient(id);
   const { data: contracts } = useGetClientContracts(id, {
     query: { enabled: canViewFinance, queryKey: getGetClientContractsQueryKey(id) },
   });
@@ -203,6 +204,14 @@ export default function ClientDetailPage({ id }: { id: string }) {
     );
   }
 
+  if (clientError && !client) {
+    return (
+      <div className="p-6">
+        <LoadErrorState title="Could not load this client" error={clientErr} onRetry={() => void refetchClient()} />
+      </div>
+    );
+  }
+
   if (!client) {
     return (
       <div className="p-6">
@@ -253,8 +262,8 @@ export default function ClientDetailPage({ id }: { id: string }) {
             </div>
             {isAdmin && (
               <>
-                <button
-                  className="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
+                <button aria-label="Upload logo"
+                  className="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
                   onClick={() => fileRef.current?.click()}
                   disabled={uploading}
                   title="Upload logo"
@@ -328,31 +337,31 @@ export default function ClientDetailPage({ id }: { id: string }) {
                   <>
                     <div className="grid grid-cols-2 gap-3 bg-muted/30 p-3.5 rounded-xl border border-border/50 text-xs">
                       <div>
-                        <span className="text-muted-foreground block text-[10px] uppercase font-bold">Contact Person</span>
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">Contact Person</span>
                         <span className="font-semibold text-foreground">{client.contactPerson || "—"}</span>
                       </div>
                       <div>
-                        <span className="text-muted-foreground block text-[10px] uppercase font-bold">Billing Category</span>
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">Billing Category</span>
                         <span className="font-semibold text-foreground">{clientCategoryLabel(client.category)}</span>
                       </div>
                       <div>
-                        <span className="text-muted-foreground block text-[10px] uppercase font-bold">Email</span>
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">Email</span>
                         <span className="font-semibold text-foreground truncate block">{client.email || "—"}</span>
                       </div>
                       <div>
-                        <span className="text-muted-foreground block text-[10px] uppercase font-bold">Phone</span>
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">Phone</span>
                         <span className="font-semibold text-foreground">{client.phone || "—"}</span>
                       </div>
                       <div>
-                        <span className="text-muted-foreground block text-[10px] uppercase font-bold">Service</span>
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">Service</span>
                         <span className="font-semibold text-foreground">{parsed.serviceType}</span>
                       </div>
                       <div>
-                        <span className="text-muted-foreground block text-[10px] uppercase font-bold">Platforms</span>
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">Platforms</span>
                         <span className="font-semibold text-foreground">{parsed.platforms}</span>
                       </div>
                       <div className="col-span-2">
-                        <span className="text-muted-foreground block text-[10px] uppercase font-bold">Target Audience</span>
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">Target Audience</span>
                         <span className="font-semibold text-foreground">{parsed.targetAudience}</span>
                       </div>
                     </div>
@@ -371,7 +380,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                     )}
                     {client.socialHandles && (
                       <div className="flex items-center gap-2 text-muted-foreground text-xs">
-                        <Instagram className="h-4 w-4 text-pink-500 shrink-0" />
+                        <Instagram className="h-4 w-4 text-pink-700 dark:text-pink-400 shrink-0" />
                         <span>{client.socialHandles}</span>
                       </div>
                     )}
@@ -435,7 +444,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                           {log.description && (
                             <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{log.description}</p>
                           )}
-                          <p className="text-[10px] text-muted-foreground mt-1">
+                          <p className="text-xs text-muted-foreground mt-1">
                             {log.createdAt ? formatDistanceToNow(new Date(log.createdAt), { addSuffix: true }) : ""}
                           </p>
                         </div>
@@ -540,7 +549,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Type</label>
               <Select value={activityType} onValueChange={(v) => setActivityType(v ?? "NOTE")}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Type" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {ACTIVITY_TYPES.map(t => (
                     <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
@@ -550,7 +559,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Title</label>
-              <Input
+              <Input aria-label="Title"
                 className="w-full"
                 value={activityTitle}
                 onChange={e => setActivityTitle(e.target.value)}
@@ -559,7 +568,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Description (optional)</label>
-              <Textarea
+              <Textarea aria-label="Description (optional)"
                 className="w-full"
                 value={activityDesc}
                 onChange={e => setActivityDesc(e.target.value)}

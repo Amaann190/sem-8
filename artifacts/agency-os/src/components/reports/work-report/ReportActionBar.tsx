@@ -78,11 +78,11 @@ export function ReportActionBar({
 
         {canReviewReport(status, isManager, isOwner) && (
           <>
-            <Button variant="outline" size="sm" onClick={onRequestChanges} className="text-xs text-amber-600 border-amber-500/30 hover:bg-amber-500/10">
+            <Button variant="outline" size="sm" onClick={onRequestChanges} className="text-xs text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10">
               <MessageSquare className="h-3.5 w-3.5 mr-1" /> Request Changes
             </Button>
 
-            <Button size="sm" onClick={onApprove} disabled={pending.approve} className="bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold">
+            <Button size="sm" onClick={onApprove} disabled={pending.approve} className="bg-emerald-700 text-white hover:bg-emerald-800 text-xs font-semibold">
               <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Approve Report
             </Button>
           </>

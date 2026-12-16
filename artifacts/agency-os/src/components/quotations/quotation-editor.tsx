@@ -246,7 +246,7 @@ export function QuotationEditor({
                 name="currency"
                 render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger className="text-sm"><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label="Currency" className="text-sm"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {CURRENCIES.map((c) => (
 
@@ -260,7 +260,7 @@ export function QuotationEditor({
             </Field>
 
             <Field label="Valid Until">
-              <Input {...register("validUntil")} type="date" className="text-sm" />
+              <Input aria-label="Valid until" {...register("validUntil")} type="date" className="text-sm" />
             </Field>
           </div>
         </SectionCard>
@@ -288,7 +288,7 @@ export function QuotationEditor({
                       }
                     }}
                   >
-                    <SelectTrigger className="text-sm"><SelectValue placeholder="Choose a client" /></SelectTrigger>
+                    <SelectTrigger aria-label="Choose a client" className="text-sm"><SelectValue placeholder="Choose a client" /></SelectTrigger>
                     <SelectContent>
                       {(clients ?? []).map((c) => (
                         <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>
@@ -300,30 +300,30 @@ export function QuotationEditor({
             </Field>
 
             <Field label="Client Phone">
-              <Input {...register("clientPhone")} placeholder="+91 98765 43210" className="text-sm" />
+              <Input aria-label="Phone" {...register("clientPhone")} placeholder="+91 98765 43210" className="text-sm" />
             </Field>
 
             <Field label="Client Email">
-              <Input {...register("clientEmail")} type="email" placeholder="client@company.com" className="text-sm" />
+              <Input aria-label="Email" {...register("clientEmail")} type="email" placeholder="client@company.com" className="text-sm" />
             </Field>
 
             <Field label="Client GSTIN">
-              <Input {...register("clientGstin")} placeholder="15-character GSTIN" className="text-sm" />
+              <Input aria-label="GSTIN" {...register("clientGstin")} placeholder="15-character GSTIN" className="text-sm" />
             </Field>
 
             <Field label="Address">
-              <Input {...register("clientAddress")} placeholder="Street Address" className="text-sm" />
+              <Input aria-label="Street Address" {...register("clientAddress")} placeholder="Street Address" className="text-sm" />
             </Field>
 
-            <div className="grid grid-cols-3 gap-2 col-span-1 sm:col-span-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 col-span-1 sm:col-span-3">
               <Field label="City">
-                <Input {...register("clientCity")} placeholder="City" className="text-sm" />
+                <Input aria-label="City" {...register("clientCity")} placeholder="City" className="text-sm" />
               </Field>
               <Field label="State">
-                <Input {...register("clientState")} placeholder="State" className="text-sm" />
+                <Input aria-label="State" {...register("clientState")} placeholder="State" className="text-sm" />
               </Field>
               <Field label="PIN Code">
-                <Input {...register("clientPostalCode")} placeholder="PIN Code" className="text-sm" />
+                <Input aria-label="PIN Code" {...register("clientPostalCode")} placeholder="PIN Code" className="text-sm" />
               </Field>
             </div>
           </div>
@@ -331,13 +331,13 @@ export function QuotationEditor({
 
         <SectionCard icon={<Package className="h-4 w-4" />} title="Line Items">
           <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+            <table className="w-full min-w-[900px] text-xs text-left">
               <thead>
                 <tr className="border-b border-border text-muted-foreground font-semibold">
-                  <th className="py-2 pr-2">Item Name</th>
+                  <th className="py-2 pr-2 min-w-[200px]">Item Name</th>
                   <th className="py-2 pr-2 w-20">HSN/SAC</th>
                   <th className="py-2 pr-2 w-24">GST %</th>
-                  <th className="py-2 pr-2 w-16 text-right">Qty</th>
+                  <th className="py-2 pr-2 w-20 text-right">Qty</th>
                   <th className="py-2 pr-2 w-28 text-right">Rate</th>
                   <th className="py-2 pr-2 w-24 text-right">Amount</th>
                   {interState ? (
@@ -358,14 +358,14 @@ export function QuotationEditor({
                   return (
                     <tr key={field.id} className="group">
                       <td className="py-2 pr-2">
-                        <Input
+                        <Input aria-label="Item name"
                           {...register(`lineItems.${idx}.itemName`)}
                           placeholder="Item name"
                           className="text-xs h-8"
                         />
                       </td>
                       <td className="py-2 pr-2">
-                        <Input
+                        <Input aria-label="HSN or SAC code"
                           {...register(`lineItems.${idx}.hsnSac`)}
                           placeholder="9983"
                           className="text-xs h-8"
@@ -377,7 +377,7 @@ export function QuotationEditor({
                           name={`lineItems.${idx}.taxPercent`}
                           render={({ field: f }) => (
                             <Select value={String(f.value)} onValueChange={(v) => f.onChange(Number(v))}>
-                              <SelectTrigger className="text-xs h-8"><SelectValue /></SelectTrigger>
+                              <SelectTrigger aria-label="Tax percent" className="text-xs h-8"><SelectValue /></SelectTrigger>
                               <SelectContent>
                                 {GST_RATES.map((r) => (
                                   <SelectItem key={r} value={String(r)} className="text-xs">{r}%</SelectItem>
@@ -388,7 +388,7 @@ export function QuotationEditor({
                         />
                       </td>
                       <td className="py-2 pr-2">
-                        <Input
+                        <Input aria-label="Quantity"
                           {...register(`lineItems.${idx}.qty`, { valueAsNumber: true })}
                           type="number"
                           min={0}
@@ -397,7 +397,7 @@ export function QuotationEditor({
                         />
                       </td>
                       <td className="py-2 pr-2">
-                        <Input
+                        <Input aria-label="Unit price"
                           {...register(`lineItems.${idx}.unitPrice`, { valueAsNumber: true })}
                           type="number"
                           min={0}
@@ -426,11 +426,11 @@ export function QuotationEditor({
                         {symbol}{formatNumber(t.total)}
                       </td>
                       <td className="py-2">
-                        <Button
+                        <Button aria-label="Remove line item"
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="h-7 w-7 text-destructive opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
                           onClick={() => remove(idx)}
                           disabled={fields.length === 1}
                         >
@@ -464,7 +464,7 @@ export function QuotationEditor({
               <div className="flex items-center gap-2">
                 <span className="text-muted-foreground">Discount</span>
                 <div className="flex items-center gap-1">
-                  <Input
+                  <Input aria-label="Discount"
                     {...register("discount", { valueAsNumber: true })}
                     type="number"
                     min={0}
@@ -473,7 +473,7 @@ export function QuotationEditor({
                   />
                   <Controller control={control} name="discountType" render={({ field }) => (
                     <Select value={field.value} onValueChange={field.onChange}>
-                      <SelectTrigger className="text-xs h-7 w-20"><SelectValue /></SelectTrigger>
+                      <SelectTrigger aria-label="Discount type" className="text-xs h-7 w-20"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="AMOUNT" className="text-xs">Flat</SelectItem>
                         <SelectItem value="PERCENT" className="text-xs">%</SelectItem>
@@ -523,7 +523,7 @@ export function QuotationEditor({
         <SectionCard icon={<StickyNote className="h-4 w-4" />} title="Notes & Terms">
           <div className="space-y-4">
             <Field label="Notes">
-              <Textarea
+              <Textarea aria-label="Notes"
                 {...register("notes")}
                 placeholder="Any additional notes for the client…"
                 rows={3}
@@ -531,7 +531,7 @@ export function QuotationEditor({
               />
             </Field>
             <Field label="Terms & Conditions">
-              <Textarea
+              <Textarea aria-label="Terms and conditions"
                 {...register("termsAndConditions")}
                 placeholder="Payment terms, delivery details, validity period…"
                 rows={4}
@@ -543,7 +543,7 @@ export function QuotationEditor({
 
         <SectionCard icon={<PenLine className="h-4 w-4" />} title="Signature">
           <Field label="Authorised Signatory Name">
-            <Input {...register("signatureText")} placeholder="e.g. Director" className="text-sm max-w-xs" />
+            <Input aria-label="Designation" {...register("signatureText")} placeholder="e.g. Director" className="text-sm max-w-xs" />
           </Field>
         </SectionCard>
 

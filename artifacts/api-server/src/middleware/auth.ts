@@ -89,6 +89,10 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
       systemRole: usersTable.systemRole,
       role: usersTable.role,
       tokenVersion: usersTable.tokenVersion,
+      allowedModules: usersTable.allowedModules,
+      isDelegatedAdmin: usersTable.isDelegatedAdmin,
+      portalMode: usersTable.portalMode,
+      viewAllClients: usersTable.viewAllClients,
     })
     .from(usersTable)
     .where(and(eq(usersTable.id, userId), isNull(usersTable.deletedAt)));
@@ -108,6 +112,9 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
   (req as Request & { userId: string }).userId = userId;
   (req as any).userSystemRole = user.systemRole;
   (req as any).userRoleText = user.role;
+  // Per-request cache: the permission middleware reuses this row instead of reading the user a second time.
+  // It lives only on this request, so a role or module change is always seen by the next request.
+  (req as any).authUserRow = user;
   return next();
 });
 
@@ -121,18 +128,30 @@ function authorizePermissions(
       return res.status(401).json({ error: "Unauthorized" });
     }
 
-    const [user] = await db
-      .select({
-        systemRole: usersTable.systemRole,
-        role: usersTable.role,
-        isActive: usersTable.isActive,
-        allowedModules: usersTable.allowedModules,
-        isDelegatedAdmin: usersTable.isDelegatedAdmin,
-        portalMode: usersTable.portalMode,
-        viewAllClients: usersTable.viewAllClients,
-      })
-      .from(usersTable)
-      .where(eq(usersTable.id, userId));
+    const user =
+      ((req as any).authUserRow as {
+        systemRole: string | null;
+        role: string | null;
+        isActive: boolean;
+        allowedModules: unknown;
+        isDelegatedAdmin: boolean | null;
+        portalMode: string | null;
+        viewAllClients: boolean | null;
+      } | undefined) ??
+      (
+        await db
+          .select({
+            systemRole: usersTable.systemRole,
+            role: usersTable.role,
+            isActive: usersTable.isActive,
+            allowedModules: usersTable.allowedModules,
+            isDelegatedAdmin: usersTable.isDelegatedAdmin,
+            portalMode: usersTable.portalMode,
+            viewAllClients: usersTable.viewAllClients,
+          })
+          .from(usersTable)
+          .where(eq(usersTable.id, userId))
+      )[0];
 
     if (!user) {
       return res.status(401).json({ error: "Unauthorized" });
@@ -164,7 +183,9 @@ function authorizePermissions(
     // Merge normalized DB RBAC permissions (multi-role + user overrides)
     if (!isSuperAdmin) {
       try {
-        const rbac = await resolveUserRbacPermissions(userId);
+        // Several permission middlewares can run for one request (router-level plus route-level): resolve once.
+        const memo = ((req as any).rbacMemo ??= resolveUserRbacPermissions(userId)) as ReturnType<typeof resolveUserRbacPermissions>;
+        const rbac = await memo;
         for (const p of rbac.granted) effectivePermissions.add(p);
         for (const p of rbac.denied) effectivePermissions.delete(p);
         (req as any).userPermissionScopes = rbac.scopes;

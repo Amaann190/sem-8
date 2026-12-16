@@ -47,7 +47,7 @@ export function MeetingDetailsDialog({
         }
       }}
     >
-      <DialogContent className="sm:max-w-lg max-w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-lg max-w-[calc(100%-2rem)] max-h-[90dvh] overflow-y-auto">
         {meeting && (
           <div className="space-y-4">
             {(() => {
@@ -69,14 +69,14 @@ export function MeetingDetailsDialog({
             <div className="space-y-3 text-xs">
               {description && (
                 <div className="p-3 bg-muted/30 rounded-lg border border-border">
-                  <p className="font-semibold text-muted-foreground text-[10px] uppercase mb-1">Agenda / Description</p>
+                  <p className="font-semibold text-muted-foreground text-xs uppercase mb-1">Agenda / Description</p>
                   <p className="whitespace-pre-wrap leading-relaxed">{description}</p>
                 </div>
               )}
 
               {shootDetails && (
                 <div className="rounded-lg border border-violet-200 bg-violet-50/60 p-3 space-y-2 dark:border-violet-900 dark:bg-violet-950/20">
-                  <p className="font-semibold text-violet-800 dark:text-violet-300 text-[10px] uppercase tracking-wide">
+                  <p className="font-semibold text-violet-800 dark:text-violet-300 text-xs uppercase tracking-wide">
                     Shoot brief · {shootDetails.category}
                   </p>
                   {[
@@ -93,17 +93,17 @@ export function MeetingDetailsDialog({
                         return (
                           <div key={label} className="space-y-1.5 pt-1">
                             <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-semibold uppercase text-violet-800 dark:text-violet-300 flex items-center gap-1">
+                              <span className="text-xs font-semibold uppercase text-violet-800 dark:text-violet-300 flex items-center gap-1">
                                 <Camera className="h-3 w-3" /> Equipment Checklist
                               </span>
-                              <Badge variant="outline" className="text-[10px] bg-violet-100/50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300">
+                              <Badge variant="outline" className="text-xs bg-violet-100/50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300">
                                 {allGear.length} packed
                               </Badge>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2 bg-background/80 rounded-md border border-violet-200/60 dark:border-violet-900/50">
                               {allGear.map((item) => (
                                 <div key={item} className="flex items-center gap-1.5 text-xs text-foreground/90">
-                                  <div className="h-3.5 w-3.5 rounded bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                                  <div className="h-3.5 w-3.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
                                     <Check className="h-2.5 w-2.5 stroke-[3]" />
                                   </div>
                                   <span className="truncate">{item}</span>
@@ -111,7 +111,7 @@ export function MeetingDetailsDialog({
                               ))}
                             </div>
                             {notes && (
-                              <p className="text-[11px] text-muted-foreground italic pl-1">
+                              <p className="text-xs text-muted-foreground italic pl-1">
                                 Notes: {notes}
                               </p>
                             )}
@@ -122,7 +122,7 @@ export function MeetingDetailsDialog({
 
                     return (
                       <div key={label} className="space-y-0.5">
-                        <span className="text-[10px] font-semibold uppercase text-muted-foreground">{label}</span>
+                        <span className="text-xs font-semibold uppercase text-muted-foreground">{label}</span>
                         <p className="whitespace-pre-wrap leading-relaxed">{value}</p>
                       </div>
                     );
@@ -142,12 +142,12 @@ export function MeetingDetailsDialog({
 
               <div className="grid grid-cols-2 gap-3 text-foreground font-medium p-3 bg-muted/20 rounded-lg border border-border">
                 <div>
-                  <span className="text-[10px] text-muted-foreground block font-semibold uppercase tracking-wider mb-0.5">Start Time</span>
+                  <span className="text-xs text-muted-foreground block font-semibold uppercase tracking-wider mb-0.5">Start Time</span>
                   <span className="block text-sm font-bold text-foreground">{formatDateTime(meeting.startTime, "dd MMM yyyy")}</span>
                   <span className="block text-xs font-semibold text-primary">{formatTimeOnly(meeting.startTime, "HH:mm")}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-muted-foreground block font-semibold uppercase tracking-wider mb-0.5">End Time</span>
+                  <span className="text-xs text-muted-foreground block font-semibold uppercase tracking-wider mb-0.5">End Time</span>
                   <span className="block text-sm font-bold text-foreground">{formatDateTime(meeting.endTime, "dd MMM yyyy")}</span>
                   <span className="block text-xs font-semibold text-primary">{formatTimeOnly(meeting.endTime, "HH:mm")}</span>
                 </div>
@@ -172,28 +172,28 @@ export function MeetingDetailsDialog({
 
               {meeting.location && (
                 <div className="flex items-center gap-2 p-2 bg-muted/20 rounded-lg border border-border">
-                  <MapPin className="h-4 w-4 text-amber-500 shrink-0" />
+                  <MapPin className="h-4 w-4 text-amber-700 dark:text-amber-400 shrink-0" />
                   <span>{meeting.location}</span>
                 </div>
               )}
 
               {meeting.clientName && (
                 <div className="flex items-center gap-2 p-2 bg-muted/20 rounded-lg border border-border min-w-0">
-                  <Building2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                  <Building2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                   <span className="truncate">Client: <strong>{meeting.clientName}</strong></span>
                 </div>
               )}
 
               {meeting.projectName && (
                 <div className="flex items-center gap-2 p-2 bg-muted/20 rounded-lg border border-border min-w-0">
-                  <FolderKanban className="h-4 w-4 text-violet-500 shrink-0" />
+                  <FolderKanban className="h-4 w-4 text-violet-600 dark:text-violet-400 shrink-0" />
                   <span className="truncate">Project: <strong>{meeting.projectName}</strong></span>
                 </div>
               )}
 
               {meeting.attendees && meeting.attendees.length > 0 && (
                 <div className="space-y-1.5 pt-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     {isShoot ? "Assigned Crew" : "Invited Attendees"} ({meeting.attendees.length})
                   </p>
                   <div className="space-y-1 max-h-36 overflow-y-auto">
@@ -202,9 +202,9 @@ export function MeetingDetailsDialog({
                         <div className="flex items-center gap-2 min-w-0">
                           <User className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                           <span className="font-medium truncate">{a.name}</span>
-                          {a.email && <span className="text-muted-foreground text-[10px] truncate">({a.email})</span>}
+                          {a.email && <span className="text-muted-foreground text-xs truncate">({a.email})</span>}
                         </div>
-                        <Badge variant="outline" className="text-[9px] capitalize shrink-0">
+                        <Badge variant="outline" className="text-xs capitalize shrink-0">
                           {a.status.toLowerCase()}
                         </Badge>
                       </div>

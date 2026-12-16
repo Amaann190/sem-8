@@ -98,7 +98,7 @@ interface PerformanceData {
 function GradeBadge({ grade, label }: { grade?: string; label?: string }) {
   const g = grade || "B";
   const clr =
-    g === "A+" ? "bg-emerald-500 text-white border-emerald-600" :
+    g === "A+" ? "bg-emerald-700 text-white border-emerald-600" :
     g === "A"  ? "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300" :
     g === "B"  ? "bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300" :
     g === "C"  ? "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300" :
@@ -218,7 +218,7 @@ export default function PerformanceReportPage() {
               <BarChart3 className="h-6 w-6 text-primary" />
               Employee Performance Reports
             </h1>
-            <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/30 dark:text-emerald-400 gap-1 text-[11px] font-semibold">
+            <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/30 dark:text-emerald-400 gap-1 text-xs font-semibold">
               <Sparkles className="h-3 w-3" /> Auto-Generated
             </Badge>
           </div>
@@ -229,7 +229,7 @@ export default function PerformanceReportPage() {
 
         <div className="flex items-center gap-2.5 flex-wrap">
           <Select value={month} onValueChange={setMonth}>
-            <SelectTrigger className="w-44 text-xs">
+            <SelectTrigger aria-label="Report month" className="w-44 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -295,9 +295,9 @@ export default function PerformanceReportPage() {
             <div key={label} className={cn("bg-card border border-l-[3px] rounded-xl p-3.5 shadow-2xs", accent)}>
               <div className="flex items-start justify-between">
                 <div>
-                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{label}</p>
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">{label}</p>
                   <p className="text-xl font-bold font-heading mt-1">{value}</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">{sub}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>
                 </div>
                 <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">{icon}</div>
               </div>
@@ -310,7 +310,7 @@ export default function PerformanceReportPage() {
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-xl border border-border shadow-2xs">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-          <Input
+          <Input aria-label="Search employee by name, designation, or role"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search employee by name, designation, or role..."
@@ -319,7 +319,7 @@ export default function PerformanceReportPage() {
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
-          <span className="text-[11px] font-medium text-muted-foreground mr-1 hidden sm:inline">Grade:</span>
+          <span className="text-xs font-medium text-muted-foreground mr-1 hidden sm:inline">Grade:</span>
           {[
             { id: "ALL", label: "All Grades" },
             { id: "A", label: "Top (A/A+)" },
@@ -363,7 +363,7 @@ export default function PerformanceReportPage() {
       {/* Empty State */}
       {data && !isLoading && filteredEmployees.length === 0 && (
         <div className="text-center py-16 border border-dashed rounded-xl p-8 bg-card">
-          <BarChart3 className="h-10 w-10 mx-auto mb-3 text-muted-foreground/40" />
+          <BarChart3 className="h-10 w-10 mx-auto mb-3 text-muted-foreground" />
           <p className="font-semibold text-sm">No employee reports match your filters</p>
           <p className="text-xs text-muted-foreground mt-1">
             Try adjusting your search term or grade filters for {monthLabel}.
@@ -419,7 +419,7 @@ export default function PerformanceReportPage() {
               {/* Automated Qualitative Summary */}
               {emp.summary && (
                 <div className="rounded-xl border border-primary/15 bg-primary/5 p-3.5 text-xs text-foreground/90 space-y-2">
-                  <div className="flex items-center gap-1.5 font-bold text-primary uppercase text-[10px] tracking-wider">
+                  <div className="flex items-center gap-1.5 font-bold text-primary uppercase text-xs tracking-wider">
                     <Sparkles className="h-3.5 w-3.5" /> Auto-Generated Performance Assessment
                   </div>
                   <p className="leading-relaxed">{emp.summary}</p>
@@ -428,12 +428,12 @@ export default function PerformanceReportPage() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 border-t border-primary/10">
                     {emp.strengths && emp.strengths.length > 0 && (
                       <div className="space-y-1">
-                        <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                        <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                           <Check className="h-3 w-3" /> Key Strengths
                         </span>
                         <div className="flex flex-wrap gap-1">
                           {emp.strengths.map((s, idx) => (
-                            <span key={idx} className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] px-2 py-0.5 rounded-md font-medium border border-emerald-500/20">
+                            <span key={idx} className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs px-2 py-0.5 rounded-md font-medium border border-emerald-500/20">
                               {s}
                             </span>
                           ))}
@@ -443,12 +443,12 @@ export default function PerformanceReportPage() {
 
                     {emp.improvements && emp.improvements.length > 0 && (
                       <div className="space-y-1">
-                        <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                        <span className="text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1">
                           <AlertTriangle className="h-3 w-3" /> Recommendations
                         </span>
                         <div className="flex flex-wrap gap-1">
                           {emp.improvements.map((imp, idx) => (
-                            <span key={idx} className="bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] px-2 py-0.5 rounded-md font-medium border border-amber-500/20">
+                            <span key={idx} className="bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs px-2 py-0.5 rounded-md font-medium border border-amber-500/20">
                               {imp}
                             </span>
                           ))}
@@ -464,14 +464,14 @@ export default function PerformanceReportPage() {
                 {/* 1. Task Delivery */}
                 <div className="bg-muted/30 border border-border/70 rounded-xl p-3 flex flex-col justify-between">
                   <div>
-                    <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Task Delivery</p>
-                    <p className="text-lg font-bold font-heading mt-1 text-emerald-600 dark:text-emerald-400">
+                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Task Delivery</p>
+                    <p className="text-lg font-bold font-heading mt-1 text-emerald-700 dark:text-emerald-400">
                       {emp.completed} / {emp.totalAssigned}
                     </p>
                   </div>
-                  <div className="mt-2 text-[10px] text-muted-foreground border-t border-border/40 pt-1.5 space-y-0.5">
+                  <div className="mt-2 text-xs text-muted-foreground border-t border-border/40 pt-1.5 space-y-0.5">
                     <p>{emp.completedOnTime} on-time · {emp.delayed} delayed</p>
-                    <p className={emp.overdue > 0 ? "text-rose-600 font-semibold" : ""}>
+                    <p className={emp.overdue > 0 ? "text-rose-700 dark:text-rose-400 font-semibold" : ""}>
                       {emp.overdue > 0 ? `⚠️ ${emp.overdue} overdue` : "Zero overdue backlog"}
                     </p>
                   </div>
@@ -480,12 +480,12 @@ export default function PerformanceReportPage() {
                 {/* 2. Attendance & Punctuality */}
                 <div className="bg-muted/30 border border-border/70 rounded-xl p-3 flex flex-col justify-between">
                   <div>
-                    <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Attendance Rate</p>
+                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Attendance Rate</p>
                     <p className="text-lg font-bold font-heading mt-1 text-blue-600 dark:text-blue-400">
                       {emp.attendance.attendanceRate === null ? "No records" : `${emp.attendance.attendanceRate}%`}
                     </p>
                   </div>
-                  <div className="mt-2 text-[10px] text-muted-foreground border-t border-border/40 pt-1.5 space-y-0.5">
+                  <div className="mt-2 text-xs text-muted-foreground border-t border-border/40 pt-1.5 space-y-0.5">
                     <p>{emp.attendance.presentDays} present · {emp.attendance.halfDays} half-day</p>
                     <p>{emp.attendance.lateDays} late · {emp.attendance.leaveDays} leave</p>
                   </div>
@@ -494,12 +494,12 @@ export default function PerformanceReportPage() {
                 {/* 3. Logged Working Time */}
                 <div className="bg-muted/30 border border-border/70 rounded-xl p-3 flex flex-col justify-between">
                   <div>
-                    <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Productivity Time</p>
+                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Productivity Time</p>
                     <p className="text-lg font-bold font-heading mt-1 text-purple-600 dark:text-purple-400">
                       {(emp.trackedMinutes / 60).toFixed(1)} hrs
                     </p>
                   </div>
-                  <div className="mt-2 text-[10px] text-muted-foreground border-t border-border/40 pt-1.5 space-y-0.5">
+                  <div className="mt-2 text-xs text-muted-foreground border-t border-border/40 pt-1.5 space-y-0.5">
                     <p>{emp.attendance.overtimeMinutes} mins overtime</p>
                     <p>Logged activity duration</p>
                   </div>
@@ -508,12 +508,12 @@ export default function PerformanceReportPage() {
                 {/* 4. Operational Work Reports */}
                 <div className="bg-muted/30 border border-border/70 rounded-xl p-3 flex flex-col justify-between">
                   <div>
-                    <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Work Reports</p>
-                    <p className="text-lg font-bold font-heading mt-1 text-amber-600 dark:text-amber-400">
+                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Work Reports</p>
+                    <p className="text-lg font-bold font-heading mt-1 text-amber-700 dark:text-amber-400">
                       {emp.workReports.approved} / {emp.workReports.total}
                     </p>
                   </div>
-                  <div className="mt-2 text-[10px] text-muted-foreground border-t border-border/40 pt-1.5 space-y-0.5">
+                  <div className="mt-2 text-xs text-muted-foreground border-t border-border/40 pt-1.5 space-y-0.5">
                     <p>{emp.workReports.submitted} submitted</p>
                     <p>{emp.workReports.approved} manager-approved</p>
                   </div>
@@ -548,7 +548,7 @@ export default function PerformanceReportPage() {
                       <Calendar className="h-3.5 w-3.5 text-primary" />
                       Date-Wise Task Breakdown ({emp.tasks.length} items)
                     </p>
-                    <span className="text-[10px] text-muted-foreground">Arranged chronologically by due date</span>
+                    <span className="text-xs text-muted-foreground">Arranged chronologically by due date</span>
                   </div>
 
                   {emp.tasks.length === 0 ? (
@@ -575,7 +575,7 @@ export default function PerformanceReportPage() {
                             )} />
                             <span className="truncate font-medium">{task.title}</span>
                             {task.projectName && (
-                              <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0 hidden sm:block">
+                              <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0 hidden sm:block">
                                 📁 {task.projectName}
                               </span>
                             )}
@@ -583,22 +583,22 @@ export default function PerformanceReportPage() {
 
                           <div className="flex items-center gap-2 shrink-0">
                             {task.isDelayed && (
-                              <Badge variant="outline" className="text-[9px] px-1.5 bg-amber-50 text-amber-700 border-amber-300">
+                              <Badge variant="outline" className="text-xs px-1.5 bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
                                 Delayed
                               </Badge>
                             )}
                             {task.isOverdue && (
-                              <Badge variant="outline" className="text-[9px] px-1.5 bg-rose-50 text-rose-700 border-rose-300">
+                              <Badge variant="outline" className="text-xs px-1.5 bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30">
                                 Overdue
                               </Badge>
                             )}
                             {task.dueDate ? (
-                              <span className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                              <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
                                 <Clock className="h-3 w-3" />
                                 {new Date(task.dueDate).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
                               </span>
                             ) : (
-                              <span className="text-[10px] text-muted-foreground italic">No deadline</span>
+                              <span className="text-xs text-muted-foreground italic">No deadline</span>
                             )}
                           </div>
                         </div>

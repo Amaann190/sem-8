@@ -80,51 +80,51 @@ async function fetchPortal(token: string): Promise<PortalData> {
 // ─── Content Calendar ────────────────────────────────────────────────────────
 
 const CONTENT_STATUS: Record<string, { label: string; className: string }> = {
-  IDEA:           { label: "Idea",          className: "bg-slate-100 text-slate-600 border-slate-200" },
-  SCRIPTING:      { label: "Scripting",     className: "bg-blue-100 text-blue-700 border-blue-200" },
-  DESIGNING:      { label: "Designing",     className: "bg-violet-100 text-violet-700 border-violet-200" },
-  IN_REVIEW:      { label: "In Review",     className: "bg-amber-100 text-amber-700 border-amber-200" },
-  ADMIN_APPROVED: { label: "Approved",      className: "bg-emerald-100 text-emerald-700 border-emerald-200" },
-  SCHEDULED:      { label: "Scheduled",     className: "bg-cyan-100 text-cyan-700 border-cyan-200" },
-  PUBLISHED:      { label: "Published",     className: "bg-green-100 text-green-700 border-green-200" },
+  IDEA:           { label: "Idea",          className: "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-500/15 dark:text-slate-300 dark:border-slate-500/30" },
+  SCRIPTING:      { label: "Scripting",     className: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30" },
+  DESIGNING:      { label: "Designing",     className: "bg-violet-100 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30" },
+  IN_REVIEW:      { label: "In Review",     className: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" },
+  ADMIN_APPROVED: { label: "Approved",      className: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
+  SCHEDULED:      { label: "Scheduled",     className: "bg-cyan-100 text-cyan-700 border-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-300 dark:border-cyan-500/30" },
+  PUBLISHED:      { label: "Published",     className: "bg-green-100 text-green-700 border-green-200 dark:bg-green-500/15 dark:text-green-300 dark:border-green-500/30" },
 };
 
 const PLATFORM_ICON: Record<string, React.ReactNode> = {
-  INSTAGRAM: <Instagram className="h-4 w-4 text-pink-500" />,
-  YOUTUBE:   <Youtube className="h-4 w-4 text-red-500" />,
-  FACEBOOK:  <Facebook className="h-4 w-4 text-blue-500" />,
+  INSTAGRAM: <Instagram className="h-4 w-4 text-pink-700 dark:text-pink-400" />,
+  YOUTUBE:   <Youtube className="h-4 w-4 text-red-600 dark:text-red-400" />,
+  FACEBOOK:  <Facebook className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
   LINKEDIN:  <Linkedin className="h-4 w-4 text-blue-600" />,
 };
 
 // ─── Invoice status ──────────────────────────────────────────────────────────
 
 const INV_STATUS: Record<string, { label: string; className: string }> = {
-  DRAFT:    { label: "Draft",    className: "bg-slate-100 text-slate-600" },
-  SENT:     { label: "Sent",     className: "bg-blue-100 text-blue-700" },
-  VIEWED:   { label: "Viewed",   className: "bg-indigo-100 text-indigo-700" },
-  PAID:     { label: "Paid",     className: "bg-emerald-100 text-emerald-700" },
-  OVERDUE:  { label: "Overdue",  className: "bg-rose-100 text-rose-700" },
-  CANCELLED:{ label: "Cancelled",className: "bg-gray-100 text-gray-500" },
+  DRAFT:    { label: "Draft",    className: "bg-slate-100 text-slate-700 dark:bg-slate-500/15 dark:text-slate-300" },
+  SENT:     { label: "Sent",     className: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" },
+  VIEWED:   { label: "Viewed",   className: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" },
+  PAID:     { label: "Paid",     className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" },
+  OVERDUE:  { label: "Overdue",  className: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300" },
+  CANCELLED:{ label: "Cancelled",className: "bg-gray-100 text-gray-700 dark:bg-gray-500/15 dark:text-gray-300" },
 };
 
 // ─── Project status ──────────────────────────────────────────────────────────
 
 const PROJ_STATUS: Record<string, { label: string; className: string }> = {
-  NOT_STARTED:  { label: "Not Started",  className: "bg-slate-100 text-slate-600" },
-  IN_PROGRESS:  { label: "In Progress",  className: "bg-blue-100 text-blue-700" },
-  UNDER_REVIEW: { label: "Under Review", className: "bg-amber-100 text-amber-700" },
-  COMPLETED:    { label: "Completed",    className: "bg-emerald-100 text-emerald-700" },
-  ON_HOLD:      { label: "On Hold",      className: "bg-orange-100 text-orange-700" },
-  CANCELLED:    { label: "Cancelled",    className: "bg-rose-100 text-rose-700" },
+  NOT_STARTED:  { label: "Not Started",  className: "bg-slate-100 text-slate-700 dark:bg-slate-500/15 dark:text-slate-300" },
+  IN_PROGRESS:  { label: "In Progress",  className: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" },
+  UNDER_REVIEW: { label: "Under Review", className: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" },
+  COMPLETED:    { label: "Completed",    className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" },
+  ON_HOLD:      { label: "On Hold",      className: "bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300" },
+  CANCELLED:    { label: "Cancelled",    className: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300" },
 };
 
 // ─── Proposal status ─────────────────────────────────────────────────────────
 
 const PROP_STATUS: Record<string, { label: string; className: string }> = {
-  DRAFT:    { label: "Draft",    className: "bg-slate-100 text-slate-600" },
-  SENT:     { label: "Sent",     className: "bg-blue-100 text-blue-700" },
-  APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-700" },
-  REJECTED: { label: "Rejected", className: "bg-rose-100 text-rose-700" },
+  DRAFT:    { label: "Draft",    className: "bg-slate-100 text-slate-700 dark:bg-slate-500/15 dark:text-slate-300" },
+  SENT:     { label: "Sent",     className: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" },
+  APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" },
+  REJECTED: { label: "Rejected", className: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300" },
 };
 
 // ─── Portal Page ─────────────────────────────────────────────────────────────
@@ -155,7 +155,7 @@ export default function ClientPortalPage({ token }: { token: string }) {
 
   if (portal.isError) {
     return (
-      <div className="min-h-screen bg-muted/20 py-10 px-6 font-sans flex items-center justify-center">
+      <div className="min-h-dvh bg-muted/20 py-10 px-6 font-sans flex items-center justify-center">
         <div className="max-w-md w-full text-center bg-card rounded-xl border border-border shadow-sm p-8 space-y-2">
           <h1 className="text-xl font-bold font-heading text-foreground">Client portal unavailable</h1>
           <p className="text-sm text-muted-foreground">
@@ -167,7 +167,7 @@ export default function ClientPortalPage({ token }: { token: string }) {
   }
 
   return (
-    <div className="min-h-screen bg-muted/20 py-10 px-6 font-sans">
+    <div className="min-h-dvh bg-muted/20 py-10 px-6 font-sans">
       <div className="max-w-4xl mx-auto space-y-8 animated-fade-in">
 
         {/* Header */}

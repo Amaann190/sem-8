@@ -72,7 +72,7 @@ export function ProjectEntryCard({
         <div className="space-y-1.5">
           <Label className="text-xs font-semibold">Select Project</Label>
           <Select disabled={disabled} value={selectedProjectValue(entry, systemProjects)} onValueChange={handleProjectPick}>
-            <SelectTrigger className="h-10 text-sm w-full">
+            <SelectTrigger aria-label="Select Project" className="h-10 text-sm w-full">
               <SelectValue placeholder="Select a project..." />
             </SelectTrigger>
             <SelectContent>
@@ -90,7 +90,7 @@ export function ProjectEntryCard({
 
         <div className="space-y-1.5">
           <Label className="text-xs font-semibold">Project Name</Label>
-          <Input
+          <Input aria-label="Project Name"
             disabled={disabled}
             value={entry.projectName}
             onChange={(e) => onUpdate(entry.id, { projectName: e.target.value })}
@@ -101,7 +101,7 @@ export function ProjectEntryCard({
 
         <div className="space-y-1.5">
           <Label className="text-xs font-semibold">Client Name</Label>
-          <Input
+          <Input aria-label="Client Name"
             disabled={disabled}
             value={entry.clientName}
             onChange={(e) => onUpdate(entry.id, { clientName: e.target.value })}
@@ -113,7 +113,7 @@ export function ProjectEntryCard({
 
       <div className="space-y-1.5">
         <Label className="text-xs font-semibold">Tasks Executed / Accomplishments</Label>
-        <Textarea
+        <Textarea aria-label="Tasks Executed / Accomplishments"
           disabled={disabled}
           value={entry.taskDescription}
           onChange={(e) => onUpdate(entry.id, { taskDescription: e.target.value })}
@@ -125,7 +125,7 @@ export function ProjectEntryCard({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="space-y-1.5">
           <Label className="text-xs font-semibold">Completion %</Label>
-          <Input
+          <Input aria-label="Completion %"
             type="number"
             min={0}
             max={100}
@@ -138,7 +138,7 @@ export function ProjectEntryCard({
 
         <div className="space-y-1.5">
           <Label className="text-xs font-semibold">Hours Spent</Label>
-          <Input
+          <Input aria-label="Hours Spent"
             type="number"
             min={0}
             step="any"
@@ -152,7 +152,7 @@ export function ProjectEntryCard({
         <div className="space-y-1.5">
           <Label className="text-xs font-semibold">Status</Label>
           <Select disabled={disabled} value={entry.status || "In Progress"} onValueChange={(v) => onUpdate(entry.id, { status: v })}>
-            <SelectTrigger className="h-10 text-sm w-full">
+            <SelectTrigger aria-label="Status" className="h-10 text-sm w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

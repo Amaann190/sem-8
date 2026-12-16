@@ -119,7 +119,7 @@ export function RoleMatrixEditor({ isRootAdmin, onSaved }: { isRootAdmin: boolea
                   const modPerms = permissions.filter((p) => (p.module ?? "other") === mod);
                   return (
                     <tr key={mod} className="hover:bg-muted/20">
-                      <td className="py-2.5 px-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground align-top w-36">
+                      <td className="py-2.5 px-3 font-semibold uppercase tracking-wide text-xs text-muted-foreground align-top w-36">
                         {mod.replace(/_/g, " ")}
                       </td>
                       <td className="py-2.5 px-3">
@@ -131,7 +131,7 @@ export function RoleMatrixEditor({ isRootAdmin, onSaved }: { isRootAdmin: boolea
                               <div
                                 key={perm.id}
                                 className={cn(
-                                  "flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]",
+                                  "flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs",
                                   enabled ? "border-primary/40 bg-primary/5" : "border-border bg-background",
                                 )}
                               >
@@ -154,7 +154,7 @@ export function RoleMatrixEditor({ isRootAdmin, onSaved }: { isRootAdmin: boolea
                                     disabled={!isRootAdmin}
                                     aria-label={`${perm.code} scope`}
                                     onChange={(e) => setDraft({ ...effectiveMap, [perm.id]: e.target.value })}
-                                    className="bg-transparent text-[10px] font-mono text-primary outline-none"
+                                    className="bg-transparent text-xs font-mono text-primary outline-none"
                                   >
                                     {SCOPES.map((sc) => (
                                       <option key={sc} value={sc}>

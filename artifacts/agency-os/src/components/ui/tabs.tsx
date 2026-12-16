@@ -25,7 +25,7 @@ function Tabs({
 }
 
 const tabsListVariants = cva(
-  "inline-flex items-center justify-center rounded-lg p-1 text-muted-foreground",
+  "inline-flex max-w-full items-center justify-start sm:justify-center overflow-x-auto rounded-lg p-1 text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
   {
     variants: {
       variant: {
@@ -67,7 +67,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
         />
       )}
       className={cn(
-        "inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md px-3 py-1.5 max-md:min-h-10 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
         "data-active:bg-background data-active:text-foreground data-active:shadow-xs",
         "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs",
         className

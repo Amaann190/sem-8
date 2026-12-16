@@ -154,7 +154,12 @@ describe("converging a database built by the original code", () => {
     const noOld = (list: string[]) => list.filter((x) => !x.includes("app_migrations"));
     expect(noOld(a.cols)).toEqual(noOld(b.cols));
     expect(noOld(a.idx)).toEqual(noOld(b.idx));
-    expect(noOld(a.cons)).toEqual(noOld(b.cons));
+    // The "total = subtotal - discounts + tax" rules (0003) are advisory: old rows in this fixture break them, so a
+    // converged database skips them with a warning while a fresh one has them. Everything else must match.
+    const advisory = (list: string[]) => list.filter((x) => !/_total_matches_parts/.test(x));
+    expect(noOld(advisory(a.cons))).toEqual(noOld(advisory(b.cons)));
+    expect(a.cons.filter((x) => /_total_matches_parts/.test(x))).toEqual([]);
+    expect(b.cons.filter((x) => /_total_matches_parts/.test(x)).length).toBe(3);
   });
 
   it("the second start changes nothing: no schema change, no data change, no log lines about work", async () => {

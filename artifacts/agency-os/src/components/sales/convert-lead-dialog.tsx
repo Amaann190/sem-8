@@ -62,7 +62,7 @@ export function ConvertLeadDialog({ lead, onClose }: { lead: Lead | null; onClos
     <Dialog open={!!lead} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-emerald-600">
+          <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
             <Rocket className="h-5 w-5" />
             Convert Lead to Retainer Client
           </DialogTitle>
@@ -79,7 +79,7 @@ export function ConvertLeadDialog({ lead, onClose }: { lead: Lead | null; onClos
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="convert-retainer">Monthly Retainer (₹)</Label>
                 <Input
@@ -116,7 +116,7 @@ export function ConvertLeadDialog({ lead, onClose }: { lead: Lead | null; onClos
               <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
               <Button
                 type="button"
-                className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                className="gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
                 disabled={busy || retainerInvalid}
                 onClick={submit}
               >

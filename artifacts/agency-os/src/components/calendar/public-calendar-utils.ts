@@ -40,7 +40,7 @@ export function extractHashtags(caption?: string | null): string[] {
 /** Colour of a calendar tile by approval state. The legend renders from the same table, so they cannot drift apart. */
 export const APPROVAL_TONES: Record<string, { legend: string; dot: string; tile: string }> = {
   APPROVED: {
-    legend: "text-emerald-600",
+    legend: "text-emerald-700 dark:text-emerald-400",
     dot: "bg-emerald-500",
     tile: "bg-emerald-50/80 hover:bg-emerald-100/90 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800",
   },
@@ -50,7 +50,7 @@ export const APPROVAL_TONES: Record<string, { legend: string; dot: string; tile:
     tile: "bg-blue-50/80 hover:bg-blue-100/90 border-blue-200 dark:bg-blue-950/40 dark:border-blue-800",
   },
   NEEDS_CHANGES: {
-    legend: "text-amber-600",
+    legend: "text-amber-700 dark:text-amber-400",
     dot: "bg-amber-500",
     tile: "bg-amber-50/80 hover:bg-amber-100/90 border-amber-200 dark:bg-amber-950/40 dark:border-amber-800",
   },

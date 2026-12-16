@@ -121,7 +121,7 @@ export default function DashboardPage() {
           <Button variant="outline" size="sm" onClick={() => refetchStats()} className="h-8 gap-1.5 text-xs">
             <RefreshCw className="h-3 w-3" /> Refresh
           </Button>
-          <Badge variant="outline" className="text-[11px] font-semibold py-1 px-2.5 gap-1.5">
+          <Badge variant="outline" className="text-xs font-semibold py-1 px-2.5 gap-1.5">
             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             Live BI Console
           </Badge>
@@ -134,28 +134,28 @@ export default function DashboardPage() {
           value={formatINR(stats.revenueCollected?.currentMonth ?? 0)}
           subtext={`${formatINR(stats.revenueCollected?.totalCollected)} total all-time`}
           accentColor="border-l-emerald-500"
-          icon={<IndianRupee className="h-5 w-5 text-emerald-500" />}
+          icon={<IndianRupee className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />}
         />
         <StatCard
           label="Outstanding Revenue"
           value={formatINR(stats.outstandingRevenue ?? 0)}
           subtext="From Sent, Unpaid & Overdue Invoices"
           accentColor="border-l-amber-500"
-          icon={<Landmark className="h-5 w-5 text-amber-500" />}
+          icon={<Landmark className="h-5 w-5 text-amber-700 dark:text-amber-400" />}
         />
         <StatCard
           label="Quotation Value"
           value={formatINR(stats.quotationValue ?? 0)}
           subtext="Total potential values waiting for client approval"
           accentColor="border-l-indigo-500"
-          icon={<FileCheck className="h-5 w-5 text-indigo-500" />}
+          icon={<FileCheck className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />}
         />
         <StatCard
           label="Purchase Orders"
           value={stats.purchaseOrders?.total ?? 0}
           subtext={`${stats.purchaseOrders?.pending ?? 0} Pending • ${stats.purchaseOrders?.approved ?? 0} Approved • ${stats.purchaseOrders?.completed ?? 0} Completed`}
           accentColor="border-l-violet-500"
-          icon={<ShoppingBag className="h-5 w-5 text-violet-500" />}
+          icon={<ShoppingBag className="h-5 w-5 text-violet-600 dark:text-violet-400" />}
         />
       </div>
 

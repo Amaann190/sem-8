@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, index, check } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { invoicesTable } from "./invoices";
@@ -25,6 +26,7 @@ export const paymentsTable = pgTable("payments", {
 }, (table) => [
   index("payments_invoice_id_idx").on(table.invoiceId),
   index("payments_payment_date_idx").on(table.paymentDate),
+  check("payments_amounts_non_negative", sql`${table.amount} >= 0 AND (${table.tdsAmount} IS NULL OR ${table.tdsAmount} >= 0)`),
 ]);
 
 export const insertPaymentSchema = createInsertSchema(paymentsTable).omit({ id: true, createdAt: true, updatedAt: true });

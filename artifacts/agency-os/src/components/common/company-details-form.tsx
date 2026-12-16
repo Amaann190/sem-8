@@ -23,7 +23,7 @@ import { apiJson, errorMessage } from "@/lib/api-fetch";
 const NO_STATE = "__none__";
 
 function FieldError({ message }: { message?: string }) {
-  return message ? <p className="text-[11px] text-destructive mt-1">{message}</p> : null;
+  return message ? <p className="text-xs text-destructive mt-1">{message}</p> : null;
 }
 
 export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
@@ -93,7 +93,7 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
   const field = (label: string, name: keyof CompanySettings, opts: { placeholder?: string; mono?: boolean; rules?: Parameters<typeof register>[1]; span2?: boolean } = {}) => (
     <div className={`space-y-1.5 ${opts.span2 ? "md:col-span-2" : ""}`}>
       <Label className="text-xs font-medium">{label}</Label>
-      <Input
+      <Input aria-label={label}
         {...register(name, opts.rules)}
         disabled={!canEdit}
         placeholder={opts.placeholder}
@@ -159,7 +159,7 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
                 }}
                 disabled={!canEdit}
               >
-                <SelectTrigger className="h-10" data-testid="company-state"><SelectValue placeholder="Select state" /></SelectTrigger>
+                <SelectTrigger aria-label="Select state" className="h-10" data-testid="company-state"><SelectValue placeholder="Select state" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_STATE}>Not set</SelectItem>
                   {Object.entries(GST_STATE_CODES).map(([code, name]) => (
@@ -168,7 +168,7 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
                 </SelectContent>
               </Select>
               {!hasCompanyState(values) && (
-                <p className="text-[11px] font-medium text-amber-700" role="alert" data-testid="company-state-warning">
+                <p className="text-xs font-medium text-amber-700" role="alert" data-testid="company-state-warning">
                   State not set: invoices cannot tell intra-state from inter-state supply, so they default to CGST + SGST. Pick your state before issuing invoices.
                 </p>
               )}
@@ -191,7 +191,7 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
             <Label className="text-xs font-medium">Logo</Label>
             <div className="flex items-center gap-3 flex-wrap">
               {values.logoUrl ? <img src={values.logoUrl} alt="" className="h-12 w-12 rounded-md border border-border object-contain bg-background" /> : null}
-              <Input
+              <Input aria-label="Logo"
                 {...register("logoUrl")}
                 disabled={!canEdit}
                 placeholder="Logo URL, or upload an image"

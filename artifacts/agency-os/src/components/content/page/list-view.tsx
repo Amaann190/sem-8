@@ -55,8 +55,8 @@ export function ContentListView({
                 <div className="flex-1 min-w-0">
                   {post.title && <p className="text-sm font-semibold truncate">{post.title}</p>}
                   <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                    <Badge variant="outline" className="text-[11px]">{post.contentType}</Badge>
-                    <Badge variant="secondary" className={cn("text-[11px]", sc.className)}>{sc.label}</Badge>
+                    <Badge variant="outline" className="text-xs">{post.contentType}</Badge>
+                    <Badge variant="secondary" className={cn("text-xs", sc.className)}>{sc.label}</Badge>
                     {post.scheduledAt && (
                       <span className="text-xs text-muted-foreground">
                         {formatDateSafe(post.scheduledAt, "dd MMM, EEE")}
@@ -66,12 +66,12 @@ export function ContentListView({
                       <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{post.clientName}</span>
                     )}
                     {isRevisionPost(post) && (
-                      <Badge className="text-[11px] bg-amber-500 text-white font-semibold border-amber-600 shadow-2xs">
+                      <Badge className="text-xs bg-amber-700 text-white font-semibold border-amber-600 shadow-2xs">
                         <RotateCcw className="h-3 w-3 mr-1" />Client Revision Requested
                       </Badge>
                     )}
                     {(post.format === "CLIENT_IDEA" || post.status === "IDEA") && (
-                      <Badge variant="outline" className="text-[11px] text-purple-700 bg-purple-50 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 font-medium">
+                      <Badge variant="outline" className="text-xs text-purple-700 bg-purple-50 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 font-medium">
                         <Building2 className="h-3 w-3 mr-1" />Client Idea
                       </Badge>
                     )}
@@ -87,7 +87,7 @@ export function ContentListView({
                       value={post.assigneeId || "none"}
                       onValueChange={(val) => onAssign(post.id, val)}
                     >
-                      <SelectTrigger className="h-7 text-xs px-2.5 bg-muted/50 border border-primary/20 hover:border-primary rounded-lg font-medium gap-1 min-w-[130px]">
+                      <SelectTrigger aria-label="Assign task" className="h-7 text-xs px-2.5 bg-muted/50 border border-primary/20 hover:border-primary rounded-lg font-medium gap-1 min-w-[130px]">
                         <User className="h-3 w-3 text-primary shrink-0" />
                         <SelectValue placeholder="Assign task…" />
                       </SelectTrigger>
@@ -121,12 +121,12 @@ export function ContentListView({
                     Download
                   </Button>
                 ) : (
-                  <span className="text-[11px] text-muted-foreground flex items-center gap-1 italic">
+                  <span className="text-xs text-muted-foreground flex items-center gap-1 italic">
                     <FileX className="h-3 w-3" />
                     No File
                   </span>
                 )}
-                <Button
+                <Button aria-label="Delete post"
                   size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
                   onClick={() => onDelete(post)}
                 >

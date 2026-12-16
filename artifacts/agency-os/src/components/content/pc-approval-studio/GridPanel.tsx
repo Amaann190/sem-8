@@ -56,9 +56,9 @@ export function GridPanel() {
             size="sm"
             onClick={() => setShowSafeZones(!showSafeZones)}
             className={cn(
-              "h-7 text-[11px] gap-1 px-2.5 transition-all",
+              "h-7 text-xs gap-1 px-2.5 transition-all",
               showSafeZones
-                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                ? "bg-emerald-700 hover:bg-emerald-800 text-white"
                 : "text-muted-foreground hover:text-foreground"
             )}
             title="Toggle 9:16 Safe Zone Overlay for captions & action buttons"
@@ -78,7 +78,7 @@ export function GridPanel() {
 
           {totalGridPages > 1 && (
             <div className="flex items-center gap-1 bg-muted/80 p-0.5 rounded-lg border text-xs">
-              <button
+              <button aria-label="Previous 9 Posts"
                 type="button"
                 onClick={() => setGridPage((prev) => Math.max(0, prev - 1))}
                 disabled={gridPage === 0}
@@ -87,10 +87,10 @@ export function GridPanel() {
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="text-[10px] font-semibold px-1.5 min-w-[2.5rem] text-center">
+              <span className="text-xs font-semibold px-1.5 min-w-[2.5rem] text-center">
                 {gridPage + 1} / {totalGridPages}
               </span>
-              <button
+              <button aria-label="Next 9 Posts"
                 type="button"
                 onClick={() => setGridPage((prev) => Math.min(totalGridPages - 1, prev + 1))}
                 disabled={gridPage >= totalGridPages - 1}

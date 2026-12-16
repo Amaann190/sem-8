@@ -22,6 +22,8 @@ import { canManageModuleSection, hasConfiguredModule } from "../middleware/modul
 import { assertClientAccess } from "../lib/clientAccess";
 import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
 import { round2, toMoney } from "../lib/money";
+import { todayIST } from "../lib/ist";
+import { parseOptInPage, setTotalCount, countWhere } from "../lib/pagination";
 import { validateBody } from "../middleware/validate";
 import { CreateClientBody, UpdateClientBody } from "@workspace/api-zod";
 
@@ -146,10 +148,14 @@ router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res)
     }
   }
 
-  const rows = await db
-    .select()
-    .from(clientsTable)
-    .where(conditions.length ? and(...conditions) : undefined);
+  const where = conditions.length ? and(...conditions) : undefined;
+  // Optional paging (?limit=&offset= or ?page=); without it the whole list comes back as before.
+  const page = parseOptInPage(req);
+  const listQuery = db.select().from(clientsTable).where(where).$dynamic();
+  const rows = await (page.requested
+    ? listQuery.orderBy(desc(clientsTable.createdAt), clientsTable.id).limit(page.limit).offset(page.offset)
+    : listQuery);
+  setTotalCount(res, page.requested ? await countWhere(clientsTable, where) : rows.length);
 
   // If not privileged and not delegated admin, strip sensitive fields
   if (!hasClientModuleAccess) {
@@ -325,7 +331,7 @@ router.post("/:id/close-contract", requirePermission("clients.edit"), asyncHandl
     clientId,
     fromStatus: client.status,
     toStatus: targetStatus,
-    effectiveDate: now.toISOString().split("T")[0],
+    effectiveDate: todayIST(now),
     reason: reason || (action === "PAUSE" ? "Contract Paused" : "Contract Closed"),
     createdBy: currentUserId,
   });
@@ -368,7 +374,7 @@ router.post("/:id/revive", requirePermission("clients.edit"), asyncHandler(async
     clientId,
     fromStatus: client.status,
     toStatus: "ACTIVE",
-    effectiveDate: now.toISOString().split("T")[0],
+    effectiveDate: todayIST(now),
     reason: "Contract Revived / Deal Reactivated",
     createdBy: currentUserId,
   });
@@ -521,7 +527,7 @@ router.get("/:id/monthly-report-pdf", requirePermission("clients.view"), asyncHa
   let tasks: any[] = [];
   let milestones: any[] = [];
   if (projectIds.length > 0) {
-    tasks = await db.select().from(tasksTable).where(inArray(tasksTable.projectId, projectIds));
+    tasks = await db.select().from(tasksTable).where(and(inArray(tasksTable.projectId, projectIds), isNull(tasksTable.deletedAt)));
     milestones = await db.select().from(projectMilestonesTable).where(inArray(projectMilestonesTable.projectId, projectIds));
   }
 

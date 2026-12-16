@@ -89,10 +89,10 @@ export function ProjectCard({
           </div>
 
           <div className="flex flex-wrap gap-1.5 items-center">
-            <Badge variant="outline" className={sc.className + " text-[11px] border"}>{sc.label}</Badge>
-            <Badge variant="outline" className={pc.className + " text-[11px]"}>{pc.label}</Badge>
+            <Badge variant="outline" className={sc.className + " text-xs border"}>{sc.label}</Badge>
+            <Badge variant="outline" className={pc.className + " text-xs"}>{pc.label}</Badge>
             {assignStatusInfo && (
-              <Badge variant="outline" className={cn("text-[11px] border gap-1 items-center font-medium", assignStatusInfo.className)}>
+              <Badge variant="outline" className={cn("text-xs border gap-1 items-center font-medium", assignStatusInfo.className)}>
                 {AssignIcon && <AssignIcon className="h-3 w-3" />}
                 {assignStatusInfo.label}
               </Badge>
@@ -122,7 +122,7 @@ export function ProjectCard({
                     {coAssignees.map((id) => {
                       const u = users.find((usr) => usr.id === id);
                       return u ? (
-                        <span key={id} className="inline-flex items-center bg-primary/10 text-primary px-1.5 py-0.5 rounded-full text-[10px] font-medium">
+                        <span key={id} className="inline-flex items-center bg-primary/10 text-primary px-1.5 py-0.5 rounded-full text-xs font-medium">
                           {u.name.split(" ")[0]}
                         </span>
                       ) : null;
@@ -139,7 +139,7 @@ export function ProjectCard({
               )}
 
               {p.assignmentStatus === "REJECTED" && p.rejectionReason && (
-                <div className="pt-1.5 border-t border-rose-200/60 dark:border-rose-900/40 text-rose-600 dark:text-rose-400 flex items-start gap-1.5 font-medium">
+                <div className="pt-1.5 border-t border-rose-200/60 dark:border-rose-900/40 text-rose-700 dark:text-rose-400 flex items-start gap-1.5 font-medium">
                   <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                   <div>
                     <span>Rejection Reason: </span>
@@ -153,13 +153,13 @@ export function ProjectCard({
           {(p.startDate || p.dueDate) && (
             <div className={cn(
               "flex items-center gap-1.5 text-xs pt-2 border-t border-border/50",
-              isOverdue ? "text-rose-500 font-medium" : "text-muted-foreground",
+              isOverdue ? "text-rose-600 dark:text-rose-400 font-medium" : "text-muted-foreground",
             )}>
               <Calendar className="h-3 w-3 shrink-0" />
               {p.startDate && <span>{formatDateOnly(p.startDate, "dd MMM")}</span>}
               {p.startDate && p.dueDate && <span>—</span>}
               {p.dueDate && <span>{formatDateOnly(p.dueDate, "dd MMM yyyy")}</span>}
-              {isOverdue && <span className="ml-auto bg-rose-100 text-rose-600 dark:bg-rose-950/40 px-1.5 py-0.5 rounded text-[10px] font-semibold">Overdue</span>}
+              {isOverdue && <span className="ml-auto bg-rose-100 text-rose-700 dark:bg-rose-950/40 px-1.5 py-0.5 rounded text-xs font-semibold">Overdue</span>}
             </div>
           )}
         </div>
@@ -196,7 +196,7 @@ export function ProjectCard({
 
         {/* Progress */}
         <div className="mt-3 pt-2 border-t border-border/50 space-y-2">
-          <div className="flex items-center justify-between text-[11px] font-semibold">
+          <div className="flex items-center justify-between text-xs font-semibold">
             <span className="text-muted-foreground uppercase">Progress</span>
             <span className="text-primary">{progress}%</span>
           </div>
@@ -224,7 +224,7 @@ export function ProjectCard({
               p.status !== "COMPLETED" ? (
                 <Button
                   size="sm"
-                  className="text-xs gap-1 font-bold h-7 px-2 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+                  className="text-xs gap-1 font-bold h-7 px-2 bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs"
                   onClick={(e) => { e.stopPropagation(); onMarkDone(p); }}
                   disabled={busy}
                   title="Mark project as Completed"
@@ -232,7 +232,7 @@ export function ProjectCard({
                   <CheckCircle2 className="h-3.5 w-3.5" /> Mark Done
                 </Button>
               ) : (
-                <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 gap-1 text-[11px] font-bold h-6 px-2">
+                <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 gap-1 text-xs font-bold h-6 px-2">
                   <CheckCircle2 className="h-3 w-3" /> Done
                 </Badge>
               )

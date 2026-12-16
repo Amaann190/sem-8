@@ -28,7 +28,7 @@ export function SchedulingSection({ draft, setField, canManage, mode }: Props) {
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div className="space-y-1.5">
         <Label className="text-xs font-semibold">Post Date</Label>
-        <Input
+        <Input aria-label="Post Date"
           type="date"
           disabled={!canManage}
           className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}
@@ -52,7 +52,7 @@ export function SchedulingSection({ draft, setField, canManage, mode }: Props) {
           {canManage && draft.scheduledAt && (
             <button
               type="button"
-              className="text-[10px] text-primary hover:underline font-medium"
+              className="text-xs text-primary hover:underline font-medium"
               onClick={() => {
                 const scheduled = draft.scheduledAt.slice(0, 10);
                 if (/^\d{4}-\d{2}-\d{2}$/.test(scheduled)) {
@@ -64,7 +64,7 @@ export function SchedulingSection({ draft, setField, canManage, mode }: Props) {
             </button>
           )}
         </div>
-        <Input
+        <Input aria-label="Scheduled date"
           type="date"
           disabled={!canManage}
           className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}
@@ -74,7 +74,7 @@ export function SchedulingSection({ draft, setField, canManage, mode }: Props) {
       </div>
       <div className="space-y-1.5">
         <Label className="text-xs font-semibold">Shoot Date</Label>
-        <Input
+        <Input aria-label="Shoot Date"
           type="date"
           disabled={!canManage}
           className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}

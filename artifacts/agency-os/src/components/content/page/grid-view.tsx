@@ -10,6 +10,7 @@ import {
 } from "../content-constants";
 import { isRevisionPost } from "./filter-posts";
 import type { ClientChoice, LightboxState } from "./types";
+import { clickable } from "@/lib/a11y";
 
 interface Props {
   posts: PostRecord[];
@@ -32,7 +33,7 @@ export function ContentGridView({
         <div className="flex items-center gap-2">
           <LayoutGrid className="h-4 w-4 text-primary" />
           <span className="text-xs font-bold text-foreground">Visual Grid Preview</span>
-          <Badge variant="outline" className="text-[10px] px-2 py-0">
+          <Badge variant="outline" className="text-xs px-2 py-0">
             {filteredPosts.length} {filteredPosts.length === 1 ? "Post" : "Posts"}
           </Badge>
         </div>
@@ -72,7 +73,7 @@ export function ContentGridView({
             return (
               <div
                 key={post.id}
-                onClick={() => {
+                {...clickable(() => {
                   if (pFileUrl) {
                     onPreview({
                       open: true,
@@ -88,7 +89,7 @@ export function ContentGridView({
                   } else {
                     onOpen(post);
                   }
-                }}
+                })}
                 className="group relative aspect-square rounded-2xl overflow-hidden bg-card border border-border/80 hover:border-primary transition-all duration-200 shadow-2xs hover:shadow-lg cursor-pointer flex flex-col justify-between"
               >
                 {/* Media Background */}
@@ -115,7 +116,7 @@ export function ContentGridView({
                       <div className="p-1.5 rounded-lg bg-background/80 shadow-2xs border border-border/60">
                         {PLATFORM_ICON[post.platform ?? "INSTAGRAM"]}
                       </div>
-                      <span className="text-[10px] font-bold uppercase text-muted-foreground tracking-wider">
+                      <span className="text-xs font-bold uppercase text-muted-foreground tracking-wider">
                         {post.contentType || "Post"}
                       </span>
                     </div>
@@ -124,7 +125,7 @@ export function ContentGridView({
                         {post.title || post.caption || "Draft Idea"}
                       </p>
                     </div>
-                    <div className="text-[10px] text-muted-foreground flex items-center justify-between pt-2 border-t border-border/40">
+                    <div className="text-xs text-muted-foreground flex items-center justify-between pt-2 border-t border-border/40">
                       <span>{post.scheduledAt ? formatDateSafe(post.scheduledAt, "dd MMM") : "Draft"}</span>
                       <span className="text-primary font-medium group-hover:underline">Edit ➔</span>
                     </div>
@@ -133,32 +134,32 @@ export function ContentGridView({
 
                 {/* Floating Permanent Header Badges */}
                 <div className="relative z-10 p-2.5 flex items-center justify-between gap-1 pointer-events-none">
-                  <span className="inline-flex items-center gap-1 bg-black/60 backdrop-blur-md text-white px-2 py-0.5 rounded-full text-[10px] font-semibold border border-white/10 shadow-xs">
+                  <span className="inline-flex items-center gap-1 bg-black/60 backdrop-blur-md text-white px-2 py-0.5 rounded-full text-xs font-semibold border border-white/10 shadow-xs">
                     {PLATFORM_ICON[post.platform ?? "INSTAGRAM"]}
                     <span className="capitalize">{post.contentType || "Post"}</span>
                   </span>
 
                   {isRevision ? (
-                    <Badge className="text-[9px] px-1.5 py-0 bg-amber-500 text-white font-bold border-0 shadow-sm">
+                    <Badge className="text-xs px-1.5 py-0 bg-amber-700 text-white font-bold border-0 shadow-sm">
                       Revisions
                     </Badge>
                   ) : (
-                    <Badge variant="secondary" className={cn("text-[9px] px-1.5 py-0 font-bold border-0 shadow-sm backdrop-blur-md", sc.className)}>
+                    <Badge variant="secondary" className={cn("text-xs px-1.5 py-0 font-bold border-0 shadow-sm backdrop-blur-md", sc.className)}>
                       {sc.label}
                     </Badge>
                   )}
                 </div>
 
                 {/* Hover Dark Overlay with Quick Actions & Details */}
-                <div className="absolute inset-0 z-20 bg-gradient-to-t from-black/90 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-3 flex flex-col justify-between text-white">
+                <div className="absolute inset-0 z-20 bg-gradient-to-t from-black/90 via-black/40 to-transparent opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 transition-opacity p-3 flex flex-col justify-between text-white">
                   <div className="flex items-center justify-between gap-1">
                     {postClient && (
-                      <span className="text-[10px] font-semibold bg-black/50 px-2 py-0.5 rounded-md truncate max-w-[120px]">
+                      <span className="text-xs font-semibold bg-black/50 px-2 py-0.5 rounded-md truncate max-w-[120px]">
                         {postClient.companyName}
                       </span>
                     )}
                     {pFileUrl && (
-                      <button
+                      <button aria-label="Download artwork"
                         type="button"
                         title="Download artwork"
                         onClick={(e) => {
@@ -177,14 +178,14 @@ export function ContentGridView({
                       {post.title || post.caption?.slice(0, 40) || "Untitled Post"}
                     </p>
                     {post.scheduledAt && (
-                      <p className="text-[10px] text-white/80 flex items-center gap-1">
+                      <p className="text-xs text-white/80 flex items-center gap-1">
                         <Calendar className="h-3 w-3 text-primary" />
                         {formatDateSafe(post.scheduledAt, "EEE, dd MMM yyyy")}
                       </p>
                     )}
                     <div className="flex items-center gap-1.5 pt-1">
                       {pFileUrl && (
-                        <span className="inline-flex items-center gap-1 text-[10px] bg-primary/90 text-primary-foreground font-semibold px-2 py-0.5 rounded shadow-xs">
+                        <span className="inline-flex items-center gap-1 text-xs bg-primary/90 text-primary-foreground font-semibold px-2 py-0.5 rounded shadow-xs">
                           <Eye className="h-2.5 w-2.5" /> Full Zoom
                         </span>
                       )}
@@ -194,7 +195,7 @@ export function ContentGridView({
                           e.stopPropagation();
                           onOpen(post);
                         }}
-                        className="text-[10px] text-white/90 underline hover:text-white ml-auto font-medium"
+                        className="text-xs text-white/90 underline hover:text-white ml-auto font-medium"
                       >
                         Edit Post
                       </button>

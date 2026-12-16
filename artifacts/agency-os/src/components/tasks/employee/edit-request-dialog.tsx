@@ -39,13 +39,13 @@ export function EditRequestDialog({ open, onOpenChange, task, canViewProjects, p
         >
           <div className="space-y-1.5">
             <Label>Task Title</Label>
-            <Input name="title" defaultValue={task?.title || ""} required />
+            <Input aria-label="Task Title" name="title" defaultValue={task?.title || ""} required />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Priority</Label>
               <Select name="priority" defaultValue={task?.priority || "MEDIUM"}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="LOW">Low</SelectItem>
                   <SelectItem value="MEDIUM">Medium</SelectItem>
@@ -58,7 +58,7 @@ export function EditRequestDialog({ open, onOpenChange, task, canViewProjects, p
               <div className="space-y-1.5">
                 <Label>Project</Label>
                 <Select name="projectId" defaultValue={task?.projectId || "none"}>
-                  <SelectTrigger><SelectValue placeholder="Select project" /></SelectTrigger>
+                  <SelectTrigger aria-label="Project"><SelectValue placeholder="Select project" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No project</SelectItem>
                     {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
@@ -69,11 +69,11 @@ export function EditRequestDialog({ open, onOpenChange, task, canViewProjects, p
           </div>
           <div className="space-y-1.5">
             <Label>Due Date</Label>
-            <Input name="dueDate" type="date" defaultValue={dayInputValue(task?.dueDate)} />
+            <Input aria-label="Due Date" name="dueDate" type="date" defaultValue={dayInputValue(task?.dueDate)} />
           </div>
           <div className="space-y-1.5">
             <Label>Description / Motivation</Label>
-            <Textarea name="description" rows={3} defaultValue={task?.description || ""} />
+            <Textarea aria-label="Description / Motivation" name="description" rows={3} defaultValue={task?.description || ""} />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

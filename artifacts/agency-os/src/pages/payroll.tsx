@@ -143,7 +143,7 @@ export default function PayrollPage() {
           leaves or attendance will not change these payslips, and overtime for the month can no longer be approved.
           Only a Super Admin can reopen a finalized month.
           {pending > 0 && (
-            <span className="block mt-2 font-semibold text-amber-600">
+            <span className="block mt-2 font-semibold text-amber-700 dark:text-amber-400">
               {hrs(pending)} h of overtime is still pending approval and will not be paid.
             </span>
           )}
@@ -174,7 +174,7 @@ export default function PayrollPage() {
       <div className="p-4 border-b border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
         <div>
           <h2 className="font-bold text-sm">Monthly Salary Register</h2>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             Net pay = Base salary + Overtime pay - Loss of pay. Payroll divides monthly salary by the working days in the
             month (Mon-Fri by default).
           </p>
@@ -222,12 +222,12 @@ export default function PayrollPage() {
                 <TableRow key={emp.userId}>
                   <TableCell>
                     <div className="flex items-center gap-2.5">
-                      <div className="h-7 w-7 rounded-full bg-primary/10 text-primary font-bold text-[11px] flex items-center justify-center shrink-0">
+                      <div className="h-7 w-7 rounded-full bg-primary/10 text-primary font-bold text-xs flex items-center justify-center shrink-0">
                         {initials}
                       </div>
                       <div className="min-w-0">
                         <div className="font-semibold text-foreground truncate">{empName}</div>
-                        <div className="text-[10px] text-muted-foreground truncate">{emp.designation || emp.role || "Team Member"}</div>
+                        <div className="text-xs text-muted-foreground truncate">{emp.designation || emp.role || "Team Member"}</div>
                       </div>
                     </div>
                   </TableCell>
@@ -244,21 +244,21 @@ export default function PayrollPage() {
                   <TableCell className="text-right">
                     {hrs(emp.overtimeHours)}
                     {pendingOt > 0 && !finalized && (
-                      <span className="block text-[10px] text-amber-600" title="Overtime waiting for manager approval; not paid yet">
+                      <span className="block text-xs text-amber-700 dark:text-amber-400" title="Overtime waiting for manager approval; not paid yet">
                         +{hrs(pendingOt)} pending
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="text-right text-emerald-600 font-medium">
+                  <TableCell className="text-right text-emerald-700 dark:text-emerald-400 font-medium">
                     {num(emp.overtimePay) > 0 ? `+${formatINR(num(emp.overtimePay))}` : formatINR(0)}
                   </TableCell>
                   <TableCell className="text-right">{formatINR(num(emp.gross))}</TableCell>
                   <TableCell className="text-right font-bold text-primary">{formatINR(num(emp.net ?? emp.netSalary))}</TableCell>
-                  <TableCell className="text-muted-foreground text-[11px] whitespace-nowrap">
+                  <TableCell className="text-muted-foreground text-xs whitespace-nowrap">
                     {emp.bankAccountNo && emp.bankAccountNo !== "Not provided" ? (
                       <div>
                         <span>A/C: {emp.bankAccountNo}</span>
-                        <span className="block text-[10px] opacity-75">IFSC: {emp.bankIfsc || "-"}</span>
+                        <span className="block text-xs opacity-75">IFSC: {emp.bankIfsc || "-"}</span>
                       </div>
                     ) : (
                       <span className="italic opacity-60">Not configured</span>
@@ -290,7 +290,7 @@ export default function PayrollPage() {
                 <TableCell colSpan={6} />
                 <TableCell className="text-right text-red-600">-{formatINR(sum((e) => num(e.lopAmount)))}</TableCell>
                 <TableCell className="text-right">{hrs(sum((e) => num(e.overtimeHours)))}</TableCell>
-                <TableCell className="text-right text-emerald-600">+{formatINR(sum((e) => num(e.overtimePay)))}</TableCell>
+                <TableCell className="text-right text-emerald-700 dark:text-emerald-400">+{formatINR(sum((e) => num(e.overtimePay)))}</TableCell>
                 <TableCell className="text-right">{formatINR(sum((e) => num(e.gross)))}</TableCell>
                 <TableCell className="text-right text-primary">{formatINR(sum((e) => num(e.net ?? e.netSalary)))}</TableCell>
                 <TableCell colSpan={2} />
@@ -331,7 +331,7 @@ export default function PayrollPage() {
           </div>
 
           {finalized && (
-            <Badge className="gap-1 bg-emerald-600 border-emerald-600 text-white">
+            <Badge className="gap-1 bg-emerald-700 border-emerald-600 text-white">
               <Lock className="h-3 w-3" /> Finalized
             </Badge>
           )}
@@ -398,11 +398,11 @@ export default function PayrollPage() {
           <CardContent className="p-4 flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold text-muted-foreground uppercase">Team On Payroll</p>
-              <p className="text-2xl font-bold font-heading mt-1 text-emerald-600 dark:text-emerald-400">
+              <p className="text-2xl font-bold font-heading mt-1 text-emerald-700 dark:text-emerald-400">
                 {employees.length} Members
               </p>
             </div>
-            <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600">
+            <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
               <UserCheck className="h-5 w-5" />
             </div>
           </CardContent>

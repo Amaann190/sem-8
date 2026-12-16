@@ -29,13 +29,13 @@ export function ReportDetailsCard({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="space-y-2">
             <Label className="text-xs font-semibold">Report Title</Label>
-            <Input disabled={disabled} value={form.title} onChange={(e) => onField("title", e.target.value)} className="h-10 text-sm w-full" />
+            <Input aria-label="Report Title" disabled={disabled} value={form.title} onChange={(e) => onField("title", e.target.value)} className="h-10 text-sm w-full" />
           </div>
 
           <div className="space-y-2">
             <Label className="text-xs font-semibold">Reporting Period</Label>
             <Select disabled={disabled} value={form.period} onValueChange={onPeriodChange}>
-              <SelectTrigger className="h-10 text-sm w-full">
+              <SelectTrigger aria-label="Reporting Period" className="h-10 text-sm w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -50,7 +50,7 @@ export function ReportDetailsCard({
 
           <div className="space-y-2">
             <Label className="text-xs font-semibold">Clients Handled</Label>
-            <Input
+            <Input aria-label="Clients Handled"
               disabled={disabled}
               placeholder="e.g. Acme Corp, Tech Solutions"
               value={form.clientHandled}
@@ -61,17 +61,17 @@ export function ReportDetailsCard({
 
           <div className="space-y-2">
             <Label className="text-xs font-semibold">Start Date</Label>
-            <Input type="date" disabled={disabled} value={form.startDate} onChange={(e) => onField("startDate", e.target.value)} className="h-10 text-sm w-full" />
+            <Input aria-label="Start Date" type="date" disabled={disabled} value={form.startDate} onChange={(e) => onField("startDate", e.target.value)} className="h-10 text-sm w-full" />
           </div>
 
           <div className="space-y-2">
             <Label className="text-xs font-semibold">End Date</Label>
-            <Input type="date" disabled={disabled} value={form.endDate} onChange={(e) => onField("endDate", e.target.value)} className="h-10 text-sm w-full" />
+            <Input aria-label="End Date" type="date" disabled={disabled} value={form.endDate} onChange={(e) => onField("endDate", e.target.value)} className="h-10 text-sm w-full" />
           </div>
 
           <div className="space-y-2">
             <Label className="text-xs font-semibold">Employee Designation</Label>
-            <Input
+            <Input aria-label="Employee Designation"
               disabled={disabled}
               value={form.employeeDesignation}
               onChange={(e) => onField("employeeDesignation", e.target.value)}

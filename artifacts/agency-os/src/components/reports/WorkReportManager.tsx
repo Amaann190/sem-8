@@ -150,7 +150,7 @@ export function WorkReportManager() {
                 </div>
               ) : filteredReports.length === 0 ? (
                 <div className="text-center py-16 border rounded-xl bg-card/30">
-                  <FileText className="h-12 w-12 text-muted-foreground/40 mx-auto mb-3" />
+                  <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-3" />
                   <p className="text-base font-semibold text-foreground">No reports found</p>
                   <p className="text-xs text-muted-foreground mt-1">There are no reports matching your active filter criteria.</p>
                 </div>

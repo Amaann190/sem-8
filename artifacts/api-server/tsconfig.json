@@ -12,6 +12,8 @@
     "strictNullChecks": false,
     "strictPropertyInitialization": false,
     "noImplicitAny": false,
+    "strictFunctionTypes": true,
+    "noImplicitThis": true,
     "noEmitOnError": false,
     "skipLibCheck": true,
     "esModuleInterop": true,

@@ -40,7 +40,7 @@ export function ClientFeedbackPanel({
       <div className="rounded-xl border-2 border-emerald-500/50 bg-emerald-50/80 dark:bg-emerald-950/40 p-4 space-y-3 shadow-xs animated-fade-in">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-emerald-600 text-white font-bold shrink-0">
+            <div className="p-2 rounded-lg bg-emerald-700 text-white font-bold shrink-0">
               <CheckCircle2 className="h-5 w-5" />
             </div>
             <div>
@@ -48,11 +48,11 @@ export function ClientFeedbackPanel({
                 <h3 className="text-xs font-extrabold text-emerald-950 dark:text-emerald-100 uppercase tracking-wider">
                   ✓ Approved by Client
                 </h3>
-                <Badge className="bg-emerald-600 text-white text-[9px] uppercase font-bold px-2 py-0.5">
+                <Badge className="bg-emerald-700 text-white text-xs uppercase font-bold px-2 py-0.5">
                   APPROVED
                 </Badge>
               </div>
-              <p className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
+              <p className="text-xs text-emerald-800/80 dark:text-emerald-300/80 mt-0.5">
                 Submitted by <span className="font-semibold">{activeClient?.companyName || "Client"}</span>
                 {activePost.approvedAt && ` • ${formatDateSafe(activePost.approvedAt, "dd MMM yyyy, hh:mm a")}`}
               </p>
@@ -61,7 +61,7 @@ export function ClientFeedbackPanel({
         </div>
 
         <div className="bg-white/90 dark:bg-slate-900/90 border border-emerald-200 dark:border-emerald-900/60 rounded-lg p-3 text-xs text-foreground space-y-1">
-          <p className="font-bold text-[10px] text-emerald-800 dark:text-emerald-400 uppercase tracking-wider">Client Action Summary:</p>
+          <p className="font-bold text-xs text-emerald-800 dark:text-emerald-400 uppercase tracking-wider">Client Action Summary:</p>
           <p className="text-slate-800 dark:text-slate-200">
             This content item was reviewed and approved by <span className="font-semibold">{activeClient?.companyName || "Client"}</span>. It is ready for scheduling or publishing according to plan.
           </p>
@@ -83,11 +83,11 @@ export function ClientFeedbackPanel({
                 <h3 className="text-xs font-extrabold text-red-950 dark:text-red-100 uppercase tracking-wider">
                   ✕ Rejected by Client
                 </h3>
-                <Badge variant="destructive" className="text-[9px] uppercase font-bold px-2 py-0.5">
+                <Badge variant="destructive" className="text-xs uppercase font-bold px-2 py-0.5">
                   REJECTED
                 </Badge>
               </div>
-              <p className="text-[11px] text-red-800/80 dark:text-red-300/80 mt-0.5">
+              <p className="text-xs text-red-800/80 dark:text-red-300/80 mt-0.5">
                 Submitted by <span className="font-semibold">{activeClient?.companyName || "Client"}</span>
               </p>
             </div>
@@ -95,7 +95,7 @@ export function ClientFeedbackPanel({
         </div>
 
         <div className="bg-white/90 dark:bg-slate-900/90 border border-red-200 dark:border-red-900/60 rounded-lg p-3.5 text-xs text-foreground space-y-1.5">
-          <p className="font-bold text-[10px] text-red-700 dark:text-red-400 uppercase tracking-wider flex items-center gap-1">
+          <p className="font-bold text-xs text-red-700 dark:text-red-400 uppercase tracking-wider flex items-center gap-1">
             <AlertTriangle className="h-3.5 w-3.5" /> Exact Rejection Reason:
           </p>
           <p className="whitespace-pre-wrap leading-relaxed text-red-950 dark:text-red-100 font-medium bg-red-50/50 dark:bg-red-950/30 p-2.5 rounded-md border border-red-200/60 dark:border-red-900/40">
@@ -104,7 +104,7 @@ export function ClientFeedbackPanel({
         </div>
 
         <div className="flex items-center justify-between gap-2 pt-1">
-          <p className="text-[11px] text-red-800 dark:text-red-300 font-medium">
+          <p className="text-xs text-red-800 dark:text-red-300 font-medium">
             Update content to resolve client concerns or reset status.
           </p>
           <Button
@@ -130,7 +130,7 @@ export function ClientFeedbackPanel({
       <div className="rounded-xl border-2 border-amber-500/50 bg-amber-50/80 dark:bg-amber-950/40 p-4 space-y-3 shadow-xs animated-fade-in">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-amber-500 text-white font-bold shrink-0">
+            <div className="p-2 rounded-lg bg-amber-700 text-white font-bold shrink-0">
               <RotateCcw className="h-4 w-4" />
             </div>
             <div>
@@ -140,7 +140,7 @@ export function ClientFeedbackPanel({
                 </h3>
                 {revision?.priority && (
                   <Badge className={cn(
-                    "text-[9px] uppercase font-bold px-1.5 py-0",
+                    "text-xs uppercase font-bold px-1.5 py-0",
                     revision.priority === "URGENT"
                       ? "bg-red-600 text-white"
                       : "bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100"
@@ -149,7 +149,7 @@ export function ClientFeedbackPanel({
                   </Badge>
                 )}
               </div>
-              <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 mt-0.5">
+              <p className="text-xs text-amber-800/80 dark:text-amber-300/80 mt-0.5">
                 Submitted by <span className="font-semibold">{activeClient?.companyName || "Client"}</span>
                 {revision?.createdAt && ` • ${formatDateSafe(revision.createdAt, "dd MMM yyyy, hh:mm a")}`}
               </p>
@@ -168,7 +168,7 @@ export function ClientFeedbackPanel({
         )}
 
         <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900/60 rounded-lg p-3.5 text-xs text-foreground space-y-2">
-          <p className="font-bold text-[10px] text-amber-800 dark:text-amber-400 uppercase tracking-wider">Requested Changes Details:</p>
+          <p className="font-bold text-xs text-amber-800 dark:text-amber-400 uppercase tracking-wider">Requested Changes Details:</p>
           <p className="whitespace-pre-wrap leading-relaxed text-slate-800 dark:text-slate-200">
             {revision?.description || activePost.rejectionNote || "The client requested changes to this content post."}
           </p>
@@ -183,12 +183,12 @@ export function ClientFeedbackPanel({
         </div>
 
         <div className="flex items-center justify-between gap-2 pt-1">
-          <p className="text-[11px] text-amber-800 dark:text-amber-300 font-medium">
+          <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">
             Review changes and mark resolved when completed.
           </p>
           <Button
             size="sm"
-            className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs gap-1.5 shadow-xs shrink-0 btn-micro-anim"
+            className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs gap-1.5 shadow-xs shrink-0 btn-micro-anim"
             onClick={() => {
               const resolvedComment = {
                 id: crypto.randomUUID(),
@@ -221,13 +221,13 @@ export function ClientFeedbackPanel({
         <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
         <div>
           <p className="font-bold text-blue-950 dark:text-blue-200">Client Approval Status: Pending Review</p>
-          <p className="text-[11px] text-blue-800/80 dark:text-blue-300/80">
+          <p className="text-xs text-blue-800/80 dark:text-blue-300/80">
             Visible on client shared portal for {activeClient?.companyName || "Client"}.
           </p>
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <Badge variant="outline" className="border-blue-300 text-blue-700 dark:text-blue-300 bg-blue-100/50 shrink-0 text-[10px]">
+        <Badge variant="outline" className="border-blue-300 text-blue-700 dark:text-blue-300 bg-blue-100/50 shrink-0 text-xs">
           IN REVIEW
         </Badge>
         {canManage && (

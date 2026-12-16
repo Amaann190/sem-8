@@ -25,6 +25,8 @@ import { canManageEnabledSection, requirePermission } from "../middleware/auth";
 import { NotificationService } from "../services/notificationService";
 import { loadAccessibleLead, PROTECTED_LEAD_FIELDS } from "../lib/leadAccess";
 import { logger } from "../lib/logger";
+import { parseOptInPage, setTotalCount, countWhere } from "../lib/pagination";
+import { addDays } from "../lib/ist";
 
 const router = Router();
 
@@ -51,11 +53,11 @@ router.get("/", requirePermission("sales.view"), asyncHandler(async (req, res) =
     "sales",
     (req as any).userConfiguredModules,
   );
-  const rows = await db
-    .select()
-    .from(leadsTable)
-    .where(canViewWorkspace ? undefined : eq(leadsTable.createdBy, requesterId))
-    .orderBy(desc(leadsTable.createdAt));
+  const where = canViewWorkspace ? undefined : eq(leadsTable.createdBy, requesterId);
+  const page = parseOptInPage(req);
+  const listQuery = db.select().from(leadsTable).where(where).orderBy(desc(leadsTable.createdAt), leadsTable.id).$dynamic();
+  const rows = await (page.requested ? listQuery.limit(page.limit).offset(page.offset) : listQuery);
+  setTotalCount(res, page.requested ? await countWhere(leadsTable, where) : rows.length);
   const now = Date.now();
   const result = rows.map((lead) => ({
     ...lead,
@@ -389,7 +391,7 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
           financialYear: alloc.financialYear,
           clientId: client.id,
           invoiceDate: today,
-          dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split("T")[0],
+          dueDate: addDays(todayIST(), 15),
           status: "DRAFT",
           paymentStatus: "PENDING",
           currency: "INR",

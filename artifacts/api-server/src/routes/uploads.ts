@@ -34,7 +34,7 @@ const storage = multer.diskStorage({
 
 const maxFileSize = parseInt(process.env.MAX_FILE_SIZE || "52428800", 10);
 
-const upload = multer({
+export const upload = multer({
   storage,
   limits: { fileSize: maxFileSize },
   fileFilter: (_req, file, cb) => {
@@ -105,6 +105,34 @@ export async function serveUploadedFile(req: Request, res: Response) {
 // GET /api/uploads/:filename fallback (if reached via router)
 router.get("/:filename", serveUploadedFile);
 
+/** Keeps a small upload (avatars, thumbnails, receipts <= 2MB) in the database too, for durability across container restarts. */
+export async function persistSmallUpload(file: { filename: string; path: string; size: number; originalname: string }): Promise<void> {
+  if (file.size > 2 * 1024 * 1024) return;
+  try {
+    const buffer = fs.readFileSync(file.path);
+    await db
+      .insert(storedFilesTable)
+      .values({
+        id: crypto.randomUUID(),
+        filename: file.filename,
+        originalName: file.originalname,
+        mimeType: mimeForExtension(path.extname(file.filename).replace(/^\./, "")),
+        size: file.size,
+        data: buffer.toString("base64"),
+      })
+      .onConflictDoNothing();
+  } catch (dbErr) {
+    logger.warn({ dbErr, filename: file.filename }, "Non-fatal: could not persist upload to database fallback table");
+  }
+}
+
+/** Removes an uploaded file from disk and from the database copy (used when linking it to a record failed). */
+export async function discardUpload(filename: string): Promise<void> {
+  const safeName = path.basename(filename);
+  await fs.promises.unlink(path.join(UPLOADS_DIR, safeName)).catch(() => {});
+  await db.delete(storedFilesTable).where(eq(storedFilesTable.filename, safeName)).catch(() => {});
+}
+
 // POST /api/uploads
 router.post("/", requirePermission("attachments.upload"), upload.single("file"), async (req, res) => {
   if (!req.file) {
@@ -114,28 +142,7 @@ router.post("/", requirePermission("attachments.upload"), upload.single("file"),
 
   const filename = req.file.filename;
   const url = `/api/uploads/${filename}`;
-
-  // Persist small files (avatars, thumbnails, receipts <= 2MB) in DB for serverless durability without exhausting DB capacity
-  if (req.file.size <= 2 * 1024 * 1024) {
-    try {
-      const buffer = fs.readFileSync(req.file.path);
-      const base64Data = buffer.toString("base64");
-
-      await db
-        .insert(storedFilesTable)
-        .values({
-          id: crypto.randomUUID(),
-          filename,
-          originalName: req.file.originalname,
-          mimeType: mimeForExtension(path.extname(filename).replace(/^\./, "")),
-          size: req.file.size,
-          data: base64Data,
-        })
-        .onConflictDoNothing();
-    } catch (dbErr) {
-      logger.warn({ dbErr, filename }, "Non-fatal: could not persist upload to database fallback table");
-    }
-  }
+  await persistSmallUpload(req.file);
 
   res.status(201).json({
     url,

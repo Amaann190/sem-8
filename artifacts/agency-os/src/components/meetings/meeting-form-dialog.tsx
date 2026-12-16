@@ -23,6 +23,7 @@ import {
   parseEquipmentString,
   serializeEquipmentString,
 } from "./meeting-helpers";
+import { clickable } from "@/lib/a11y";
 
 const EMPTY_SHOOT_DETAILS: ShootDetails = {
   category: "",
@@ -259,7 +260,7 @@ export function MeetingFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-w-[calc(100%-2rem)] max-h-[88vh] flex flex-col p-6 gap-0">
+      <DialogContent className="sm:max-w-2xl max-w-[calc(100%-2rem)] max-h-[88dvh] flex flex-col p-6 gap-0">
         <DialogHeader className="pb-3 border-b border-border/40 shrink-0">
           <DialogTitle className="flex items-center gap-2">
             {meetingType === "SHOOT" ? (
@@ -282,7 +283,7 @@ export function MeetingFormDialog({
             <Label className="text-xs font-semibold">
               {meetingType === "SHOOT" ? "Shoot Title / Campaign Name *" : "Meeting Title *"}
             </Label>
-            <Input
+            <Input aria-label={meetingType === "SHOOT" ? "Shoot title or campaign name" : "Meeting title"}
               className="w-full"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -296,7 +297,7 @@ export function MeetingFormDialog({
             <div className="space-y-1.5 min-w-0">
               <Label className="text-xs font-semibold">Schedule Type</Label>
               <Select value={meetingType} onValueChange={(value: string) => setMeetingType(value as "MEETING" | "SHOOT")}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Schedule Type" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="MEETING">Meeting</SelectItem>
                   <SelectItem value="SHOOT">Photo / Video Shoot</SelectItem>
@@ -309,7 +310,7 @@ export function MeetingFormDialog({
             <div className="space-y-1.5 min-w-0">
               <Label className="text-xs font-semibold">Meeting Status</Label>
               <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger aria-label="Meeting Status" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -324,7 +325,7 @@ export function MeetingFormDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
             <div className="space-y-1.5 min-w-0">
               <Label className="text-xs font-semibold">Start Date & Time *</Label>
-              <Input
+              <Input aria-label="Start Date & Time"
                 className="w-full"
                 type="datetime-local"
                 value={startTime}
@@ -334,7 +335,7 @@ export function MeetingFormDialog({
             </div>
             <div className="space-y-1.5 min-w-0">
               <Label className="text-xs font-semibold">End Date & Time *</Label>
-              <Input
+              <Input aria-label="End Date & Time"
                 className="w-full"
                 type="datetime-local"
                 value={endTime}
@@ -349,7 +350,7 @@ export function MeetingFormDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
             <div className="space-y-1.5 min-w-0">
               <Label className="text-xs font-semibold">Meeting Link (Meet / Zoom)</Label>
-              <Input
+              <Input aria-label="Meeting Link (Meet / Zoom)"
                 className="w-full"
                 value={meetingLink}
                 onChange={(e) => setMeetingLink(e.target.value)}
@@ -358,7 +359,7 @@ export function MeetingFormDialog({
             </div>
             <div className="space-y-1.5 min-w-0">
               <Label className="text-xs font-semibold">Location / Room</Label>
-              <Input
+              <Input aria-label="Location / Room"
                 className="w-full"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
@@ -376,7 +377,7 @@ export function MeetingFormDialog({
                     value={clientId || "none"}
                     onValueChange={(val: string) => setClientId(val === "none" ? "" : val)}
                   >
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger aria-label="Related Client" className="w-full">
                       <SelectValue placeholder="Select client" />
                     </SelectTrigger>
                     <SelectContent className="max-w-[320px]">
@@ -400,7 +401,7 @@ export function MeetingFormDialog({
                     value={projectId || "none"}
                     onValueChange={(val: string) => setProjectId(val === "none" ? "" : val)}
                   >
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger aria-label="Related Project" className="w-full">
                       <SelectValue placeholder="Select project" />
                     </SelectTrigger>
                     <SelectContent className="max-w-[320px]">
@@ -421,7 +422,7 @@ export function MeetingFormDialog({
 
           {canViewTeam && <div className="space-y-1.5 min-w-0">
             <Label className="text-xs font-semibold">Description / Agenda</Label>
-            <Textarea
+            <Textarea aria-label="Description / Agenda"
               className="w-full resize-none text-xs"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -445,7 +446,7 @@ export function MeetingFormDialog({
                     category: value === "__none__" ? "" : value,
                   }))}
                 >
-                  <SelectTrigger className="w-full"><SelectValue placeholder="Choose a shoot type" /></SelectTrigger>
+                  <SelectTrigger aria-label="Shoot Category" className="w-full"><SelectValue placeholder="Choose a shoot type" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="__none__">Choose a shoot type</SelectItem>
                     {["Product", "Brand / Campaign", "Portrait / Fashion", "Event", "Food", "Property", "Commercial", "Social Media Video", "Podcast / Interview", "Other"].map((category) => (
@@ -454,21 +455,21 @@ export function MeetingFormDialog({
                   </SelectContent>
                 </Select>
                 {!shootDetails.category && (
-                  <p className="text-[11px] text-rose-600">Choose a category for this shoot.</p>
+                  <p className="text-xs text-rose-700 dark:text-rose-400">Choose a category for this shoot.</p>
                 )}
               </div>
               <div className="space-y-1.5 min-w-0">
                 <Label className="text-xs font-semibold">Objective</Label>
-                <Textarea className="w-full resize-none text-xs" value={shootDetails.objective} onChange={(e) => setShootDetails((d) => ({ ...d, objective: e.target.value }))} rows={2} placeholder="What should this shoot achieve?" />
+                <Textarea aria-label="Objective" className="w-full resize-none text-xs" value={shootDetails.objective} onChange={(e) => setShootDetails((d) => ({ ...d, objective: e.target.value }))} rows={2} placeholder="What should this shoot achieve?" />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
                 <div className="space-y-1.5 min-w-0">
                   <Label className="text-xs font-semibold">Shot List</Label>
-                  <Textarea className="w-full resize-none text-xs" value={shootDetails.shotList} onChange={(e) => setShootDetails((d) => ({ ...d, shotList: e.target.value }))} rows={3} placeholder="Scenes, angles, or moments to capture" />
+                  <Textarea aria-label="Shot List" className="w-full resize-none text-xs" value={shootDetails.shotList} onChange={(e) => setShootDetails((d) => ({ ...d, shotList: e.target.value }))} rows={3} placeholder="Scenes, angles, or moments to capture" />
                 </div>
                 <div className="space-y-1.5 min-w-0">
                   <Label className="text-xs font-semibold">Deliverables</Label>
-                  <Textarea className="w-full resize-none text-xs" value={shootDetails.deliverables} onChange={(e) => setShootDetails((d) => ({ ...d, deliverables: e.target.value }))} rows={3} placeholder="Formats, quantities, aspect ratios, deadlines" />
+                  <Textarea aria-label="Deliverables" className="w-full resize-none text-xs" value={shootDetails.deliverables} onChange={(e) => setShootDetails((d) => ({ ...d, deliverables: e.target.value }))} rows={3} placeholder="Formats, quantities, aspect ratios, deadlines" />
                 </div>
               </div>
               {/* Equipment Checklist */}
@@ -479,36 +480,36 @@ export function MeetingFormDialog({
                     <Label className="text-xs font-bold uppercase tracking-wider text-foreground">
                       Equipment & Gear Checklist
                     </Label>
-                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 font-medium">
+                    <Badge variant="secondary" className="text-xs px-1.5 py-0 font-medium">
                       {selectedEquipment.length + customEquipment.length} packed
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[11px]">
+                  <div className="flex items-center gap-1.5 text-xs">
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                      className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
                       onClick={handleSelectAllEquipment}
                     >
                       Select All
                     </Button>
-                    <span className="text-muted-foreground/40">|</span>
+                    <span className="text-muted-foreground">|</span>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                      className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
                       onClick={handleClearAllEquipment}
                     >
                       Clear All
                     </Button>
-                    <span className="text-muted-foreground/40">|</span>
+                    <span className="text-muted-foreground">|</span>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-6 px-2 text-[11px] text-violet-600 hover:text-violet-700 dark:text-violet-400"
+                      className="h-6 px-2 text-xs text-violet-600 hover:text-violet-700 dark:text-violet-400"
                       onClick={handleResetStandardKit}
                     >
                       <RotateCcw className="h-3 w-3 mr-1" />
@@ -552,7 +553,7 @@ export function MeetingFormDialog({
                 {/* Custom Gear Items */}
                 {customEquipment.length > 0 && (
                   <div className="pt-2 border-t border-border/50 space-y-1.5">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       Additional Gear ({customEquipment.length})
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -564,7 +565,7 @@ export function MeetingFormDialog({
                         >
                           <Check className="h-3 w-3 text-violet-600" />
                           <span>{item}</span>
-                          <button
+                          <button aria-label="Remove equipment item"
                             type="button"
                             onClick={() => removeCustomEquipment(item)}
                             className="hover:bg-violet-200 dark:hover:bg-violet-900 rounded-full p-0.5 ml-0.5 text-muted-foreground hover:text-foreground"
@@ -579,7 +580,7 @@ export function MeetingFormDialog({
 
                 {/* Add Custom Item Input */}
                 <div className="flex items-center gap-2 pt-1">
-                  <Input
+                  <Input aria-label="Add custom gear"
                     className="h-8 text-xs flex-1"
                     placeholder="Add custom gear (e.g. Drone, Smoke Machine, Backdrop...)"
                     value={customEquipInput}
@@ -606,7 +607,7 @@ export function MeetingFormDialog({
 
                 {/* Optional Equipment Notes */}
                 <div className="pt-1">
-                  <Textarea
+                  <Textarea aria-label="Equipment notes"
                     className="w-full resize-none text-xs"
                     rows={2}
                     placeholder="Extra gear notes (e.g. 4 extra batteries charged, client providing props, return gear by 8 PM)..."
@@ -619,11 +620,11 @@ export function MeetingFormDialog({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
                 <div className="space-y-1.5 min-w-0">
                   <Label className="text-xs font-semibold">Reference Link</Label>
-                  <Input className="w-full" type="url" value={shootDetails.referenceLink} onChange={(e) => setShootDetails((d) => ({ ...d, referenceLink: e.target.value }))} placeholder="https://…" />
+                  <Input aria-label="Reference Link" className="w-full" type="url" value={shootDetails.referenceLink} onChange={(e) => setShootDetails((d) => ({ ...d, referenceLink: e.target.value }))} placeholder="https://…" />
                 </div>
                 <div className="space-y-1.5 min-w-0">
                   <Label className="text-xs font-semibold">Special Instructions</Label>
-                  <Textarea className="w-full resize-none text-xs" value={shootDetails.notes} onChange={(e) => setShootDetails((d) => ({ ...d, notes: e.target.value }))} rows={2} placeholder="Access details, client constraints, safety notes…" />
+                  <Textarea aria-label="Special Instructions" className="w-full resize-none text-xs" value={shootDetails.notes} onChange={(e) => setShootDetails((d) => ({ ...d, notes: e.target.value }))} rows={2} placeholder="Access details, client constraints, safety notes…" />
                 </div>
               </div>
             </div>
@@ -632,7 +633,7 @@ export function MeetingFormDialog({
           {canViewTeam && <div className="space-y-1.5 min-w-0">
             <div className="flex items-center justify-between">
               <Label className="text-xs font-semibold">{meetingType === "SHOOT" ? "Assigned Shoot Crew *" : "Invite Team Members"}</Label>
-              <span className="text-[10px] text-muted-foreground font-medium">
+              <span className="text-xs text-muted-foreground font-medium">
                 {selectedUserIds.length} selected
               </span>
             </div>
@@ -642,7 +643,7 @@ export function MeetingFormDialog({
                 return (
                   <div
                     key={u.id}
-                    onClick={() => toggleUserSelection(u.id)}
+                    {...clickable(() => toggleUserSelection(u.id))}
                     className={cn(
                       "flex items-center justify-between text-xs p-1.5 rounded-md cursor-pointer transition-colors min-w-0",
                       isSelected ? "bg-primary/10 font-semibold text-primary" : "hover:bg-muted"
@@ -650,9 +651,9 @@ export function MeetingFormDialog({
                   >
                     <div className="flex items-center gap-2 truncate min-w-0 pr-2">
                       <span className="truncate">{u.name}</span>
-                      <span className="text-muted-foreground text-[10px] truncate">({u.email})</span>
+                      <span className="text-muted-foreground text-xs truncate">({u.email})</span>
                     </div>
-                    <Badge variant={isSelected ? "default" : "outline"} className="text-[9px] shrink-0">
+                    <Badge variant={isSelected ? "default" : "outline"} className="text-xs shrink-0">
                       {isSelected ? "Invited" : "Select"}
                     </Badge>
                   </div>
@@ -660,7 +661,7 @@ export function MeetingFormDialog({
               })}
             </div>
             {meetingType === "SHOOT" && selectedUserIds.length === 0 && (
-              <p className="text-[11px] text-rose-600">Select at least one active team member to assign this shoot.</p>
+              <p className="text-xs text-rose-700 dark:text-rose-400">Select at least one active team member to assign this shoot.</p>
             )}
           </div>}
           </div>

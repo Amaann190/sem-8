@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import type { TaskAttachmentItem } from "./task-types";
+import { clickable } from "@/lib/a11y";
 
 export type { TaskAttachmentItem } from "./task-types";
 
@@ -143,7 +144,7 @@ export function TaskDeliverablesUploader({
           <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
             <Upload className="h-3.5 w-3.5 text-primary" /> Upload Work / Deliverables
           </Label>
-          <Badge variant="outline" className="text-[10px] font-medium text-muted-foreground border-border/60">
+          <Badge variant="outline" className="text-xs font-medium text-muted-foreground border-border/60">
             Optional
           </Badge>
         </div>
@@ -177,18 +178,18 @@ export function TaskDeliverablesUploader({
         />
       </div>
 
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         Graphic designers & content creators can upload post images, reels, or design drafts. Uploading is optional — you can also share a link below.
       </p>
 
       {/* Deliverable Link Input */}
       {onDeliverableLinkChange && (
         <div className="space-y-1">
-          <Label className="text-[11px] font-semibold text-muted-foreground">
+          <Label className="text-xs font-semibold text-muted-foreground">
             Design Link / Google Drive / Figma / Canva (Optional)
           </Label>
           <div className="flex items-center gap-2">
-            <Input
+            <Input aria-label="Design Link / Google Drive / Figma / Canva (Optional)"
               value={deliverableLink}
               onChange={(e) => onDeliverableLinkChange(e.target.value)}
               placeholder="https://drive.google.com/… or https://figma.com/…"
@@ -196,7 +197,7 @@ export function TaskDeliverablesUploader({
               className="text-xs h-8 bg-background"
             />
             {deliverableLink && (deliverableLink.startsWith("http://") || deliverableLink.startsWith("https://")) && (
-              <Button
+              <Button aria-label="Open link in new tab"
                 type="button"
                 size="sm"
                 variant="ghost"
@@ -214,7 +215,7 @@ export function TaskDeliverablesUploader({
       {/* Uploaded Files Grid */}
       {attachments.length > 0 && (
         <div className="space-y-2 pt-1 border-t border-border/40">
-          <span className="text-[11px] font-bold text-foreground">
+          <span className="text-xs font-bold text-foreground">
             Attached Work ({attachments.length}):
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -229,7 +230,7 @@ export function TaskDeliverablesUploader({
                   {/* Thumbnail / Media Preview */}
                   <div
                     className="relative w-full aspect-video rounded bg-muted/30 overflow-hidden flex items-center justify-center cursor-pointer"
-                    onClick={() => setPreviewItem(att)}
+                    {...clickable(() => setPreviewItem(att))}
                   >
                     {imageFile ? (
                       <img
@@ -240,16 +241,16 @@ export function TaskDeliverablesUploader({
                     ) : videoFile ? (
                       <div className="flex flex-col items-center text-muted-foreground gap-1">
                         <Video className="h-6 w-6 text-primary" />
-                        <span className="text-[9px] font-semibold">Video</span>
+                        <span className="text-xs font-semibold">Video</span>
                       </div>
                     ) : (
                       <div className="flex flex-col items-center text-muted-foreground gap-1">
                         <FileText className="h-6 w-6 text-primary" />
-                        <span className="text-[9px] font-semibold">Document</span>
+                        <span className="text-xs font-semibold">Document</span>
                       </div>
                     )}
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5">
-                      <Button
+                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center gap-1.5">
+                      <Button aria-label="Preview artwork"
                         type="button"
                         size="icon"
                         variant="secondary"
@@ -274,11 +275,11 @@ export function TaskDeliverablesUploader({
 
                   {/* File name & delete */}
                   <div className="mt-1 flex items-center justify-between gap-1">
-                    <span className="text-[10px] font-medium text-foreground truncate" title={att.filename}>
+                    <span className="text-xs font-medium text-foreground truncate" title={att.filename}>
                       {att.filename}
                     </span>
                     {!readOnly && (
-                      <button
+                      <button aria-label="Delete attachment"
                         type="button"
                         onClick={async () => { if (await confirmAction({ title: "Remove this attachment?", confirmLabel: "Remove" })) handleDeleteAttachment(att.id); }}
                         disabled={deletingId === att.id}
@@ -298,7 +299,7 @@ export function TaskDeliverablesUploader({
 
       {/* Lightbox / Preview Modal for Design Quality Inspection */}
       <Dialog open={!!previewItem} onOpenChange={(open) => !open && setPreviewItem(null)}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col p-4">
+        <DialogContent className="max-w-3xl max-h-[90dvh] overflow-hidden flex flex-col p-4">
           <DialogHeader className="pb-2 border-b border-border/40">
             <DialogTitle className="text-sm font-bold truncate flex items-center justify-between pr-6">
               <span>{previewItem?.filename}</span>
@@ -317,13 +318,13 @@ export function TaskDeliverablesUploader({
               <img
                 src={previewItem.url}
                 alt={previewItem.filename}
-                className="max-h-[70vh] w-auto max-w-full rounded object-contain shadow-md"
+                className="max-h-[70dvh] w-auto max-w-full rounded object-contain shadow-md"
               />
             ) : previewItem && isVideo(previewItem.filename, previewItem.url) ? (
               <video
                 src={previewItem.url}
                 controls
-                className="max-h-[70vh] w-full rounded shadow-md"
+                className="max-h-[70dvh] w-full rounded shadow-md"
               />
             ) : (
               <div className="text-center p-8 space-y-3">

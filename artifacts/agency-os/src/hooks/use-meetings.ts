@@ -6,13 +6,13 @@ import type { MeetingSavePayload } from "@/components/meetings/meeting-form-dial
 
 export const MEETINGS_KEY = ["meetings"] as const;
 
-/** All meetings the user may see; refreshed every 15 s and when the notifications popover signals a change. */
+/** All meetings the user may see; refreshed every 60 s and when the notifications popover signals a change. */
 export function useMeetings() {
   const qc = useQueryClient();
   const query = useQuery({
     queryKey: MEETINGS_KEY,
     queryFn: ({ signal }) => apiJson<MeetingItem[]>("/api/meetings", { signal }),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
   });
   useEffect(() => {
     const refresh = () => qc.invalidateQueries({ queryKey: MEETINGS_KEY });

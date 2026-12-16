@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { employeeExpensesTable, usersTable, clientsTable, projectsTable } from "@workspace/db/schema";
 import { eq, desc, sql, and, isNull } from "drizzle-orm";
+import { setTotalCount } from "../lib/pagination";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
@@ -91,7 +92,7 @@ async function listExpenses(req: any, res: any, onlyMine: boolean) {
   if (status) conditions.push(eq(employeeExpensesTable.status, status));
   if (userId) conditions.push(eq(employeeExpensesTable.userId, userId));
 
-  const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? ""), 10) || 200, 1), 500);
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? ""), 10) || 200, 1), 200);
   const offset = Math.max(parseInt(String(req.query.offset ?? ""), 10) || 0, 0);
 
   const rows = await db
@@ -135,7 +136,7 @@ async function listExpenses(req: any, res: any, onlyMine: boolean) {
     .offset(offset);
 
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(employeeExpensesTable).where(and(...conditions));
-  res.setHeader("X-Total-Count", String(n));
+  setTotalCount(res, n);
   return res.json(rows);
 }
 
@@ -190,7 +191,7 @@ router.post("/", requireAnyPermission("expenses.view", "invoices.view"), asyncHa
       vendorId: sanitized.vendorId || null,
       category: sanitized.category || "OTHER",
       description: sanitized.description,
-      spendDate: sanitized.spendDate || new Date().toISOString().split("T")[0],
+      spendDate: sanitized.spendDate || todayIST(),
       vendorName: sanitized.vendorName || null,
       vendorGstin: sanitized.vendorGstin ? String(sanitized.vendorGstin).toUpperCase() : null,
       amount: amt,

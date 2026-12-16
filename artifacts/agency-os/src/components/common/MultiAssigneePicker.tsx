@@ -75,7 +75,7 @@ export function MultiAssigneePicker({
                 className="inline-flex items-center gap-1 bg-primary/10 text-primary text-xs px-1.5 py-0.5 rounded-full font-medium"
               >
                 {u.name.split(" ")[0]}
-                <button
+                <button aria-label="Remove assignee"
                   type="button"
                   onMouseDown={(e) => { e.stopPropagation(); toggle(u.id); }}
                   className="hover:text-destructive transition-colors"
@@ -117,7 +117,7 @@ export function MultiAssigneePicker({
                     </div>
                     <span className="flex-1 text-left truncate">{u.name}</span>
                     {u.systemRole && (
-                      <span className="text-[10px] text-muted-foreground shrink-0">{u.systemRole}</span>
+                      <span className="text-xs text-muted-foreground shrink-0">{u.systemRole}</span>
                     )}
                   </button>
                 );

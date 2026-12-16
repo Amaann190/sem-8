@@ -50,7 +50,7 @@ export function ProjectRequestDialog({
           <div className="space-y-1.5">
             <Label>Request Type</Label>
             <Select value={requestType} onValueChange={(v) => setRequestType(v ?? "RESOURCE_NEEDED")}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Request Type">
                 <SelectValue placeholder="Select type" />
               </SelectTrigger>
               <SelectContent>
@@ -64,12 +64,12 @@ export function ProjectRequestDialog({
 
           <div className="space-y-1.5">
             <Label>Subject / Title (Optional)</Label>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Need one more designer for UI components" />
+            <Input aria-label="Subject / Title (Optional)" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Need one more designer for UI components" />
           </div>
 
           <div className="space-y-1.5">
-            <Label>Details / Justification <span className="text-rose-500">*</span></Label>
-            <Textarea
+            <Label>Details / Justification <span className="text-rose-600 dark:text-rose-400">*</span></Label>
+            <Textarea aria-label="Details / Justification"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Explain what resources or changes are required and why..."
@@ -114,7 +114,7 @@ export function ProjectRequestsAdminDialog({
   const promptText = usePromptText();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <MessageSquare className="h-5 w-5 text-primary" /> Project Requests Manager
@@ -138,12 +138,12 @@ export function ProjectRequestsAdminDialog({
                         <Badge
                           variant="outline"
                           className={cn(
-                            "text-[10px]",
+                            "text-xs",
                             req.status === "PENDING"
-                              ? "bg-amber-100 text-amber-700 border-amber-200"
+                              ? "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
                               : req.status === "APPROVED"
-                              ? "bg-emerald-100 text-emerald-700 border-emerald-200"
-                              : "bg-rose-100 text-rose-700 border-rose-200",
+                              ? "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
+                              : "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30",
                           )}
                         >
                           {req.status}
@@ -153,7 +153,7 @@ export function ProjectRequestsAdminDialog({
                         Project: <strong className="text-foreground">{req.projectName}</strong> | Submitted by: <strong className="text-foreground">{req.requesterName}</strong>
                       </p>
                     </div>
-                    <span className="text-[10px] text-muted-foreground shrink-0">
+                    <span className="text-xs text-muted-foreground shrink-0">
                       {req.createdAt ? new Date(req.createdAt).toLocaleDateString() : ""}
                     </span>
                   </div>
@@ -183,7 +183,7 @@ export function ProjectRequestsAdminDialog({
                       </Button>
                       <Button
                         size="sm"
-                        className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                        className="h-7 text-xs bg-emerald-700 hover:bg-emerald-800 text-white"
                         disabled={busy}
                         onClick={async () => {
                           const note = await promptText({ title: "Approve this request?", inputLabel: "Admin note (optional)", confirmLabel: "Approve Request", destructive: false });
@@ -225,7 +225,7 @@ export function RejectAssignmentDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-rose-600">
+          <DialogTitle className="flex items-center gap-2 text-rose-700 dark:text-rose-400">
             <AlertCircle className="h-5 w-5" /> Reject Project Assignment
           </DialogTitle>
           <DialogDescription>
@@ -234,8 +234,8 @@ export function RejectAssignmentDialog({
         </DialogHeader>
 
         <div className="space-y-2 mt-2">
-          <Label className="font-semibold">Rejection Reason <span className="text-rose-500">*</span></Label>
-          <Textarea
+          <Label className="font-semibold">Rejection Reason <span className="text-rose-600 dark:text-rose-400">*</span></Label>
+          <Textarea aria-label="Rejection Reason"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Explain why you are unable to take on this project assignment..."

@@ -59,13 +59,13 @@ export function GstLedgerPanel() {
       <CardContent className="p-5 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-white/10 flex-wrap gap-3">
           <div className="flex items-center gap-2">
-            <Landmark className="h-5 w-5 text-indigo-400" />
+            <Landmark className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
             <span className="font-semibold text-sm tracking-wide uppercase text-indigo-200">GST Ledger: Output, ITC and Net</span>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap text-slate-900">
             <Select value={mode} onValueChange={(v) => setMode((v as "month" | "quarter") ?? "month")}>
-              <SelectTrigger className="h-8 w-28 text-xs bg-white" aria-label="Period type"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-8 w-28 text-xs bg-background" aria-label="Period type"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="month">Month</SelectItem>
                 <SelectItem value="quarter">Quarter</SelectItem>
@@ -78,18 +78,18 @@ export function GstLedgerPanel() {
                 aria-label="GST month"
                 value={month}
                 onChange={(e) => { if (MONTH_RE.test(e.target.value)) setMonth(e.target.value); }}
-                className="h-8 rounded-md bg-white px-2 text-xs font-semibold"
+                className="h-8 rounded-md bg-background px-2 text-xs font-semibold"
               />
             ) : (
               <>
                 <Select value={String(fy)} onValueChange={(v) => setFy(Number(v) || currentFy)}>
-                  <SelectTrigger className="h-8 w-36 text-xs bg-white" aria-label="Financial year"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-8 w-36 text-xs bg-background" aria-label="Financial year"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {fyOptions.map((y) => <SelectItem key={y} value={String(y)}>{fyLabel(y)}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 <Select value={String(quarter)} onValueChange={(v) => setQuarter(Number(v) || 1)}>
-                  <SelectTrigger className="h-8 w-52 text-xs bg-white" aria-label="Quarter"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-8 w-52 text-xs bg-background" aria-label="Quarter"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {[1, 2, 3, 4].map((q) => (
                       <SelectItem key={q} value={String(q)}>
@@ -118,21 +118,21 @@ export function GstLedgerPanel() {
               <div className="rounded-lg bg-white/5 p-3">
                 <p className="text-xs text-indigo-200 uppercase tracking-wide">Output GST (sales)</p>
                 <p className="text-xl font-bold font-mono mt-1">{money(data.output.total)}</p>
-                <p className="text-[11px] text-indigo-300 mt-0.5">
+                <p className="text-xs text-indigo-300 mt-0.5">
                   Taxable {money(data.output.taxable)} | {pluralize(data.output.count, "invoice")}
                 </p>
               </div>
               <div className="rounded-lg bg-white/5 p-3">
                 <p className="text-xs text-indigo-200 uppercase tracking-wide">Input tax credit (ITC)</p>
                 <p className="text-xl font-bold font-mono mt-1 text-emerald-400">{money(data.itc.total)}</p>
-                <p className="text-[11px] text-emerald-300 mt-0.5">
+                <p className="text-xs text-emerald-300 mt-0.5">
                   Taxable {money(data.itc.taxable)} | {pluralize(data.itc.count, "purchase order")}
                 </p>
               </div>
               <div className="rounded-lg bg-white/5 p-3">
                 <p className="text-xs text-indigo-200 uppercase tracking-wide">Net GST {data.net.total < 0 ? "(credit carried forward)" : "payable"}</p>
                 <p className={`text-xl font-bold font-mono mt-1 ${data.net.total < 0 ? "text-emerald-400" : "text-amber-300"}`}>{money(data.net.total)}</p>
-                <p className="text-[11px] text-indigo-300 mt-0.5">Output minus ITC</p>
+                <p className="text-xs text-indigo-300 mt-0.5">Output minus ITC</p>
               </div>
             </div>
 
@@ -179,7 +179,7 @@ export function GstLedgerPanel() {
           </>
         ) : null}
 
-        <p className="flex items-start gap-1.5 text-[11px] text-indigo-300">
+        <p className="flex items-start gap-1.5 text-xs text-indigo-300">
           <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
           <span>
             Draft and cancelled invoices are excluded from output GST. Input credit counts only purchase orders marked

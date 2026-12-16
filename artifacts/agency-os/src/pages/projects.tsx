@@ -27,6 +27,7 @@ import {
 import { useProjectRequestsAdmin } from "@/components/projects/use-project-requests";
 import { STATUS_CONFIG, type ProjectPatch } from "@/components/projects/project-config";
 import { isProjectOverdue } from "@/components/projects/project-logic";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 /** Earliest due date first, then earliest start, then newest created. */
 function compareProjects(a: Project, b: Project): number {
@@ -64,7 +65,7 @@ export default function ProjectsPage() {
 
   const requests = useProjectRequestsAdmin(isAdmin);
 
-  const { data: projects, isLoading } = useListProjects();
+  const { data: projects, isLoading, isError: projectsError, error: projectsErr, refetch: refetchProjects } = useListProjects();
   const canViewClients = isManagerOrAdminRole(user) || canManageModule(user, "clients") || isAdmin;
   const canViewUsers = isManagerOrAdminRole(user) || canManageModule(user, "team") || isAdmin;
   const { data: clients } = useListClients(undefined, {
@@ -226,7 +227,7 @@ export default function ProjectsPage() {
               <MessageSquare className="h-4 w-4 text-primary" />
               Project Requests
               {requests.pendingCount > 0 && (
-                <Badge variant="destructive" className="ml-1 h-5 px-1.5 text-[10px]">{requests.pendingCount}</Badge>
+                <Badge variant="destructive" className="ml-1 h-5 px-1.5 text-xs">{requests.pendingCount}</Badge>
               )}
             </Button>
           )}
@@ -239,12 +240,12 @@ export default function ProjectsPage() {
       </div>
 
       {/* Stat chips */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-3">
         {projectStatChips.map(({ label, value, accent, icon }) => (
           <div key={label} className={cn("bg-card border border-l-[3px] rounded-xl p-4 scale-hover shadow-xs", accent)}>
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</p>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{label}</p>
                 <p className="text-2xl font-bold font-heading mt-1">{value}</p>
               </div>
               <div className="p-2 rounded-xl bg-primary/10 text-primary shrink-0">{icon}</div>
@@ -261,7 +262,7 @@ export default function ProjectsPage() {
           className="flex-1 min-w-48 max-w-72"
         />
         <Select value={statusFilter} onValueChange={(val) => setStatusFilter(val ?? "ACTIVE")}>
-          <SelectTrigger className="w-48">
+          <SelectTrigger aria-label="Status" className="w-48">
             <SelectValue placeholder="Status" />
           </SelectTrigger>
           <SelectContent>
@@ -274,7 +275,9 @@ export default function ProjectsPage() {
         </Select>
       </div>
 
-      {isLoading ? (
+      {projectsError && !projects ? (
+        <LoadErrorState title="Could not load projects" error={projectsErr} onRetry={() => void refetchProjects()} />
+      ) : isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, i) => (
             <Card key={i}><CardContent className="p-5"><Skeleton className="h-32" /></CardContent></Card>
@@ -283,7 +286,7 @@ export default function ProjectsPage() {
       ) : filtered.length === 0 ? (
         <div className="text-center py-20">
           <div className="inline-flex p-4 rounded-2xl bg-muted/60 mb-4">
-            <FolderKanban className="h-10 w-10 text-muted-foreground/40" />
+            <FolderKanban className="h-10 w-10 text-muted-foreground" />
           </div>
           <p className="font-semibold text-foreground">No projects found</p>
           <p className="text-sm text-muted-foreground mt-1">

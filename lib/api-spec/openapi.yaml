@@ -542,6 +542,7 @@ paths:
       tags:
         - clients
       summary: List clients
+      description: "Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before."
       parameters:
         - name: search
           in: query
@@ -922,6 +923,7 @@ paths:
       tags:
         - leads
       summary: List leads
+      description: "Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before."
       responses:
         "200":
           description: OK
@@ -1092,6 +1094,7 @@ paths:
       tags:
         - projects
       summary: List projects
+      description: "Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before. Optional filter: `clientId`."
       responses:
         "200":
           description: OK
@@ -1600,6 +1603,7 @@ paths:
       tags:
         - tasks
       summary: List tasks
+      description: "Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before. Optional filters: `projectId`, `subprojectId`, `assigneeId`, `clientId` (a bad id is 400). Deleted tasks are hidden. X-Total-Count is always sent."
       responses:
         "200":
           description: OK
@@ -2135,11 +2139,11 @@ paths:
       tags:
         - invoices
       summary: List invoices
-      description: Returns every invoice unless `limit`/`offset` (or 1-based `page`) are sent; X-Total-Count always carries the total. `limit` is capped at 500.
+      description: "Returns every invoice unless `limit`/`offset` (or 1-based `page`) are sent; X-Total-Count always carries the total. `limit` is capped at 200. Optional filters: `clientId`, `status`."
       parameters:
         - name: limit
           in: query
-          description: Page size (1-500). Omit to get every invoice.
+          description: Page size (1-200). Omit to get every invoice.
           schema:
             type: integer
         - name: offset
@@ -2542,6 +2546,7 @@ paths:
       tags:
         - quotations
       summary: List quotations
+      description: "Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before."
       responses:
         "200":
           description: OK
@@ -2721,6 +2726,7 @@ paths:
       tags:
         - proposals
       summary: List proposals
+      description: "Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before. Optional filter: `clientId`."
       responses:
         "200":
           description: OK
@@ -2841,6 +2847,7 @@ paths:
       tags:
         - purchase-orders
       summary: List purchase orders
+      description: "Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before."
       responses:
         "200":
           description: OK
@@ -3264,6 +3271,7 @@ paths:
       tags:
         - vendors
       summary: List vendors and creators
+      description: "Optional paging: send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the X-Total-Count response header then carries the total. Without them the whole list is returned as before."
       parameters:
         - name: type
           in: query
@@ -7006,6 +7014,54 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /attachments/upload:
+    post:
+      operationId: uploadAttachment
+      tags:
+        - attachments
+      summary: Upload a file and attach it to a record in one step
+      description: "Multipart form with one file field named `file`; the record comes from the query (entityType and entityId, same values as GET /attachments). Needs attachments.upload plus access to the record. The record is checked before the file is stored, and if saving the attachment fails the stored file is removed again, so no orphan file is left behind. File type and size limits are those of POST /uploads. Returns the attachment (201)."
+      parameters:
+        - name: entityType
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: entityId
+          in: query
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Attachment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          description: This file type is not allowed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /attachments/{id}:
     delete:
       operationId: deleteAttachment
@@ -7564,7 +7620,7 @@ paths:
       tags:
         - ai
       summary: Generate a month of content posts for a client
-      description: "Needs content.create and access to the client. Creates up to 40 content posts (status IDEA, approval PENDING) and returns them. If the AI is unavailable or its reply is unusable, placeholder posts are created instead. 400 for a bad month or counts (each 0 to 31, 40 in total at most); 404 when the client does not exist; 429 when rate limited."
+      description: "Needs content.create and access to the client. Creates up to 40 content posts (status IDEA, approval PENDING) and returns them. If the AI is not configured the answer is 503; if it fails or its reply is unusable the answer is 502 with a clear message and nothing is saved (no placeholder posts are ever created). 400 for a bad month or counts (each 0 to 31, 40 in total at most); 404 when the client does not exist; 429 when rate limited."
       requestBody:
         required: true
         content:

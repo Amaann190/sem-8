@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { vendorsTable } from "@workspace/db/schema";
 import { eq, desc, asc, and, isNull, or, ilike } from "drizzle-orm";
+import { parseOptInPage, setTotalCount, countWhere } from "../lib/pagination";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
@@ -88,11 +89,11 @@ router.get("/", requirePermission("purchase_orders.view"), asyncHandler(async (r
     );
   }
 
-  const rows = await db
-    .select()
-    .from(vendorsTable)
-    .where(and(...conditions))
-    .orderBy(asc(vendorsTable.name));
+  const page = parseOptInPage(req);
+  const where = and(...conditions);
+  const listQuery = db.select().from(vendorsTable).where(where).orderBy(asc(vendorsTable.name), vendorsTable.id).$dynamic();
+  const rows = await (page.requested ? listQuery.limit(page.limit).offset(page.offset) : listQuery);
+  setTotalCount(res, page.requested ? await countWhere(vendorsTable, where) : rows.length);
 
   return res.json(rows);
 }));

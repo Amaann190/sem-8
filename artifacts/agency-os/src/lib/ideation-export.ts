@@ -1,4 +1,3 @@
-import ExcelJS from "exceljs";
 import { openPrintWindow, esc } from "./pdf-print";
 import { downloadBlob } from "./download";
 
@@ -56,6 +55,8 @@ export async function exportMonthlyIdeationExcel(params: {
   overview: IdeationExportOverview;
   ideas: IdeationExportItem[];
 }) {
+  // ExcelJS is large: load it only when someone exports (Phase 6, 5.8-1).
+  const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   wb.creator = "AGENCY OS AgencyOS";
   wb.created = new Date();

@@ -1,4 +1,4 @@
-import { pgTable, text, json, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, json, timestamp, index, uniqueIndex, check } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -82,6 +82,10 @@ export const quotationsTable = pgTable("quotations", {
   index("quotations_number_idx").on(table.number),
   index("quotations_converted_invoice_id_idx").on(table.convertedInvoiceId),
   uniqueIndex("quotations_fy_number_unique").on(table.financialYear, table.number).where(sql`${table.number} IS NOT NULL`),
+  // D-16: the stored total always equals subtotal - discounts + tax, and money is never negative.
+  check("quotations_total_matches_parts", sql`${table.total} = ${table.subtotal} - ${table.discountAmount} + ${table.taxAmount}`),
+  check("quotations_is_proforma_bool", sql`${table.isProforma} IS NULL OR ${table.isProforma} IN ('true', 'false')`),
+  check("quotations_money_non_negative", sql`${table.subtotal} >= 0 AND ${table.taxAmount} >= 0 AND ${table.cgstAmount} >= 0 AND ${table.sgstAmount} >= 0 AND ${table.igstAmount} >= 0 AND ${table.discount} >= 0 AND ${table.discountAmount} >= 0 AND ${table.total} >= 0`),
 ]);
 
 export const quotationItemsTable = pgTable("quotation_items", {
@@ -106,6 +110,7 @@ export const quotationItemsTable = pgTable("quotation_items", {
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("quotation_items_quotation_id_idx").on(table.quotationId),
+  check("quotation_items_non_negative", sql`${table.qty} >= 0 AND ${table.unitPrice} >= 0 AND (${table.taxPercent} IS NULL OR (${table.taxPercent} >= 0 AND ${table.taxPercent} <= 100)) AND (${table.discount} IS NULL OR ${table.discount} >= 0)`),
 ]);
 
 export const insertQuotationSchema = createInsertSchema(quotationsTable).omit({ id: true, createdAt: true, updatedAt: true });

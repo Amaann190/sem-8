@@ -1,5 +1,5 @@
 import type { Request, RequestHandler } from "express";
-import type { ZodTypeAny } from "zod";
+import type { ZodTypeAny, output } from "zod";
 import { buildErrorBody } from "./errorHandler";
 
 /**
@@ -43,7 +43,7 @@ export function validateParams(schema: ZodTypeAny): RequestHandler {
 }
 
 /** For handlers that want the parsed value themselves. Throws a ZodError (errorHandler turns it into a 400). */
-export function parseWith<T extends ZodTypeAny>(schema: T, value: unknown): ReturnType<T["parse"]> {
+export function parseWith<T extends ZodTypeAny>(schema: T, value: unknown): output<T> {
   return schema.parse(value);
 }
 

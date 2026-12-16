@@ -284,7 +284,7 @@ export default function AiCommandCentrePage() {
         </div>
         <div className="bg-card p-3.5 rounded-xl border">
           <div className="text-xs text-muted-foreground">Paid Fallback Policy</div>
-          <div className={cn("text-sm font-bold mt-1", settings.paidFallbackEnabled ? "text-amber-600" : "text-emerald-600")}>
+          <div className={cn("text-sm font-bold mt-1", settings.paidFallbackEnabled ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400")}>
             {statusData ? (settings.paidFallbackEnabled ? "Paid fallback enabled" : "Local only (paid fallback disabled)") : "..."}
           </div>
         </div>
@@ -338,7 +338,7 @@ export default function AiCommandCentrePage() {
               >
                 <div>{m.content}</div>
                 {m.modelUsed && (
-                  <div className="text-[10px] opacity-70 mt-1">
+                  <div className="text-xs opacity-70 mt-1">
                     Engine: {m.providerUsed} ({m.modelUsed})
                   </div>
                 )}
@@ -346,7 +346,7 @@ export default function AiCommandCentrePage() {
             ))}
           </div>
           <form onSubmit={handleSend} className="flex gap-2">
-            <input
+            <input aria-label="Message to the AI assistant"
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
@@ -389,7 +389,7 @@ export default function AiCommandCentrePage() {
                         <button
                           onClick={() => handleBatchAction(b.id, "approve", b.items)}
                           disabled={busy}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1"
+                          className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" /> Approve &amp; Execute All
                         </button>
@@ -406,7 +406,7 @@ export default function AiCommandCentrePage() {
                       <button
                         onClick={() => handleBatchAction(b.id, "rollback")}
                         disabled={busy}
-                        className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-amber-600 flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1"
                       >
                         <RotateCcw className="h-3.5 w-3.5" /> Rollback Batch
                       </button>
@@ -429,7 +429,7 @@ export default function AiCommandCentrePage() {
                         <div className="flex items-center gap-2">
                           {b.status === "PENDING_APPROVAL" ? (
                             <>
-                              <select
+                              <select aria-label="Assignee override"
                                 value={currentAssignee || ""}
                                 onChange={(e) =>
                                   setItemOverrides((prev) => ({
@@ -455,7 +455,7 @@ export default function AiCommandCentrePage() {
                                   }))
                                 }
                                 className={cn(
-                                  "px-2 py-1 rounded border text-[11px]",
+                                  "px-2 py-1 rounded border text-xs",
                                   isSkipped ? "bg-red-500/15 text-red-600 border-red-500/30" : "hover:bg-accent"
                                 )}
                               >
@@ -545,7 +545,7 @@ export default function AiCommandCentrePage() {
               </div>
               <div className="p-2.5 rounded-lg bg-muted/40">
                 <div className="text-muted-foreground">72h At-Risk Posts</div>
-                <div className="font-bold text-sm mt-0.5 text-amber-600">{insights?.bottleneckCount72h ?? 0}</div>
+                <div className="font-bold text-sm mt-0.5 text-amber-700 dark:text-amber-400">{insights?.bottleneckCount72h ?? 0}</div>
               </div>
             </div>
             <div className="space-y-1.5 max-h-72 overflow-y-auto">
@@ -560,8 +560,8 @@ export default function AiCommandCentrePage() {
                         c.riskLevel === "HIGH"
                           ? "bg-red-500/15 text-red-600"
                           : c.riskLevel === "MEDIUM"
-                          ? "bg-amber-500/15 text-amber-600"
-                          : "bg-emerald-500/15 text-emerald-600"
+                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                          : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                       )}
                     >
                       {c.riskLevel}
@@ -605,9 +605,9 @@ export default function AiCommandCentrePage() {
                   toast.success("Rule added");
                 }, "Could not add the rule");
               }}
-              className="grid grid-cols-2 gap-2 text-xs"
+              className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"
             >
-              <input
+              <input aria-label="Rule name"
                 type="text"
                 placeholder="Rule name"
                 value={newRule.name}
@@ -615,7 +615,7 @@ export default function AiCommandCentrePage() {
                 required
                 className="px-2.5 py-1.5 rounded border bg-background"
               />
-              <select
+              <select aria-label="Trigger event"
                 value={newRule.triggerEvent}
                 onChange={(e) => setNewRule({ ...newRule, triggerEvent: e.target.value })}
                 className="px-2.5 py-1.5 rounded border bg-background"
@@ -624,23 +624,23 @@ export default function AiCommandCentrePage() {
                 <option value="SHOOT_COMPLETED">Shoot Completed</option>
                 <option value="DAILY_CUTOFF">7 PM Daily Cutoff</option>
               </select>
-              <input
+              <input aria-label="Condition"
                 type="text"
                 placeholder="Condition (e.g. Post in IDEA < 48h)"
                 value={newRule.conditionText}
                 onChange={(e) => setNewRule({ ...newRule, conditionText: e.target.value })}
                 required
-                className="px-2.5 py-1.5 rounded border bg-background col-span-2"
+                className="px-2.5 py-1.5 rounded border bg-background sm:col-span-2"
               />
-              <input
+              <input aria-label="Action"
                 type="text"
                 placeholder="Action (e.g. Notify AGENCYOS management)"
                 value={newRule.actionText}
                 onChange={(e) => setNewRule({ ...newRule, actionText: e.target.value })}
                 required
-                className="px-2.5 py-1.5 rounded border bg-background col-span-2"
+                className="px-2.5 py-1.5 rounded border bg-background sm:col-span-2"
               />
-              <button type="submit" disabled={busy} className="col-span-2 py-1.5 rounded bg-primary text-primary-foreground font-medium">
+              <button type="submit" disabled={busy} className="sm:col-span-2 py-1.5 rounded bg-primary text-primary-foreground font-medium">
                 Add Workflow Rule
               </button>
             </form>
@@ -659,7 +659,7 @@ export default function AiCommandCentrePage() {
                         await loadAll();
                       }, "Could not update the rule")
                     }
-                    className="px-2 py-1 rounded border text-[11px]"
+                    className="px-2 py-1 rounded border text-xs"
                   >
                     {r.isActive ? "Active" : "Paused"}
                   </button>

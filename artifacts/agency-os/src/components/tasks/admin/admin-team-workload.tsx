@@ -44,7 +44,7 @@ export function AdminTeamWorkload({
             All Pending ({feeds.pendingTasks.length})
           </Button>
           <Button size="sm" variant={filter === "OVERDUE" ? "default" : "outline"} onClick={() => onFilterChange("OVERDUE")} className="h-8 text-xs gap-1.5">
-            <AlertTriangle className="h-3.5 w-3.5 text-rose-500" />
+            <AlertTriangle className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
             Overdue ({feeds.overdueTasks.length})
           </Button>
           <Button size="sm" variant={filter === "MEMBERS" ? "default" : "outline"} onClick={() => onFilterChange("MEMBERS")} className="h-8 text-xs gap-1.5">
@@ -58,7 +58,7 @@ export function AdminTeamWorkload({
           size="sm"
           onClick={onNotifyManagers}
           disabled={isNotifying}
-          className="h-8 text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white gap-1.5 shadow-xs shrink-0"
+          className="h-8 text-xs font-semibold bg-amber-700 hover:bg-amber-800 text-white gap-1.5 shadow-xs shrink-0"
           title="Sends an in-app briefing notification of all today's tasks and pending workloads to all managers"
         >
           <Bell className="h-3.5 w-3.5 fill-current" />
@@ -96,7 +96,7 @@ export function AdminTeamWorkload({
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold font-heading flex items-center gap-2">
-            <Calendar className="h-4 w-4 text-amber-500" />
+            <Calendar className="h-4 w-4 text-amber-700 dark:text-amber-400" />
             {filter === "TODAY"
               ? `Today's Daily Tasks Feed (${feeds.todaysTasks.length})`
               : filter === "OVERDUE"
@@ -121,19 +121,19 @@ export function AdminTeamWorkload({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 mb-1">
-                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-bold">{task.status}</Badge>
-                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0">{task.priority}</Badge>
+                      <Badge variant="outline" className="text-xs px-1.5 py-0 font-bold">{task.status}</Badge>
+                      <Badge variant="secondary" className="text-xs px-1.5 py-0">{task.priority}</Badge>
                       {dueToday && (
-                        <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[9px] px-1.5 py-0 font-bold">Due Today</Badge>
+                        <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs px-1.5 py-0 font-bold">Due Today</Badge>
                       )}
                       {overdue && (
-                        <Badge className="bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[9px] px-1.5 py-0 font-bold">Overdue</Badge>
+                        <Badge className="bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs px-1.5 py-0 font-bold">Overdue</Badge>
                       )}
                     </div>
                     <h4 className="font-bold text-sm text-foreground leading-snug line-clamp-2">{task.title}</h4>
                   </div>
 
-                  <Button
+                  <Button aria-label="Edit task"
                     size="icon"
                     variant="ghost"
                     className="h-6 w-6 text-muted-foreground hover:text-foreground shrink-0"
@@ -155,7 +155,7 @@ export function AdminTeamWorkload({
                     <span className="font-semibold text-foreground truncate">{task.assigneeName || "Unassigned"}</span>
                   </div>
                   {task.dueDate && (
-                    <div className="flex items-center gap-1 shrink-0 font-medium text-[11px]">
+                    <div className="flex items-center gap-1 shrink-0 font-medium text-xs">
                       <Calendar className="h-3 w-3" />
                       <span>{formatTaskDay(task.dueDate)}</span>
                     </div>
@@ -167,7 +167,7 @@ export function AdminTeamWorkload({
 
           {feedTasks.length === 0 && (
             <div className="col-span-full py-12 text-center text-muted-foreground border border-dashed rounded-xl bg-muted/10">
-              <CheckCircle2 className="h-8 w-8 text-emerald-500 mx-auto mb-2 opacity-70" />
+              <CheckCircle2 className="h-8 w-8 text-emerald-700 dark:text-emerald-400 mx-auto mb-2 opacity-70" />
               <p className="font-semibold text-sm">
                 {filter === "TODAY" ? "All clear! No pending tasks due today." : "No tasks matching this filter."}
               </p>

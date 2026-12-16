@@ -11,7 +11,7 @@ import {
   proposalsTable,
   purchaseOrdersTable,
 } from "@workspace/db/schema";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
@@ -23,6 +23,8 @@ import {
 } from "../middleware/auth";
 import { canEmployeeAccessTask } from "../middleware/taskAccess";
 import { safeHttpUrl } from "../lib/htmlSafety";
+import { upload, persistSmallUpload, discardUpload } from "./uploads";
+import { mimeForExtension } from "../lib/uploadPolicy";
 
 const router = Router();
 
@@ -144,7 +146,7 @@ async function assertEntityAccess(
         coAssignees: tasksTable.coAssignees,
       })
       .from(tasksTable)
-      .where(eq(tasksTable.id, entityId));
+      .where(and(eq(tasksTable.id, entityId), isNull(tasksTable.deletedAt)));
 
     if (!task) throw createError("Task not found", 404);
 
@@ -189,32 +191,13 @@ router.get("/", requirePermission("attachments.view"), asyncHandler(async (req, 
   return res.json(result);
 }));
 
-// POST /api/attachments
-router.post("/", requirePermission("attachments.upload"), asyncHandler(async (req, res) => {
-  const { entityType, entityId, filename, url } = req.body as {
-    entityType: string;
-    entityId: string;
-    filename: string;
-    url: string;
-  };
-  if (!entityType || !entityId || !filename || !url) {
-    throw createError("entityType, entityId, filename, and url are required", 400);
-  }
-
-  if (!isValidUUID(entityId)) {
-    throw createError("Invalid entityId format", 400);
-  }
-
-  const normalizedType = normalizeEntityType(entityType);
-  await assertEntityAccess(req, normalizedType, entityId);
-  const sanitized = sanitizeAndValidate({
-    entityType: normalizedType,
-    entityId,
-    filename: validateAttachmentFilename(filename),
-    url: validateAttachmentUrl(url),
-  });
-
-  const uploadedBy = (req as any).userId ?? null;
+/** Inserts the attachment row (and syncs task artwork to the linked content post). Shared by both POST routes. */
+async function createAttachment(
+  req: any,
+  input: { entityType: string; entityId: string; filename: string; url: string },
+) {
+  const sanitized = sanitizeAndValidate(input);
+  const uploadedBy = req.userId ?? null;
 
   const [row] = await db.insert(fileAttachmentsTable).values({
     entityType: sanitized.entityType,
@@ -252,9 +235,71 @@ router.post("/", requirePermission("attachments.upload"), asyncHandler(async (re
       // Non-fatal sync
     }
   }
+  return row;
+}
 
+// POST /api/attachments
+router.post("/", requirePermission("attachments.upload"), asyncHandler(async (req, res) => {
+  const { entityType, entityId, filename, url } = req.body as {
+    entityType: string;
+    entityId: string;
+    filename: string;
+    url: string;
+  };
+  if (!entityType || !entityId || !filename || !url) {
+    throw createError("entityType, entityId, filename, and url are required", 400);
+  }
+
+  if (!isValidUUID(entityId)) {
+    throw createError("Invalid entityId format", 400);
+  }
+
+  const normalizedType = normalizeEntityType(entityType);
+  await assertEntityAccess(req, normalizedType, entityId);
+  const row = await createAttachment(req, {
+    entityType: normalizedType,
+    entityId,
+    filename: validateAttachmentFilename(filename),
+    url: validateAttachmentUrl(url),
+  });
   return res.status(201).json(row);
 }));
+
+// POST /api/attachments/upload?entityType=task&entityId=<id>   (multipart, field "file")
+// Upload and attach in ONE request (FG-24). Access to the record is checked before the file is accepted, and if
+// saving the attachment row fails the stored file is removed again, so a failed attach leaves no orphan file behind.
+router.post(
+  "/upload",
+  requirePermission("attachments.upload"),
+  asyncHandler(async (req, _res, next) => {
+    const { entityType, entityId } = req.query as Record<string, string>;
+    if (!entityType || !entityId) throw createError("entityType and entityId are required in the query", 400);
+    if (!isValidUUID(entityId)) throw createError("Invalid entityId format", 400);
+    const normalizedType = normalizeEntityType(entityType);
+    await assertEntityAccess(req, normalizedType, entityId);
+    (req as any).attachTarget = { entityType: normalizedType, entityId };
+    next();
+  }),
+  upload.single("file"),
+  asyncHandler(async (req, res) => {
+    const file = req.file;
+    if (!file) throw createError("No file uploaded", 400);
+    const target = (req as any).attachTarget as { entityType: string; entityId: string };
+    try {
+      await persistSmallUpload(file);
+      const row = await createAttachment(req, {
+        entityType: target.entityType,
+        entityId: target.entityId,
+        filename: validateAttachmentFilename(file.originalname || file.filename),
+        url: `/api/uploads/${file.filename}`,
+      });
+      return res.status(201).json({ ...row, size: file.size, mimetype: mimeForExtension(file.filename.split(".").pop() || "") });
+    } catch (err) {
+      await discardUpload(file.filename);
+      throw err;
+    }
+  }),
+);
 
 // DELETE /api/attachments/:id
 router.delete("/:id", requirePermission("attachments.upload"), asyncHandler(async (req, res) => {

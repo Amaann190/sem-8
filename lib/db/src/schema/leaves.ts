@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, pgEnum, index, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, pgEnum, index, integer, check } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { usersTable } from "./users";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -39,6 +40,8 @@ export const leaveRequestsTable = pgTable("leave_requests", {
   index("leave_requests_status_idx").on(table.status),
   index("leave_requests_reviewed_by_idx").on(table.reviewedBy),
   index("leave_requests_start_date_idx").on(table.startDate),
+  // D-22: dates stay text (raw SQL elsewhere compares them as strings) but must look like YYYY-MM-DD.
+  check("leave_requests_dates_format", sql`${table.startDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND ${table.endDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`),
 ]);
 
 export const insertLeaveRequestSchema = createInsertSchema(leaveRequestsTable).omit({ id: true, createdAt: true });

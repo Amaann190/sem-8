@@ -15,8 +15,8 @@ export function LoadErrorState({
   className?: string;
 }) {
   return (
-    <div className={`text-center py-16 border border-destructive/30 rounded-2xl bg-destructive/5 space-y-3 ${className}`}>
-      <AlertTriangle className="h-8 w-8 text-destructive/70 mx-auto" />
+    <div role="alert" className={`text-center py-16 border border-destructive/30 rounded-2xl bg-destructive/5 space-y-3 ${className}`}>
+      <AlertTriangle className="h-8 w-8 text-destructive mx-auto" aria-hidden="true" />
       <p className="text-base font-semibold text-foreground">{title}</p>
       <p className="text-xs text-muted-foreground max-w-md mx-auto">{errorMessage(error, "Please try again in a moment.")}</p>
       {onRetry && (

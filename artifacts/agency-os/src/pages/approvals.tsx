@@ -133,7 +133,7 @@ export default function ApprovalsPage() {
 
         <div className="flex items-center gap-2">
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-40 h-9 text-xs">
+            <SelectTrigger aria-label="Filter by status" className="w-40 h-9 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -146,7 +146,7 @@ export default function ApprovalsPage() {
           </Select>
 
           <Select value={entityFilter} onValueChange={setEntityFilter}>
-            <SelectTrigger className="w-44 h-9 text-xs">
+            <SelectTrigger aria-label="Filter by type" className="w-44 h-9 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -176,7 +176,7 @@ export default function ApprovalsPage() {
       ) : approvals.length === 0 ? (
         <Card>
           <CardContent className="p-10 text-center space-y-2">
-            <CheckCircle2 className="h-8 w-8 text-emerald-500 mx-auto" />
+            <CheckCircle2 className="h-8 w-8 text-emerald-700 dark:text-emerald-400 mx-auto" />
             <div className="text-sm font-medium">No matching approval items</div>
             <p className="text-xs text-muted-foreground">
               Everything in this queue is caught up.
@@ -195,7 +195,7 @@ export default function ApprovalsPage() {
                   <div className="flex items-start justify-between gap-4 flex-wrap">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <Badge variant="outline" className="text-[10px] font-mono">
+                        <Badge variant="outline" className="text-xs font-mono">
                           {item.entityType}
                         </Badge>
                         <Badge
@@ -206,11 +206,11 @@ export default function ApprovalsPage() {
                               ? "destructive"
                               : "secondary"
                           }
-                          className="text-[10px]"
+                          className="text-xs"
                         >
                           {item.status}
                         </Badge>
-                        <span className="text-[11px] text-muted-foreground font-mono">
+                        <span className="text-xs text-muted-foreground font-mono">
                           v{item.version}
                         </span>
                       </div>
@@ -241,14 +241,14 @@ export default function ApprovalsPage() {
 
                   {isPending && (
                     isSelfRequest ? (
-                      <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                      <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
                         <AlertCircle className="h-4 w-4 shrink-0" />
                         Self-approval is disabled. Another authorized manager must review this request.
                       </div>
                     ) : (
                       <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end">
                         <div className="flex-1">
-                          <Textarea
+                          <Textarea aria-label="Optional decision comment or revision reason"
                             value={comments[item.id] ?? ""}
                             onChange={(e) => setComments((p) => ({ ...p, [item.id]: e.target.value }))}
                             placeholder="Optional decision comment or revision reason..."
@@ -259,7 +259,7 @@ export default function ApprovalsPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            className="text-xs text-amber-600 border-amber-500/30 hover:bg-amber-500/10 gap-1"
+                            className="text-xs text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10 gap-1"
                             disabled={busy || Boolean(item.metadata?.legacyLeave)}
                             onClick={() => handleDecision(item, "CHANGES_REQUESTED")}
                           >
@@ -276,7 +276,7 @@ export default function ApprovalsPage() {
                           </Button>
                           <Button
                             size="sm"
-                            className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                            className="text-xs bg-emerald-700 hover:bg-emerald-800 text-white gap-1"
                             disabled={busy}
                             onClick={() => handleDecision(item, "APPROVED")}
                           >

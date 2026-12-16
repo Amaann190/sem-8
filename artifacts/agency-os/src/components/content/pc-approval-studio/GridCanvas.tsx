@@ -26,7 +26,7 @@ export function GridCanvas({ displayedGridSlice }: Props) {
               </div>
               <div>
                 <h4 className="text-sm font-bold">{activePost.clientName || "AGENCYOS Client"}</h4>
-                <p className="text-[11px] text-muted-foreground">High-Density Studio Review Grid</p>
+                <p className="text-xs text-muted-foreground">High-Density Studio Review Grid</p>
               </div>
             </div>
             <Badge variant="outline" className="text-xs">Studio Canvas Mode</Badge>
@@ -67,18 +67,18 @@ export function GridCanvas({ displayedGridSlice }: Props) {
                       )
                     ) : (
                       <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-muted/40">
-                        <Camera className="h-6 w-6 text-muted-foreground/40 mb-1" />
-                        <span className="text-[10px] text-muted-foreground font-medium">No media cut yet</span>
+                        <Camera className="h-6 w-6 text-muted-foreground mb-1" />
+                        <span className="text-xs text-muted-foreground font-medium">No media cut yet</span>
                       </div>
                     )}
 
                     <div className="absolute top-2 left-2 flex items-center gap-1">
-                      <Badge variant="secondary" className="text-[9px] px-1.5 py-0 h-4 font-bold uppercase">
+                      <Badge variant="secondary" className="text-xs px-1.5 py-0 h-4 font-bold uppercase">
                         {p.format || "POST"}
                       </Badge>
                     </div>
 
-                    <div className="absolute bottom-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="absolute bottom-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity">
                       <Button
                         size="sm"
                         variant="secondary"
@@ -86,7 +86,7 @@ export function GridCanvas({ displayedGridSlice }: Props) {
                           e.stopPropagation();
                           actions.pickTileUpload(p.id);
                         }}
-                        className="h-6 text-[10px] px-2 gap-1 bg-black/75 hover:bg-black text-white"
+                        className="h-6 text-xs px-2 gap-1 bg-black/75 hover:bg-black text-white"
                       >
                         <Upload className="h-3 w-3" /> Upload Cut
                       </Button>
@@ -96,18 +96,18 @@ export function GridCanvas({ displayedGridSlice }: Props) {
                   <CardContent className="p-2.5 space-y-1.5">
                     <p className="font-bold text-xs line-clamp-1">{p.title || `Post #${i + 1}`}</p>
                     {p.conceptHook && (
-                      <p className="text-[10px] text-muted-foreground line-clamp-1 italic">
+                      <p className="text-xs text-muted-foreground line-clamp-1 italic">
                         "{p.conceptHook}"
                       </p>
                     )}
-                    <div className="flex items-center justify-between text-[10px] pt-1 border-t">
+                    <div className="flex items-center justify-between text-xs pt-1 border-t">
                       <span className="text-muted-foreground">
                         {formatPostDate(p.scheduledAt, "MMM dd, yyyy") || "Unscheduled"}
                       </span>
                       <Badge
                         variant="outline"
                         className={cn(
-                          "text-[9px] px-1.5 py-0 h-4 font-semibold",
+                          "text-xs px-1.5 py-0 h-4 font-semibold",
                           p.status === "ADMIN_APPROVED" || p.status === "SCHEDULED"
                             ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
                             : p.status === "IN_REVIEW"

@@ -66,8 +66,8 @@ export function dueLabel(dueDate?: string | null, today: string = todayIST()): D
 
 export const DUE_TONE_CLASS: Record<DueLabel["tone"], string> = {
   none: "text-muted-foreground",
-  overdue: "text-rose-500 font-bold",
-  today: "text-amber-500 font-bold",
+  overdue: "text-rose-600 dark:text-rose-400 font-bold",
+  today: "text-amber-700 dark:text-amber-400 font-bold",
   tomorrow: "text-amber-400",
   later: "text-muted-foreground",
 };

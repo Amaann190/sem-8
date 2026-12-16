@@ -102,7 +102,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           {state?.withInput ? (
             <div className="space-y-1.5">
               {state.inputLabel ? <label className="text-sm font-medium">{state.inputLabel}</label> : null}
-              <Textarea
+              <Textarea aria-label={state.inputLabel || "Details"}
                 autoFocus
                 value={text}
                 onChange={(e) => setText(e.target.value)}

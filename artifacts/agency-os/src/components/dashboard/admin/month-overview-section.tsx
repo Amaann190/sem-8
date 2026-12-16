@@ -15,36 +15,36 @@ export function MonthOverviewAndInsightsSection({ stats, navigate }: { stats: Ad
         </CardHeader>
         <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-center">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Projects Started</p>
-            <p className="text-lg font-bold text-indigo-400 mt-1">{stats.thisMonthOverview?.projectsCreated ?? 0}</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Projects Started</p>
+            <p className="text-lg font-bold text-indigo-600 dark:text-indigo-400 mt-1">{stats.thisMonthOverview?.projectsCreated ?? 0}</p>
           </div>
           <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-center">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Projects Closed</p>
-            <p className="text-lg font-bold text-emerald-500 mt-1">{stats.thisMonthOverview?.projectsCompleted ?? 0}</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Projects Closed</p>
+            <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400 mt-1">{stats.thisMonthOverview?.projectsCompleted ?? 0}</p>
           </div>
           <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-center">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Clients Added</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Clients Added</p>
             <p className="text-lg font-bold text-primary mt-1">{stats.thisMonthOverview?.clientsAdded ?? 0}</p>
           </div>
           <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-center">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Tasks Completed</p>
-            <p className="text-lg font-bold text-violet-500 mt-1">{stats.thisMonthOverview?.tasksCompleted ?? 0}</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Tasks Completed</p>
+            <p className="text-lg font-bold text-violet-600 dark:text-violet-400 mt-1">{stats.thisMonthOverview?.tasksCompleted ?? 0}</p>
           </div>
           <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-center">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Invoices Raised</p>
-            <p className="text-lg font-bold text-blue-400 mt-1">{stats.thisMonthOverview?.invoicesGenerated ?? 0}</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Invoices Raised</p>
+            <p className="text-lg font-bold text-blue-600 dark:text-blue-400 mt-1">{stats.thisMonthOverview?.invoicesGenerated ?? 0}</p>
           </div>
           <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-center">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Quotes Created</p>
-            <p className="text-lg font-bold text-pink-500 mt-1">{stats.thisMonthOverview?.quotationsGenerated ?? 0}</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Quotes Created</p>
+            <p className="text-lg font-bold text-pink-700 dark:text-pink-400 mt-1">{stats.thisMonthOverview?.quotationsGenerated ?? 0}</p>
           </div>
           <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-center">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">POs Issued</p>
-            <p className="text-lg font-bold text-amber-500 mt-1">{stats.thisMonthOverview?.purchaseOrdersCreated ?? 0}</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">POs Issued</p>
+            <p className="text-lg font-bold text-amber-700 dark:text-amber-400 mt-1">{stats.thisMonthOverview?.purchaseOrdersCreated ?? 0}</p>
           </div>
           <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-center">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Collected MTD</p>
-            <p className="text-xs font-bold text-emerald-500 mt-2 truncate">₹{(stats.thisMonthOverview?.revenueCollected ?? 0).toLocaleString("en-IN")}</p>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Collected MTD</p>
+            <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 mt-2 truncate">₹{(stats.thisMonthOverview?.revenueCollected ?? 0).toLocaleString("en-IN")}</p>
           </div>
         </CardContent>
       </Card>
@@ -64,7 +64,7 @@ export function MonthOverviewAndInsightsSection({ stats, navigate }: { stats: Ad
             ) : (
               stats.quickInsights?.map((insight: string, idx: number) => (
                 <div key={idx} className="flex gap-2.5 items-start bg-muted/20 p-2.5 rounded-lg border border-border/40 text-xs">
-                  <span className="text-emerald-500 font-bold shrink-0">✦</span>
+                  <span className="text-emerald-700 dark:text-emerald-400 font-bold shrink-0">✦</span>
                   <p className="text-foreground/90 font-medium leading-relaxed">{insight}</p>
                 </div>
               ))
@@ -81,24 +81,24 @@ export function MonthOverviewAndInsightsSection({ stats, navigate }: { stats: Ad
           </CardHeader>
           <CardContent className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <Button onClick={() => navigate("/clients")} variant="outline" className="h-20 flex flex-col gap-1.5 items-center justify-center p-2 text-center rounded-xl bg-muted/20 border border-border/50 hover:border-primary/40 scale-hover">
-              <Plus className="h-4 w-4 text-emerald-500" />
-              <span className="text-[10px] font-bold">Add Client</span>
+              <Plus className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+              <span className="text-xs font-bold">Add Client</span>
             </Button>
             <Button onClick={() => navigate("/projects")} variant="outline" className="h-20 flex flex-col gap-1.5 items-center justify-center p-2 text-center rounded-xl bg-muted/20 border border-border/50 hover:border-primary/40 scale-hover">
-              <Plus className="h-4 w-4 text-indigo-500" />
-              <span className="text-[10px] font-bold">New Project</span>
+              <Plus className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              <span className="text-xs font-bold">New Project</span>
             </Button>
             <Button onClick={() => navigate("/invoices")} variant="outline" className="h-20 flex flex-col gap-1.5 items-center justify-center p-2 text-center rounded-xl bg-muted/20 border border-border/50 hover:border-primary/40 scale-hover">
-              <Plus className="h-4 w-4 text-blue-500" />
-              <span className="text-[10px] font-bold">Bill Invoice</span>
+              <Plus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <span className="text-xs font-bold">Bill Invoice</span>
             </Button>
             <Button onClick={() => navigate("/quotations")} variant="outline" className="h-20 flex flex-col gap-1.5 items-center justify-center p-2 text-center rounded-xl bg-muted/20 border border-border/50 hover:border-primary/40 scale-hover">
-              <Plus className="h-4 w-4 text-violet-500" />
-              <span className="text-[10px] font-bold">New Quote</span>
+              <Plus className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+              <span className="text-xs font-bold">New Quote</span>
             </Button>
             <Button onClick={() => navigate("/tasks")} variant="outline" className="h-20 flex flex-col gap-1.5 items-center justify-center p-2 text-center rounded-xl bg-muted/20 border border-border/50 hover:border-primary/40 scale-hover col-span-2 sm:col-span-1">
-              <Plus className="h-4 w-4 text-amber-500" />
-              <span className="text-[10px] font-bold">Assign Task</span>
+              <Plus className="h-4 w-4 text-amber-700 dark:text-amber-400" />
+              <span className="text-xs font-bold">Assign Task</span>
             </Button>
           </CardContent>
         </Card>

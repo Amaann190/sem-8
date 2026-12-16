@@ -211,7 +211,7 @@ export const CompanyLogo: React.FC<CompanyLogoProps> = ({
             </p>
           )}
           {showSubtitle && (
-            <p className="text-[10px] text-muted-foreground leading-tight truncate">
+            <p className="text-xs text-muted-foreground leading-tight truncate">
               {subtitleText}
             </p>
           )}

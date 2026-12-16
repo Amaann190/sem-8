@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { AdminStats, DashboardAttachment, ReviewTask } from "../dashboard-types";
 import { RevisionRemarksDialog } from "../revision-remarks-dialog";
 import { ArtworkPreviewDialog, isImageFile } from "./artwork-preview-dialog";
+import { clickable } from "@/lib/a11y";
 
 export function TasksInReviewAdminSection({
   stats,
@@ -35,7 +36,7 @@ export function TasksInReviewAdminSection({
       <Card className="bg-card border-amber-500/40 shadow-xs overflow-hidden">
         <CardHeader className="pb-3 bg-amber-500/5 border-b border-amber-500/20 flex flex-row items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-400">
               <Clock className="h-4 w-4" />
             </div>
             <div>
@@ -68,17 +69,17 @@ export function TasksInReviewAdminSection({
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-primary truncate flex items-center gap-1">
+                      <span className="text-xs font-semibold text-primary truncate flex items-center gap-1">
                         👤 {task.assigneeName || "Team Member"}
                       </span>
                       {task.priority && (
                         <Badge
                           variant="outline"
                           className={cn(
-                            "text-[9px] px-1.5 py-0 uppercase font-bold",
+                            "text-xs px-1.5 py-0 uppercase font-bold",
                             task.priority === "HIGH" || task.priority === "URGENT"
-                              ? "bg-rose-500/10 text-rose-500 border-rose-500/20"
-                              : "bg-amber-500/10 text-amber-500 border-amber-500/20",
+                              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20"
+                              : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20",
                           )}
                         >
                           {task.priority}
@@ -86,19 +87,19 @@ export function TasksInReviewAdminSection({
                       )}
                     </div>
                     <h4 className="text-sm font-bold text-foreground leading-snug line-clamp-2">{task.title}</h4>
-                    {task.projectName && <p className="text-[11px] text-muted-foreground">📁 {task.projectName}</p>}
+                    {task.projectName && <p className="text-xs text-muted-foreground">📁 {task.projectName}</p>}
                     {task.description && (
                       <p className="text-xs text-muted-foreground line-clamp-2 bg-background/60 p-2 rounded border border-border/40">{task.description}</p>
                     )}
 
                     {attachments.length > 0 && (
                       <div className="space-y-1.5 pt-1.5 border-t border-border/40">
-                        <span className="text-[10px] font-bold text-foreground flex items-center gap-1">🎨 Uploaded Work ({attachments.length}):</span>
+                        <span className="text-xs font-bold text-foreground flex items-center gap-1">🎨 Uploaded Work ({attachments.length}):</span>
                         <div className="grid grid-cols-3 gap-1.5">
                           {attachments.map((att) => (
                             <div
                               key={att.id}
-                              onClick={() => setPreviewMedia(att)}
+                              {...clickable(() => setPreviewMedia(att))}
                               className="group relative aspect-video rounded border border-border/60 bg-background overflow-hidden cursor-pointer hover:border-primary transition-all flex items-center justify-center shadow-2xs"
                               title={`Click to inspect ${att.filename}`}
                             >
@@ -107,7 +108,7 @@ export function TasksInReviewAdminSection({
                               ) : (
                                 <FileText className="h-5 w-5 text-primary" />
                               )}
-                              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center">
                                 <Eye className="h-3.5 w-3.5 text-white" />
                               </div>
                             </div>
@@ -123,12 +124,12 @@ export function TasksInReviewAdminSection({
                             href={safeHttpUrl(task.deliverables) ?? undefined}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline bg-primary/10 px-2 py-1 rounded border border-primary/20"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline bg-primary/10 px-2 py-1 rounded border border-primary/20"
                           >
                             <ExternalLink className="h-3 w-3" /> View Design Link (Figma/Drive)
                           </a>
                         ) : (
-                          <p className="text-[11px] text-foreground font-medium bg-muted/40 p-1.5 rounded border border-border/40 line-clamp-2">
+                          <p className="text-xs text-foreground font-medium bg-muted/40 p-1.5 rounded border border-border/40 line-clamp-2">
                             📦 <span className="font-semibold">Deliverable:</span> {task.deliverables}
                           </p>
                         )}
@@ -137,13 +138,13 @@ export function TasksInReviewAdminSection({
                   </div>
 
                   <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-muted-foreground">{task.dueDate ? `Due ${format(new Date(task.dueDate), "dd MMM")}` : "No due date"}</span>
+                    <span className="text-xs text-muted-foreground">{task.dueDate ? `Due ${format(new Date(task.dueDate), "dd MMM")}` : "No due date"}</span>
                     <div className="flex items-center gap-1.5">
                       <Button
                         size="sm"
                         variant="outline"
                         disabled={isActing}
-                        className="h-7 text-xs px-2 text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-300 font-semibold"
+                        className="h-7 text-xs px-2 text-rose-700 dark:text-rose-400 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-300 font-semibold"
                         onClick={() => setRevisionTask(task)}
                         title="Reject artwork / Request changes"
                       >
@@ -152,7 +153,7 @@ export function TasksInReviewAdminSection({
                       <Button
                         size="sm"
                         disabled={isActing}
-                        className="h-7 text-xs px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs"
+                        className="h-7 text-xs px-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shadow-xs"
                         onClick={() => onApproveTask(task.id)}
                         title="Approve work & mark as Done"
                       >

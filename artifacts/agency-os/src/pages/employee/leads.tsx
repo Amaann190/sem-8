@@ -119,7 +119,7 @@ export default function EmployeeLeadsPage() {
       ) : displayLeads.length === 0 ? (
         <div className="text-center py-16 bg-card border border-border rounded-2xl p-8">
           <div className="inline-flex p-4 rounded-2xl bg-muted/60 mb-4">
-            <TrendingUp className="h-10 w-10 text-muted-foreground/40" />
+            <TrendingUp className="h-10 w-10 text-muted-foreground" />
           </div>
           <h3 className="text-lg font-semibold text-foreground">No assigned leads found</h3>
           <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
@@ -146,7 +146,7 @@ export default function EmployeeLeadsPage() {
                         <p className="text-xs text-muted-foreground font-medium truncate mt-0.5">{l.companyName}</p>
                       )}
                     </div>
-                    <Badge variant="outline" className="text-[10px] uppercase font-semibold shrink-0">
+                    <Badge variant="outline" className="text-xs uppercase font-semibold shrink-0">
                       {stageConfig.label}
                     </Badge>
                   </div>
@@ -165,19 +165,19 @@ export default function EmployeeLeadsPage() {
                       </div>
                     )}
                     {l.nextCallDate && (
-                      <div className="flex items-center gap-2 text-amber-500 font-medium">
+                      <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-medium">
                         <Calendar className="h-3.5 w-3.5 shrink-0" />
                         <span>Follow-up: {formatDateOnly(l.nextCallDate)}</span>
                       </div>
                     )}
                     {l.description && (
-                      <div className="mt-2 text-xs bg-muted/40 p-2 rounded-lg border border-border/50 text-foreground/90 whitespace-pre-wrap line-clamp-3 font-mono text-[11px]">
+                      <div className="mt-2 text-xs bg-muted/40 p-2 rounded-lg border border-border/50 text-foreground/90 whitespace-pre-wrap line-clamp-3 font-mono text-xs">
                         {l.description}
                       </div>
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] pt-1 text-muted-foreground">
+                  <div className="flex items-center justify-between text-xs pt-1 text-muted-foreground">
                     <span className="font-semibold text-primary">{l.value ? `₹${l.value.toLocaleString()}` : "Value N/A"}</span>
                     <span className="flex items-center gap-1 text-primary font-medium group-hover:underline">
                       Update Lead <ArrowRight className="h-3.5 w-3.5" />
@@ -205,7 +205,7 @@ export default function EmployeeLeadsPage() {
                 <div>
                   <Label className="text-xs font-semibold">Lead Stage</Label>
                   <Select value={stage} onValueChange={setStage}>
-                    <SelectTrigger className="mt-1 text-xs">
+                    <SelectTrigger aria-label="Lead Stage" className="mt-1 text-xs">
                       <SelectValue placeholder="Select stage" />
                     </SelectTrigger>
                     <SelectContent>
@@ -220,7 +220,7 @@ export default function EmployeeLeadsPage() {
 
                 <div>
                   <Label className="text-xs font-semibold">Next Follow-Up Date</Label>
-                  <Input
+                  <Input aria-label="Next Follow-Up Date"
                     type="date"
                     value={followUpDate}
                     onChange={(e) => setFollowUpDate(e.target.value)}
@@ -230,7 +230,7 @@ export default function EmployeeLeadsPage() {
 
                 <div>
                   <Label className="text-xs font-semibold">Lead Description / Research Notes</Label>
-                  <Textarea
+                  <Textarea aria-label="Lead Description / Research Notes"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     rows={6}
@@ -252,7 +252,7 @@ export default function EmployeeLeadsPage() {
 
                 <div>
                   <Label className="text-xs font-semibold">Activity Notes</Label>
-                  <Textarea
+                  <Textarea aria-label="Activity Notes"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     rows={4}

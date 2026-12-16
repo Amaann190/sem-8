@@ -1,5 +1,4 @@
 import { downloadBlob } from "@/lib/download";
-import ExcelJS from "exceljs";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
 import {
@@ -46,6 +45,8 @@ type SheetDef = {
 };
 
 async function downloadWorkbook(sheets: SheetDef[], filename: string) {
+  // ExcelJS is large: load it only when someone exports (Phase 6, 5.8-1).
+  const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   for (const sheet of sheets) {
     if (!sheet.rows.length) continue;
@@ -161,7 +162,7 @@ export default function ExcelReportsPage() {
       name: "Invoices",
       icon: <Receipt className="h-4 w-4 text-blue-600" />,
       color: "bg-blue-50 dark:bg-blue-950/40",
-      badgeClass: "bg-blue-100 text-blue-700",
+      badgeClass: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
       loading: loadInv,
       headers: ["Invoice #", "Client", "Status", "Issue Date", "Due Date", "Subtotal", "Tax", "Total", "Currency", "Notes"],
       rows: (invoices ?? []).map((inv: any) => [
@@ -181,7 +182,7 @@ export default function ExcelReportsPage() {
       name: "Quotations",
       icon: <FileText className="h-4 w-4 text-violet-600" />,
       color: "bg-violet-50 dark:bg-violet-950/40",
-      badgeClass: "bg-violet-100 text-violet-700",
+      badgeClass: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
       loading: loadQt,
       headers: ["Quotation #", "Client", "Status", "Date", "Valid Until", "Subtotal", "Tax", "Total", "Currency"],
       rows: (quotations ?? []).map((q: any) => [
@@ -198,9 +199,9 @@ export default function ExcelReportsPage() {
     },
     {
       name: "Purchase Orders",
-      icon: <ShoppingCart className="h-4 w-4 text-emerald-600" />,
+      icon: <ShoppingCart className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />,
       color: "bg-emerald-50 dark:bg-emerald-950/40",
-      badgeClass: "bg-emerald-100 text-emerald-700",
+      badgeClass: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
       loading: loadPO,
       headers: ["PO #", "Vendor / Client", "Status", "Date", "Subtotal", "Tax", "Total", "Notes"],
       rows: (purchaseOrders ?? []).map((po: any) => [
@@ -216,9 +217,9 @@ export default function ExcelReportsPage() {
     },
     ...(ENABLE_PROPOSALS ? [{
       name: "Proposals",
-      icon: <ClipboardList className="h-4 w-4 text-amber-600" />,
+      icon: <ClipboardList className="h-4 w-4 text-amber-700 dark:text-amber-400" />,
       color: "bg-amber-50 dark:bg-amber-950/40",
-      badgeClass: "bg-amber-100 text-amber-700",
+      badgeClass: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
       loading: loadProp,
       headers: ["Title", "Client", "Status", "Template", "Created"],
       rows: (proposals ?? []).map((p: any) => [
@@ -233,7 +234,7 @@ export default function ExcelReportsPage() {
       name: "Leads & Sales",
       icon: <TrendingUp className="h-4 w-4 text-pink-600" />,
       color: "bg-pink-50 dark:bg-pink-950/40",
-      badgeClass: "bg-pink-100 text-pink-700",
+      badgeClass: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300",
       loading: loadLeads,
       headers: ["Title", "Company", "Contact", "Email", "Stage", "Value", "Created"],
       rows: (leads ?? []).map((l: any) => [
@@ -250,7 +251,7 @@ export default function ExcelReportsPage() {
       name: "Clients",
       icon: <Users className="h-4 w-4 text-indigo-600" />,
       color: "bg-indigo-50 dark:bg-indigo-950/40",
-      badgeClass: "bg-indigo-100 text-indigo-700",
+      badgeClass: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
       loading: loadClients,
       headers: ["Company", "Contact Person", "Email", "Phone", "Category", "Health", "Notes"],
       rows: (clients ?? []).map((c: any) => [
@@ -265,9 +266,9 @@ export default function ExcelReportsPage() {
     },
     {
       name: "Projects",
-      icon: <FolderKanban className="h-4 w-4 text-cyan-600" />,
+      icon: <FolderKanban className="h-4 w-4 text-cyan-700 dark:text-cyan-400" />,
       color: "bg-cyan-50 dark:bg-cyan-950/40",
-      badgeClass: "bg-cyan-100 text-cyan-700",
+      badgeClass: "bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300",
       loading: loadProj,
       headers: ["Title", "Client", "Status", "Budget", "Start Date", "Due Date", "Description"],
       rows: (projects ?? []).map((p: any) => [
@@ -282,9 +283,9 @@ export default function ExcelReportsPage() {
     },
     {
       name: "Tasks",
-      icon: <CheckSquare className="h-4 w-4 text-rose-600" />,
+      icon: <CheckSquare className="h-4 w-4 text-rose-700 dark:text-rose-400" />,
       color: "bg-rose-50 dark:bg-rose-950/40",
-      badgeClass: "bg-rose-100 text-rose-700",
+      badgeClass: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
       loading: loadTasks,
       headers: ["Title", "Status", "Priority", "Project", "Assignee", "Due Date", "Description"],
       rows: (tasks ?? []).map((t: any) => [
@@ -310,7 +311,7 @@ export default function ExcelReportsPage() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="flex items-center justify-center h-9 w-9 rounded-xl bg-green-100 dark:bg-green-950/40">
-              <Sheet className="h-5 w-5 text-green-600 dark:text-green-400" />
+              <Sheet className="h-5 w-5 text-green-700 dark:text-green-400" />
             </div>
             <div>
               <h1 className="text-xl font-bold font-heading text-foreground">Excel Reports</h1>
@@ -321,7 +322,7 @@ export default function ExcelReportsPage() {
           </div>
 
           <Button
-            className="gap-2 bg-green-600 hover:bg-green-700 text-white"
+            className="gap-2 bg-green-700 hover:bg-green-800 text-white"
             disabled={allLoading || nonEmptySheets.length === 0}
             onClick={() => downloadAll(sheets)}
           >

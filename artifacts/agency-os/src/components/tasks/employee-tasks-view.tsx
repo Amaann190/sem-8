@@ -95,7 +95,7 @@ export function EmployeeTasksView() {
         <div className="flex items-center gap-3 flex-wrap">
           <SearchBar placeholder="Search my tasks…" value={searchQuery} onChange={setSearchQuery} className="max-w-xs" />
           <Select value={priorityFilter} onValueChange={(val: string) => setPriorityFilter(val ?? "ALL")}>
-            <SelectTrigger className="w-32">
+            <SelectTrigger aria-label="Priority" className="w-32">
               <SelectValue placeholder="Priority" />
             </SelectTrigger>
             <SelectContent>
@@ -157,8 +157,8 @@ export function EmployeeTasksView() {
               ))}
 
               {filteredAssigned.length === 0 && (
-                <div className="flex flex-col items-center justify-center py-16 text-muted-foreground/60 bg-muted/10 border border-dashed rounded-xl">
-                  <CheckCircle2 className="h-10 w-10 mb-2 opacity-50 text-emerald-500" />
+                <div className="flex flex-col items-center justify-center py-16 text-muted-foreground bg-muted/10 border border-dashed rounded-xl">
+                  <CheckCircle2 className="h-10 w-10 mb-2 opacity-50 text-emerald-700 dark:text-emerald-400" />
                   <p className="text-sm font-bold text-foreground">All Caught Up!</p>
                   <p className="text-xs text-muted-foreground mt-0.5">No tasks assigned to you right now.</p>
                 </div>
@@ -167,15 +167,15 @@ export function EmployeeTasksView() {
                 <div className="pt-4 mt-4 border-t border-border/50 space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-muted-foreground flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-500" /> Completed Tasks
+                      <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" /> Completed Tasks
                     </h3>
-                    <Badge variant="outline" className="text-[10px]">{completedAssigned.length}</Badge>
+                    <Badge variant="outline" className="text-xs">{completedAssigned.length}</Badge>
                   </div>
                   {completedAssigned.map((task) => (
                     <Card key={task.id} className="border border-emerald-200/70 bg-emerald-50/20 dark:border-emerald-900/40 dark:bg-emerald-950/10 opacity-75">
                       <div className="p-3 flex items-center justify-between gap-3">
                         <p className="text-sm font-medium line-through text-muted-foreground">{task.title}</p>
-                        {task.dueDate && <span className="text-[10px] text-muted-foreground shrink-0">{formatTaskDay(task.dueDate, true)}</span>}
+                        {task.dueDate && <span className="text-xs text-muted-foreground shrink-0">{formatTaskDay(task.dueDate, true)}</span>}
                       </div>
                     </Card>
                   ))}
@@ -188,7 +188,7 @@ export function EmployeeTasksView() {
           <div className="lg:col-span-5 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <FileText className="h-5 w-5 text-amber-500 shrink-0" />
+                <FileText className="h-5 w-5 text-amber-700 dark:text-amber-400 shrink-0" />
                 <h2 className="text-lg font-bold font-heading text-foreground">My Requests Tracker</h2>
               </div>
               <Badge variant="outline" className="font-semibold text-xs px-2.5 py-0.5">
@@ -208,10 +208,10 @@ export function EmployeeTasksView() {
               ))}
 
               {filteredRequests.length === 0 && (
-                <div className="flex flex-col items-center justify-center py-10 text-muted-foreground/50 bg-muted/5 border border-dashed rounded-xl">
+                <div className="flex flex-col items-center justify-center py-10 text-muted-foreground bg-muted/5 border border-dashed rounded-xl">
                   <FileText className="h-8 w-8 mb-1.5 opacity-40 text-muted-foreground" />
                   <p className="text-xs font-semibold text-foreground">No Requests Found</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">Submit a task request via the "+ Request Task" button.</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Submit a task request via the "+ Request Task" button.</p>
                 </div>
               )}
             </div>
