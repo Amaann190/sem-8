@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { formatINR } from "@/lib/money";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { getAuthToken } from "@/lib/auth-session";
 import React, { useEffect, useState } from "react";
@@ -473,11 +474,11 @@ export default function AiCommandCentrePage() {
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div className="p-2.5 rounded-lg bg-muted/40">
                 <div className="text-muted-foreground">Billed ({insights?.financials?.month})</div>
-                <div className="font-bold text-sm mt-0.5">₹{Number(insights?.financials?.billedThisMonth || 0).toLocaleString("en-IN")}</div>
+                <div className="font-bold text-sm mt-0.5">{formatINR(Number(insights?.financials?.billedThisMonth || 0))}</div>
               </div>
               <div className="p-2.5 rounded-lg bg-muted/40">
                 <div className="text-muted-foreground">Expenses</div>
-                <div className="font-bold text-sm mt-0.5">₹{Number(insights?.financials?.spentThisMonth || 0).toLocaleString("en-IN")}</div>
+                <div className="font-bold text-sm mt-0.5">{formatINR(Number(insights?.financials?.spentThisMonth || 0))}</div>
               </div>
               <div className="p-2.5 rounded-lg bg-muted/40">
                 <div className="text-muted-foreground">72h At-Risk Posts</div>

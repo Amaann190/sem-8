@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, real, date, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, numeric, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -9,7 +9,8 @@ export const employeesTable = pgTable("employees", {
   employeeCode: text("employee_code").unique(),
   designation: text("designation"),
   joiningDate: timestamp("joining_date"),
-  salary: real("salary"),
+  /** @deprecated Never written by the app. Payroll reads users.monthly_salary; the API serves this field from there. */
+  salary: numeric("salary", { precision: 14, scale: 2, mode: "number" }),
   managerId: text("manager_id").references(() => usersTable.id, { onDelete: "set null" }),
   emergencyContact: text("emergency_contact"),
   
@@ -21,6 +22,7 @@ export const employeesTable = pgTable("employees", {
   deletedAt: timestamp("deleted_at"),
 }, (table) => [
   index("employees_user_id_idx").on(table.userId),
+  uniqueIndex("employees_user_id_unique_idx").on(table.userId),
   index("employees_manager_id_idx").on(table.managerId),
 ]);
 

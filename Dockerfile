@@ -13,6 +13,7 @@ COPY artifacts/api-server/package.json artifacts/api-server/package.json
 COPY lib/api-client-react/package.json lib/api-client-react/package.json
 COPY lib/api-zod/package.json lib/api-zod/package.json
 COPY lib/db/package.json lib/db/package.json
+COPY lib/money/package.json lib/money/package.json
 RUN npm ci
 
 COPY tsconfig.base.json tsconfig.json ./

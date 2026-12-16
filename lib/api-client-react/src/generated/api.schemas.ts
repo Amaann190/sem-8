@@ -561,6 +561,10 @@ export interface InvoiceInput {
 
 export interface FinancialSummary {
   /** @nullable */
+  totalBilled?: number | null;
+  /** @nullable */
+  totalCollected?: number | null;
+  /** @nullable */
   totalRevenue?: number | null;
   /** @nullable */
   outstanding?: number | null;

@@ -1,39 +1,269 @@
 import { openAuthenticatedHtml } from "@/lib/secure-open";
-import { getAuthToken } from "@/lib/auth-session";
+import { formatINR } from "@/lib/money";
+import { apiJson } from "@/lib/api-json";
+import { useAuth } from "@/App";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useListUsers } from "@workspace/api-client-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useConfirm, usePromptText } from "@/components/common/confirm-dialog";
+import { OvertimePanel } from "@/components/attendance/overtime-panel";
 import {
-  Wallet, IndianRupee, Download, Calendar, UserCheck, AlertCircle,
-  FileText, Building2, Printer
+  Wallet, Calendar, UserCheck, AlertCircle, Printer, Lock, LockOpen, ShieldCheck,
 } from "lucide-react";
-import { format } from "date-fns";
+import { addMonths, format } from "date-fns";
+
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+interface RunInfo {
+  month: string;
+  status: "NONE" | "DRAFT" | "FINALIZED";
+  finalized: boolean;
+  finalizedBy?: string | null;
+  finalizedAt?: string | null;
+  reopenedBy?: string | null;
+  reopenedAt?: string | null;
+  reopenReason?: string | null;
+}
+
+const num = (v: unknown) => Number(v) || 0;
+const days = (v: unknown) => {
+  const n = num(v);
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+};
+const hrs = (v: unknown) => num(v).toFixed(2);
 
 export default function PayrollPage() {
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  const confirmAction = useConfirm();
+  const promptText = usePromptText();
   const [selectedMonth, setSelectedMonth] = useState(format(new Date(), "yyyy-MM"));
+  // The month input can be cleared (empty string); only a real YYYY-MM is sent to the server.
+  const monthIsValid = MONTH_RE.test(selectedMonth);
+  const isRoot = String(user?.systemRole ?? user?.role ?? "").toUpperCase() === "SUPER_ADMIN";
 
   const { data: summary, isLoading, error } = useQuery({
     queryKey: ["payroll-summary", selectedMonth],
-    queryFn: async () => {
-      const token = getAuthToken();
-      const res = await fetch(`/api/payroll/summary?month=${selectedMonth}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to load payroll register");
-      }
-      return res.json();
-    },
+    enabled: monthIsValid,
+    queryFn: () => apiJson(`/api/payroll/summary?month=${encodeURIComponent(selectedMonth)}`),
   });
 
-  const employees = summary?.employees || [];
+  // Run status is payroll-manager only: a 403 means "not a payroll manager", not an error to show.
+  const { data: run, isSuccess: isPayrollManager } = useQuery<RunInfo>({
+    queryKey: ["payroll-run", selectedMonth],
+    enabled: monthIsValid,
+    retry: false,
+    queryFn: () => apiJson<RunInfo>(`/api/payroll/runs?month=${encodeURIComponent(selectedMonth)}`),
+  });
+  const { data: usersList } = useListUsers({ query: { enabled: isPayrollManager } as any });
+  const nameOf = (id?: string | null) => {
+    if (!id) return "a payroll manager";
+    const u = (usersList ?? []).find((x: any) => x.id === id);
+    return (u as any)?.name ?? "a payroll manager";
+  };
+
+  const finalized = Boolean(summary?.finalized ?? run?.finalized);
+
+  const employees: any[] = summary?.employees || [];
   const totalOutflow = summary?.totalOutflow ?? summary?.totalGrossPayout ?? 0;
-  const totalDaysInMonth = summary?.totalDaysInMonth ?? summary?.workingDaysInMonth ?? 30;
+  const totalDaysInMonth = summary?.totalDaysInMonth ?? 30;
+
+  // A month can be finalized once it has ended (the server enforces the same rule).
+  const currentMonth = format(new Date(), "yyyy-MM");
+  const monthEnded = monthIsValid && selectedMonth < currentMonth;
+  const availableFrom = monthIsValid ? format(addMonths(new Date(`${selectedMonth}-01T00:00:00`), 1), "d MMM yyyy") : "";
+  const finalizeBlockedReason = monthEnded ? null : `This month has not ended yet. It can be finalized from ${availableFrom}.`;
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["payroll-summary"] });
+    qc.invalidateQueries({ queryKey: ["payroll-run"] });
+  };
+
+  const finalizeMutation = useMutation({
+    mutationFn: () => apiJson(`/api/payroll/runs/${selectedMonth}/finalize`, { method: "POST", body: {} }),
+    onSuccess: () => { toast.success(`Payroll for ${selectedMonth} finalized`); refresh(); },
+    onError: (err: Error) => toast.error(err.message || "Could not finalize payroll"),
+  });
+  const reopenMutation = useMutation({
+    mutationFn: (reason: string) => apiJson(`/api/payroll/runs/${selectedMonth}/reopen`, { method: "POST", body: { reason } }),
+    onSuccess: () => { toast.success(`Payroll for ${selectedMonth} reopened`); refresh(); },
+    onError: (err: Error) => toast.error(err.message || "Could not reopen payroll"),
+  });
+
+  const handleFinalize = async () => {
+    const pending = num(summary?.employees?.reduce?.((a: number, e: any) => a + num(e.pendingOvertimeHours), 0));
+    const ok = await confirmAction({
+      title: `Finalize payroll for ${format(new Date(`${selectedMonth}-01T00:00:00`), "MMMM yyyy")}?`,
+      description: (
+        <>
+          This saves every payslip for the month as it is today and locks it. Later changes to salaries, holidays,
+          leaves or attendance will not change these payslips, and overtime for the month can no longer be approved.
+          Only a Super Admin can reopen a finalized month.
+          {pending > 0 && (
+            <span className="block mt-2 font-semibold text-amber-600">
+              {hrs(pending)} h of overtime is still pending approval and will not be paid.
+            </span>
+          )}
+        </>
+      ),
+      confirmLabel: "Finalize month",
+      destructive: false,
+    });
+    if (ok) finalizeMutation.mutate();
+  };
+
+  const handleReopen = async () => {
+    const reason = await promptText({
+      title: `Reopen payroll for ${selectedMonth}?`,
+      description: "Payslips go back to live figures and can change until the month is finalized again. This is recorded in the audit log.",
+      inputLabel: "Reason for reopening",
+      inputPlaceholder: "For example: salary correction for one employee",
+      required: true,
+      confirmLabel: "Reopen",
+    });
+    if (reason !== null) reopenMutation.mutate(reason);
+  };
+
+  const sum = (pick: (e: any) => number) => employees.reduce((a, e) => a + pick(e), 0);
+
+  const register = (
+    <div className="bg-card border border-border rounded-xl overflow-hidden shadow-xs">
+      <div className="p-4 border-b border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
+        <div>
+          <h2 className="font-bold text-sm">Monthly Salary Register</h2>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            Net pay = Base salary + Overtime pay - Loss of pay. Payroll divides monthly salary by the working days in the
+            month (Mon-Fri by default).
+          </p>
+        </div>
+        {finalized && <span className="text-xs text-muted-foreground">Showing the saved (finalized) payslips</span>}
+      </div>
+
+      {isLoading ? (
+        <div className="p-8 text-center text-muted-foreground text-sm">Loading payroll summary...</div>
+      ) : error ? (
+        <div className="p-8 text-center text-destructive text-sm flex items-center justify-center gap-2">
+          <AlertCircle className="h-4 w-4" /> {(error as Error).message}
+        </div>
+      ) : employees.length === 0 ? (
+        <div className="p-12 text-center text-muted-foreground text-sm">
+          No active employees found for this pay cycle.
+        </div>
+      ) : (
+        <Table className="text-xs">
+          <TableHeader className="bg-muted/50">
+            <TableRow>
+              <TableHead className="min-w-44">Employee</TableHead>
+              <TableHead className="text-right">Base salary</TableHead>
+              <TableHead className="text-center">Working days</TableHead>
+              <TableHead className="text-center">Absent</TableHead>
+              <TableHead className="text-center">Half days</TableHead>
+              <TableHead className="text-center">Paid leave</TableHead>
+              <TableHead className="text-center">Unpaid leave</TableHead>
+              <TableHead className="text-center">LOP days</TableHead>
+              <TableHead className="text-right">LOP amount (-)</TableHead>
+              <TableHead className="text-right">OT hours</TableHead>
+              <TableHead className="text-right">OT pay (+)</TableHead>
+              <TableHead className="text-right">Gross</TableHead>
+              <TableHead className="text-right">Net payable</TableHead>
+              <TableHead>Bank</TableHead>
+              <TableHead className="text-center">Payslip</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {employees.map((emp) => {
+              const empName = emp.name || emp.userName || emp.email || "Employee";
+              const initials = empName.split(" ").map((n: string) => n[0]).slice(0, 2).join("").toUpperCase() || "EM";
+              const pendingOt = num(emp.pendingOvertimeHours);
+              return (
+                <TableRow key={emp.userId}>
+                  <TableCell>
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-7 w-7 rounded-full bg-primary/10 text-primary font-bold text-[11px] flex items-center justify-center shrink-0">
+                        {initials}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-foreground truncate">{empName}</div>
+                        <div className="text-[10px] text-muted-foreground truncate">{emp.designation || emp.role || "Team Member"}</div>
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right font-medium">{formatINR(num(emp.monthlySalary ?? emp.baseSalary))}</TableCell>
+                  <TableCell className="text-center">{days(emp.workingDays)}</TableCell>
+                  <TableCell className="text-center">{days(emp.absentDays)}</TableCell>
+                  <TableCell className="text-center">{days(emp.halfDays)}</TableCell>
+                  <TableCell className="text-center">{days(emp.paidLeaveDays)}</TableCell>
+                  <TableCell className="text-center">{days(emp.unpaidLeaveDays)}</TableCell>
+                  <TableCell className="text-center font-semibold text-red-600">{days(emp.lopDays)}</TableCell>
+                  <TableCell className="text-right text-red-600 font-medium">
+                    {num(emp.lopAmount) > 0 ? `-${formatINR(num(emp.lopAmount))}` : formatINR(0)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {hrs(emp.overtimeHours)}
+                    {pendingOt > 0 && !finalized && (
+                      <span className="block text-[10px] text-amber-600" title="Overtime waiting for manager approval; not paid yet">
+                        +{hrs(pendingOt)} pending
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right text-emerald-600 font-medium">
+                    {num(emp.overtimePay) > 0 ? `+${formatINR(num(emp.overtimePay))}` : formatINR(0)}
+                  </TableCell>
+                  <TableCell className="text-right">{formatINR(num(emp.gross))}</TableCell>
+                  <TableCell className="text-right font-bold text-primary">{formatINR(num(emp.net ?? emp.netSalary))}</TableCell>
+                  <TableCell className="text-muted-foreground text-[11px] whitespace-nowrap">
+                    {emp.bankAccountNo && emp.bankAccountNo !== "Not provided" ? (
+                      <div>
+                        <span>A/C: {emp.bankAccountNo}</span>
+                        <span className="block text-[10px] opacity-75">IFSC: {emp.bankIfsc || "-"}</span>
+                      </div>
+                    ) : (
+                      <span className="italic opacity-60">Not configured</span>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs gap-1 border-primary/30 text-primary hover:bg-primary/10"
+                      title={finalized ? "Opens the saved payslip" : "Opens a live payslip (draft until the month is finalized)"}
+                      onClick={() => {
+                        openAuthenticatedHtml(`/api/payroll/${encodeURIComponent(emp.userId)}/payslip-pdf?month=${encodeURIComponent(selectedMonth)}`, "Payslip");
+                      }}
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      Payslip
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+          {employees.length > 1 && (
+            <TableFooter>
+              <TableRow className="font-semibold">
+                <TableCell>Total</TableCell>
+                <TableCell className="text-right">{formatINR(sum((e) => num(e.monthlySalary ?? e.baseSalary)))}</TableCell>
+                <TableCell colSpan={6} />
+                <TableCell className="text-right text-red-600">-{formatINR(sum((e) => num(e.lopAmount)))}</TableCell>
+                <TableCell className="text-right">{hrs(sum((e) => num(e.overtimeHours)))}</TableCell>
+                <TableCell className="text-right text-emerald-600">+{formatINR(sum((e) => num(e.overtimePay)))}</TableCell>
+                <TableCell className="text-right">{formatINR(sum((e) => num(e.gross)))}</TableCell>
+                <TableCell className="text-right text-primary">{formatINR(sum((e) => num(e.net ?? e.netSalary)))}</TableCell>
+                <TableCell colSpan={2} />
+              </TableRow>
+            </TableFooter>
+          )}
+        </Table>
+      )}
+    </div>
+  );
 
   return (
     <div className="p-6 animated-fade-in space-y-6">
@@ -45,21 +275,71 @@ export default function PayrollPage() {
             Payroll, Salaries & Compensation
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Automated salary calculations with attendance-based LOP deductions and printable salary slips.
+            Attendance-based loss-of-pay deductions, approved overtime and printable salary slips.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2 bg-muted/60 px-3 py-1.5 rounded-lg border border-border">
             <Calendar className="h-4 w-4 text-muted-foreground" />
             <input
               type="month"
+              aria-label="Payroll month"
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
+              onChange={(e) => {
+                // Ignore a cleared field: keep the last valid month instead of querying with "".
+                if (MONTH_RE.test(e.target.value)) setSelectedMonth(e.target.value);
+              }}
               className="bg-transparent text-sm font-semibold focus:outline-none"
             />
           </div>
+
+          {finalized && (
+            <Badge className="gap-1 bg-emerald-600 border-emerald-600 text-white">
+              <Lock className="h-3 w-3" /> Finalized
+            </Badge>
+          )}
+
+          {isPayrollManager && !finalized && (
+            <span title={finalizeBlockedReason ?? "Saves and locks this month's payslips"} className="inline-flex">
+              <Button
+                size="sm"
+                className="gap-1.5"
+                disabled={!monthEnded || !monthIsValid || finalizeMutation.isPending}
+                onClick={handleFinalize}
+              >
+                <ShieldCheck className="h-4 w-4" /> Finalize month
+              </Button>
+            </span>
+          )}
+          {isRoot && finalized && (
+            <Button size="sm" variant="outline" className="gap-1.5" disabled={reopenMutation.isPending} onClick={handleReopen}>
+              <LockOpen className="h-4 w-4" /> Reopen
+            </Button>
+          )}
         </div>
       </div>
+
+      {/* Finalized / reopened / not-yet-ended notices */}
+      {finalized && (
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+          <Lock className="h-4 w-4 shrink-0" />
+          <span>
+            Finalized
+            {run?.finalizedBy && <> by <b>{nameOf(run.finalizedBy)}</b></>}
+            {(run?.finalizedAt ?? summary?.finalizedAt) && <> on {format(new Date((run?.finalizedAt ?? summary?.finalizedAt) as string), "d MMM yyyy, h:mm a")}</>}
+            . Payslips are saved and will not change when salaries or holidays change later.
+          </span>
+        </div>
+      )}
+      {!finalized && run?.status === "DRAFT" && run.reopenedAt && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+          Reopened by <b>{nameOf(run.reopenedBy)}</b> on {format(new Date(run.reopenedAt), "d MMM yyyy, h:mm a")}
+          {run.reopenReason && <> (reason: {run.reopenReason})</>}. Figures are live until the month is finalized again.
+        </div>
+      )}
+      {isPayrollManager && !finalized && !monthEnded && monthIsValid && (
+        <div className="text-xs text-muted-foreground">{finalizeBlockedReason}</div>
+      )}
 
       {/* Summary Scorecard */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -68,8 +348,7 @@ export default function PayrollPage() {
             <div>
               <p className="text-xs font-semibold text-muted-foreground uppercase">Total Salary Outflow</p>
               <p className="text-2xl font-bold font-heading mt-1 flex items-center gap-1 text-primary">
-                <IndianRupee className="h-5 w-5" />
-                {totalOutflow.toLocaleString("en-IN")}
+                {formatINR(num(totalOutflow))}
               </p>
             </div>
             <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
@@ -97,7 +376,7 @@ export default function PayrollPage() {
             <div>
               <p className="text-xs font-semibold text-muted-foreground uppercase">Pay Period</p>
               <p className="text-lg font-bold font-heading mt-1 text-blue-600 dark:text-blue-400">
-                {format(new Date(`${selectedMonth}-01`), "MMMM yyyy")} ({totalDaysInMonth} Days)
+                {monthIsValid ? format(new Date(`${selectedMonth}-01T00:00:00`), "MMMM yyyy") : "-"} ({summary?.workingDaysInMonth ?? "-"} working of {totalDaysInMonth} days)
               </p>
             </div>
             <div className="h-10 w-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-600">
@@ -107,117 +386,20 @@ export default function PayrollPage() {
         </Card>
       </div>
 
-      {/* Salary Register Table */}
-      <div className="bg-card border border-border rounded-xl overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-border bg-muted/30 flex items-center justify-between">
-          <h2 className="font-bold text-sm">Monthly Salary Register</h2>
-          <span className="text-xs text-muted-foreground">Form 16 / Indian Labor Law Compliant</span>
-        </div>
-
-        {isLoading ? (
-          <div className="p-8 text-center text-muted-foreground text-sm">Loading payroll summary...</div>
-        ) : error ? (
-          <div className="p-8 text-center text-destructive text-sm flex items-center justify-center gap-2">
-            <AlertCircle className="h-4 w-4" /> {(error as any).message}
-          </div>
-        ) : employees.length === 0 ? (
-          <div className="p-12 text-center text-muted-foreground text-sm">
-            No active employees found for this pay cycle.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
-                <tr>
-                  <th className="py-3 px-4">Employee</th>
-                  <th className="py-3 px-4">Role / Designation</th>
-                  <th className="py-3 px-4 text-right">Base CTC (₹)</th>
-                  <th className="py-3 px-4 text-center">Paid / Total Days</th>
-                  <th className="py-3 px-4 text-right">LOP Deduction (₹)</th>
-                  <th className="py-3 px-4 text-right">Net Payable (₹)</th>
-                  <th className="py-3 px-4">Bank & PAN</th>
-                  <th className="py-3 px-4 text-center">Payslip</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {employees.map((emp: any) => {
-                  const empName = emp.name || emp.userName || emp.employeeName || emp.email || "Employee";
-                  const initials = empName.split(" ").map((n: string) => n[0]).slice(0, 2).join("").toUpperCase() || "EM";
-                  const paidDays = emp.paidDays ?? emp.effectiveDays ?? emp.presentDays ?? 0;
-                  const totalDays = emp.totalDays ?? emp.totalDaysInMonth ?? emp.workingDays ?? totalDaysInMonth ?? 26;
-                  const unpaidLeaves = emp.unpaidLeaves ?? emp.unpaidAbsentDays ?? 0;
-                  const baseSalary = emp.baseSalary ?? emp.monthlySalary ?? 0;
-                  const netSalary = emp.netSalary ?? emp.netPayable ?? 0;
-                  const lop = emp.lopDeduction ?? 0;
-
-                  return (
-                    <tr key={emp.userId} className="hover:bg-muted/20 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className="h-7 w-7 rounded-full bg-primary/10 text-primary font-bold text-[11px] flex items-center justify-center shrink-0">
-                            {initials}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-foreground text-xs truncate">{empName}</div>
-                            {emp.email && <div className="text-[10px] text-muted-foreground truncate">{emp.email}</div>}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {emp.designation || emp.role || "Team Member"}
-                      </td>
-                      <td className="py-3 px-4 text-right font-medium">
-                        ₹{Number(baseSalary).toLocaleString("en-IN")}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          {paidDays}
-                        </span>{" "}
-                        / {totalDays}
-                        {unpaidLeaves > 0 && (
-                          <span className="ml-1 text-[10px] text-red-500 font-bold">
-                            ({unpaidLeaves} LOP)
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right text-red-600 font-medium">
-                        {lop > 0 ? `-₹${Number(lop).toLocaleString("en-IN")}` : "₹0"}
-                      </td>
-                      <td className="py-3 px-4 text-right font-bold text-primary">
-                        ₹{Number(netSalary).toLocaleString("en-IN")}
-                      </td>
-                      <td className="py-3 px-4 text-muted-foreground text-[11px]">
-                        {emp.bankAccountNo && emp.bankAccountNo !== "Not provided" ? (
-                          <div>
-                            <span>A/C: {emp.bankAccountNo}</span>
-                            <span className="block text-[10px] opacity-75">IFSC: {emp.bankIfsc || "—"}</span>
-                          </div>
-                        ) : (
-                          <span className="italic opacity-60">Not configured</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs gap-1 border-primary/30 text-primary hover:bg-primary/10"
-                          onClick={() => {
-                            openAuthenticatedHtml(`/api/payroll/${encodeURIComponent(emp.userId)}/payslip-pdf?month=${encodeURIComponent(selectedMonth)}`, "Payslip");
-                          }}
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                          Payslip
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      {isPayrollManager ? (
+        <Tabs defaultValue="register">
+          <TabsList>
+            <TabsTrigger value="register">Salary register</TabsTrigger>
+            <TabsTrigger value="overtime">Overtime approvals</TabsTrigger>
+          </TabsList>
+          <TabsContent value="register">{register}</TabsContent>
+          <TabsContent value="overtime">
+            <OvertimePanel currentUserId={user?.id} title="Overtime Approvals" />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        register
+      )}
     </div>
   );
 }
-

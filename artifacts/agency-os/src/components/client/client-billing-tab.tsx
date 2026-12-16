@@ -5,8 +5,20 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { InvoiceData, ClientData } from "./client-dashboard-types";
 import { printInvoice } from "./client-print-utils";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ensureCompanySettings } from "@/hooks/use-company-settings";
+import { formatINR } from "@/lib/money";
 
 export function ClientBillingTab({ invoices, client }: { invoices: InvoiceData[]; client: ClientData }) {
+  const qc = useQueryClient();
+  const print = async (inv: InvoiceData) => {
+    try {
+      printInvoice(inv, client, await ensureCompanySettings(qc));
+    } catch (err: any) {
+      toast.error(err?.message || "Could not load the company details for printing");
+    }
+  };
   return (
     <Card className="bg-slate-900/40 border-slate-800 text-white">
       <CardHeader><CardTitle className="text-md">Invoices & Receipts</CardTitle></CardHeader>
@@ -36,9 +48,9 @@ export function ClientBillingTab({ invoices, client }: { invoices: InvoiceData[]
                       {inv.status}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right text-slate-200 font-medium">₹{inv.total.toLocaleString("en-IN")}</TableCell>
+                  <TableCell className="text-right text-slate-200 font-medium">{formatINR(inv.total)}</TableCell>
                   <TableCell>
-                    <Button size="xs" variant="ghost" onClick={() => printInvoice(inv, client)}>
+                    <Button size="xs" variant="ghost" onClick={() => print(inv)}>
                       <Download className="h-3.5 w-3.5" />
                     </Button>
                   </TableCell>

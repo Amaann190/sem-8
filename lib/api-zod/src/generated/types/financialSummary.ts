@@ -8,6 +8,8 @@
 import type { FinancialSummaryRevenueByClientItem } from './financialSummaryRevenueByClientItem';
 
 export interface FinancialSummary {
+  totalBilled?: number | null;
+  totalCollected?: number | null;
   totalRevenue: number;
   outstanding: number;
   overdue: number;

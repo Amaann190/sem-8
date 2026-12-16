@@ -5,6 +5,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import { fileURLToPath } from "url";
 import { generateInvoiceMasterHtml } from "./invoiceMasterHtml";
+import type { CompanySettings } from "./companySettings";
 
 const execFileAsync = promisify(execFile);
 const currentDir = typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
@@ -38,14 +39,14 @@ function getGeneratePdfScript(): string | null {
   return null;
 }
 
-export async function generateInvoiceMasterPdf(inv: any): Promise<Buffer | null> {
+export async function generateInvoiceMasterPdf(inv: any, company: CompanySettings): Promise<Buffer | null> {
   const pythonExe = getPythonExecutable();
   const scriptPath = getGeneratePdfScript();
   if (!pythonExe || !scriptPath) {
     return null;
   }
 
-  const htmlContent = generateInvoiceMasterHtml(inv);
+  const htmlContent = generateInvoiceMasterHtml(inv, company);
   const randomSuffix = Math.random().toString(36).substring(2, 9);
   const tempHtml = path.join(os.tmpdir(), `invoice_${randomSuffix}.html`);
   const tempPdf = path.join(os.tmpdir(), `invoice_${randomSuffix}.pdf`);

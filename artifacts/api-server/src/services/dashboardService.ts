@@ -4,9 +4,11 @@ import {
   quotationsTable, purchaseOrdersTable, leaveRequestsTable, usersTable,
   fileAttachmentsTable,
 } from "@workspace/db/schema";
-import { eq, gte, sql, and, or, desc, inArray } from "drizzle-orm";
+import { eq, gte, sql, and, or, desc, inArray, isNull } from "drizzle-orm";
+import { round2, toMoney } from "../lib/money";
 import { getEffectiveModules } from "../middleware/moduleAccess";
 import { isManagerRole } from "../middleware/auth";
+import { projectClientAlive, taskClientAlive } from "../lib/clientAlive";
 
 function toIso(val: any): string | null {
   if (!val) return null;
@@ -98,7 +100,8 @@ export async function getDashboardStatsService(userId: string) {
         assignmentActionAt: projectsTable.assignmentActionAt,
         createdAt: projectsTable.createdAt,
       })
-      .from(projectsTable) : [];
+      .from(projectsTable)
+      .where(projectClientAlive) : [];
 
     const assignedProjectIds = Array.from(new Set(activeEmployeeTasks.map((t) => t.projectId).filter(Boolean))) as string[];
     const myProjects = allProjects.filter((p) => p.createdBy === userId || p.assignedTo === userId || assignedProjectIds.includes(p.id));
@@ -367,41 +370,42 @@ export async function getDashboardStatsService(userId: string) {
     quotations,
     purchaseOrders,
   ] = await Promise.all([
-    db.select().from(clientsTable),
-    db.select().from(projectsTable),
+    db.select().from(clientsTable).where(isNull(clientsTable.deletedAt)),
+    db.select().from(projectsTable).where(projectClientAlive),
     db.select().from(leadsTable),
-    db.select().from(tasksTable),
-    db.select().from(invoicesTable),
-    db.select().from(quotationsTable),
-    db.select().from(purchaseOrdersTable),
+    db.select().from(tasksTable).where(taskClientAlive),
+    db.select().from(invoicesTable).where(isNull(invoicesTable.deletedAt)),
+    db.select().from(quotationsTable).where(isNull(quotationsTable.deletedAt)),
+    db.select().from(purchaseOrdersTable).where(isNull(purchaseOrdersTable.deletedAt)),
   ]);
 
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  // Revenue metrics
-  const getInvoicePaidDate = (i: typeof invoices[number]) => {
-    if ((i as any).paidAt) return new Date((i as any).paidAt);
-    if (i.updatedAt) return new Date(i.updatedAt);
-    if (i.invoiceDate) return new Date(i.invoiceDate);
-    if (i.createdAt) return new Date(i.createdAt);
-    return new Date();
-  };
-
-  const paidInvoices = invoices.filter((i) => i.status === "PAID");
-  const currentMonthPaid = paidInvoices.filter((i) => getInvoicePaidDate(i) >= startOfMonth);
-  const monthlyRevenue = currentMonthPaid.reduce((sum, i) => sum + (i.total ?? 0), 0);
-  const totalCollected = paidInvoices.reduce((sum, i) => sum + (i.total ?? 0), 0);
-
+  // Revenue metrics: cash actually collected (payments table) on issued, non-cancelled tax invoices.
+  // Outstanding is each issued invoice's total minus what has been paid against it. Proformas are not revenue.
   const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const prevMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
-  const prevMonthPaid = paidInvoices.filter((i) => {
-    const d = getInvoicePaidDate(i);
-    return d >= prevMonthStart && d <= prevMonthEnd;
-  });
-  const prevMonthRevenue = prevMonthPaid.reduce((sum, i) => sum + (i.total ?? 0), 0);
+  const paymentRows = await db.execute(sql`
+    SELECT p.invoice_id, p.payment_date, p.amount + COALESCE(p.tds_amount, 0) AS amount
+    FROM payments p JOIN invoices i ON i.id = p.invoice_id
+    WHERE p.deleted_at IS NULL AND p.status = 'SUCCESS' AND i.deleted_at IS NULL
+      AND i.status <> 'CANCELLED' AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'`);
+  let monthlyRevenue = 0;
+  let prevMonthRevenue = 0;
+  let totalCollected = 0;
+  const paidByInvoice = new Map<string, number>();
+  for (const r of (paymentRows.rows ?? []) as Array<{ invoice_id: string; payment_date: any; amount: any }>) {
+    const amount = toMoney(r.amount);
+    const when = r.payment_date ? new Date(r.payment_date) : null;
+    totalCollected = round2(totalCollected + amount);
+    paidByInvoice.set(r.invoice_id, round2((paidByInvoice.get(r.invoice_id) ?? 0) + amount));
+    if (when && when >= startOfMonth) monthlyRevenue = round2(monthlyRevenue + amount);
+    else if (when && when >= prevMonthStart && when <= prevMonthEnd) prevMonthRevenue = round2(prevMonthRevenue + amount);
+  }
 
-  const pendingInvoices = invoices.filter((i) => i.status === "SENT" || i.status === "OVERDUE" || i.status === "PARTIALLY_PAID");
-  const outstanding = pendingInvoices.reduce((sum, i) => sum + (i.total ?? 0), 0);
+  const outstanding = invoices
+    .filter((i) => i.invoiceType !== "PROFORMA" && i.status !== "DRAFT" && i.status !== "CANCELLED")
+    .reduce((sum, i) => round2(sum + Math.max(0, toMoney(i.total) - (paidByInvoice.get(i.id) ?? 0))), 0);
 
   const quotationValue = quotations.reduce((sum, q) => sum + (q.total ?? 0), 0);
 

@@ -689,6 +689,8 @@ export const CreateInvoiceBody = zod.object({
  * @summary Financial summary
  */
 export const GetFinancialSummaryResponse = zod.object({
+  "totalBilled": zod.number().nullish(),
+  "totalCollected": zod.number().nullish(),
   "totalRevenue": zod.number().nullish(),
   "outstanding": zod.number().nullish(),
   "overdue": zod.number().nullish(),

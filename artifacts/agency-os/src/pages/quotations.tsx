@@ -15,6 +15,8 @@ import { Plus, Trash2, FileText, ArrowRight, Download } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { openPrintWindow, buildQuotationHtml, type QuotationData } from "@/lib/pdf-print";
+import { formatINR, pluralize } from "@/lib/money";
+import { ensureCompanySettings } from "@/hooks/use-company-settings";
 import { QuotationEditor } from "@/components/quotations/quotation-editor";
 import { STATUS_CONFIG, QuotationRow } from "@/components/quotations/quotation-helpers";
 
@@ -95,7 +97,7 @@ export default function QuotationsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold font-heading">Quotations</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">{quotations?.length ?? 0} quotations</p>
+          <p className="text-sm text-muted-foreground mt-0.5">{pluralize(quotations?.length ?? 0, "quotation")}</p>
         </div>
         <Button
           onClick={() => { setEditingRow(undefined); setView("editor"); }}
@@ -177,7 +179,7 @@ export default function QuotationsPage() {
                       </Select>
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">
-                      ₹{(q.total ?? 0).toLocaleString("en-IN")}
+                      {formatINR(q.total, { currency: (q as any).currency })}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center gap-1 justify-end">
@@ -202,11 +204,16 @@ export default function QuotationsPage() {
                         <Button
                           size="icon" variant="ghost" className="h-7 w-7"
                           title="Download PDF"
-                          onClick={() => {
-                            openPrintWindow(
-                              buildQuotationHtml(row as unknown as QuotationData),
-                              `Quotation-${q.number ?? "draft"}`
-                            );
+                          onClick={async () => {
+                            try {
+                              const company = await ensureCompanySettings(qc);
+                              openPrintWindow(
+                                buildQuotationHtml({ ...(row as any), quotationDate: (row as any).quotationDate ?? q.createdAt } as QuotationData, company),
+                                `Quotation-${q.number ?? "draft"}`
+                              );
+                            } catch (err: any) {
+                              toast.error(err?.message || "Could not load the company details for printing");
+                            }
                           }}
                         >
                           <Download className="h-3.5 w-3.5" />

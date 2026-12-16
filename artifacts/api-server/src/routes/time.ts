@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, timeEntriesTable } from "@workspace/db";
+import { db, timeEntriesTable, projectsTable } from "@workspace/db";
 import { eq, and, gte, lte, desc, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
@@ -7,6 +7,10 @@ import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
 
 const router = Router();
+
+/** A single manual entry cannot exceed one day; a forgotten live timer is capped at 12 hours. */
+const MAX_ENTRY_MINUTES = 24 * 60;
+const MAX_TIMER_MINUTES = 12 * 60;
 
 // POST /api/time/timer — save a completed time entry from the frontend widget
 router.post("/timer", requirePermission("time.log"), asyncHandler(async (req, res) => {
@@ -39,14 +43,32 @@ router.post("/timer", requirePermission("time.log"), asyncHandler(async (req, re
 
   const userId = (req as any).userId ?? null;
 
+  const startedDate = sanitized.startedAt ? new Date(sanitized.startedAt) : new Date();
+  const endedDate = endedAt ? new Date(endedAt) : new Date();
+  if (endedDate.getTime() < startedDate.getTime()) {
+    throw createError("endedAt must not be before startedAt", 400, undefined, "endedAt");
+  }
+  let durationMin: number | null = null;
+  if (sanitized.minutes !== undefined && sanitized.minutes !== null) {
+    const m = Number(sanitized.minutes);
+    if (!Number.isFinite(m) || m <= 0 || m > MAX_ENTRY_MINUTES) {
+      throw createError(`minutes must be between 1 and ${MAX_ENTRY_MINUTES}`, 400, undefined, "minutes");
+    }
+    durationMin = Math.round(m);
+  }
+  if (sanitized.projectId) {
+    const [project] = await db.select({ id: projectsTable.id }).from(projectsTable).where(eq(projectsTable.id, sanitized.projectId)).limit(1);
+    if (!project) throw createError("Project not found", 404, undefined, "projectId");
+  }
+
   const [row] = await db
     .insert(timeEntriesTable)
     .values({
       projectId: sanitized.projectId ?? null,
       userId,
-      startedAt: sanitized.startedAt ? new Date(sanitized.startedAt) : new Date(),
-      endedAt: endedAt ? new Date(endedAt) : new Date(),
-      durationMin: sanitized.minutes !== undefined && sanitized.minutes !== null ? Number(sanitized.minutes) : null,
+      startedAt: startedDate,
+      endedAt: endedDate,
+      durationMin,
       note: sanitized.description ?? null,
       isBillable: sanitized.billable ?? true,
     })
@@ -120,33 +142,43 @@ router.post("/start", requirePermission("time.log"), asyncHandler(async (req, re
 
   const { taskId, projectId, note, billable = true } = req.body || {};
 
-  // Auto-stop any active timer first
-  const now = new Date();
-  const existingActive = await db
-    .select()
-    .from(timeEntriesTable)
-    .where(and(eq(timeEntriesTable.userId, userId), isNull(timeEntriesTable.endedAt)));
-
-  for (const t of existingActive) {
-    const durMin = Math.max(1, Math.round((now.getTime() - new Date(t.startedAt).getTime()) / 60000));
-    await db.update(timeEntriesTable).set({
-      endedAt: now,
-      durationMin: durMin,
-    }).where(eq(timeEntriesTable.id, t.id));
+  if (projectId) {
+    if (!isValidUUID(projectId)) throw createError("Invalid projectId format", 400, undefined, "projectId");
+    const [project] = await db.select({ id: projectsTable.id }).from(projectsTable).where(eq(projectsTable.id, projectId)).limit(1);
+    if (!project) throw createError("Project not found", 404, undefined, "projectId");
   }
 
-  const [created] = await db
-    .insert(timeEntriesTable)
-    .values({
-      userId,
-      taskId: taskId || null,
-      projectId: projectId || null,
-      note: note || "Task work session",
-      startedAt: now,
-      endedAt: null,
-      isBillable: Boolean(billable),
-    })
-    .returning();
+  // Auto-stop any active timer, then start the new one, atomically (a partial unique index allows only
+  // one running timer per user, so two racing starts cannot both succeed).
+  const now = new Date();
+  const created = await db.transaction(async (tx) => {
+    const existingActive = await tx
+      .select()
+      .from(timeEntriesTable)
+      .where(and(eq(timeEntriesTable.userId, userId), isNull(timeEntriesTable.endedAt)));
+
+    for (const t of existingActive) {
+      const elapsed = Math.max(1, Math.round((now.getTime() - new Date(t.startedAt).getTime()) / 60000));
+      await tx.update(timeEntriesTable).set({
+        endedAt: now,
+        durationMin: Math.min(elapsed, MAX_TIMER_MINUTES),
+      }).where(eq(timeEntriesTable.id, t.id));
+    }
+
+    const [row] = await tx
+      .insert(timeEntriesTable)
+      .values({
+        userId,
+        taskId: taskId || null,
+        projectId: projectId || null,
+        note: note || "Task work session",
+        startedAt: now,
+        endedAt: null,
+        isBillable: Boolean(billable),
+      })
+      .returning();
+    return row;
+  });
 
   return res.status(201).json(created);
 }));
@@ -168,7 +200,8 @@ router.post("/stop", requirePermission("time.log"), asyncHandler(async (req, res
     return res.json({ message: "No active timer running", stopped: null });
   }
 
-  const durMin = Math.max(1, Math.round((now.getTime() - new Date(active.startedAt).getTime()) / 60000));
+  const elapsedMin = Math.max(1, Math.round((now.getTime() - new Date(active.startedAt).getTime()) / 60000));
+  const durMin = Math.min(elapsedMin, MAX_TIMER_MINUTES);
   const [stopped] = await db
     .update(timeEntriesTable)
     .set({

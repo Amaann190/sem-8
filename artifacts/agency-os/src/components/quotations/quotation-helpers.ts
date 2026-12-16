@@ -20,7 +20,6 @@ export interface QuotationLineItem {
 
 export interface QuotationFormValues {
   number: string;
-  title: string;
   currency: string;
   clientId: string;
   clientPhone: string;
@@ -30,14 +29,6 @@ export interface QuotationFormValues {
   clientCity: string;
   clientState: string;
   clientPostalCode: string;
-  businessName: string;
-  businessPhone: string;
-  businessEmail: string;
-  businessGstin: string;
-  businessAddress: string;
-  businessCity: string;
-  businessState: string;
-  businessPostalCode: string;
   lineItems: QuotationLineItem[];
   discount: number;
   discountType: "AMOUNT" | "PERCENT";
@@ -57,22 +48,3 @@ export type QuotationRow = {
   validUntil?: string | null;
   createdAt?: string | null;
 };
-
-const ONES = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-  "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
-const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
-
-function numToWords(n: number): string {
-  if (n < 20) return ONES[n] ?? "";
-  if (n < 100) return `${TENS[Math.floor(n / 10)]} ${ONES[n % 10]}`.trim();
-  if (n < 1000) return `${ONES[Math.floor(n / 100)]} hundred ${numToWords(n % 100)}`.trim();
-  if (n < 100000) return `${numToWords(Math.floor(n / 1000))} thousand ${numToWords(n % 1000)}`.trim();
-  if (n < 10000000) return `${numToWords(Math.floor(n / 100000))} lakh ${numToWords(n % 100000)}`.trim();
-  return `${numToWords(Math.floor(n / 10000000))} crore ${numToWords(n % 10000000)}`.trim();
-}
-
-export function numberToWords(amount: number): string {
-  const rounded = Math.round(amount);
-  if (rounded <= 0) return "zero rupees";
-  return `${numToWords(rounded)} rupees only`;
-}

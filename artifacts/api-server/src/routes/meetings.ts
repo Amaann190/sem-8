@@ -95,7 +95,9 @@ router.get("/", requirePermission("meetings.view"), asyncHandler(async (req, res
   const canViewProjects = canManageEnabledSection(userRole, "projects", configuredModules);
   const canViewTeam = canManageEnabledSection(userRole, "team", configuredModules);
 
-  const conditions = [];
+  const conditions: any[] = [
+    sql`(${meetings.clientId} IS NULL OR ${meetings.clientId} IN (SELECT id FROM clients WHERE deleted_at IS NULL))`,
+  ];
   if (clientId) {
     if (!canViewClients) throw createError("Forbidden: Enable Clients to filter meetings by client", 403);
     if (!isValidUUID(clientId)) throw createError("Invalid clientId format", 400);

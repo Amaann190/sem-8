@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, timestamp, jsonb, real, integer, index } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, timestamp, jsonb, real, integer, numeric, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -28,8 +28,11 @@ export const usersTable = pgTable("users", {
   isDelegatedAdmin: boolean("is_delegated_admin").default(false),
   portalMode: text("portal_mode").default("MODE_1"),
   viewAllClients: boolean("view_all_clients").default(false),
-  hourlyCostRate: real("hourly_cost_rate").default(500),
-  monthlySalary: real("monthly_salary").default(0),
+  // --- Payroll block (Phase 4). Money is numeric(14,2); `mode: "number"` keeps the TS type a JS number. ---
+  hourlyCostRate: numeric("hourly_cost_rate", { precision: 14, scale: 2, mode: "number" }).default(500),
+  /** THE salary source for payroll (employees.salary is deprecated and unused). */
+  monthlySalary: numeric("monthly_salary", { precision: 14, scale: 2, mode: "number" }).default(0),
+  // --- end payroll block ---
   bankAccountNo: text("bank_account_no"),
   bankIfsc: text("bank_ifsc"),
   panNumber: text("pan_number"),

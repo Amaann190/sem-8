@@ -21,9 +21,10 @@ import { requirePermission, isManagerRole } from "../middleware/auth";
 import { canManageModuleSection, hasConfiguredModule } from "../middleware/moduleAccess";
 import { assertClientAccess } from "../lib/clientAccess";
 import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
+import { round2, toMoney } from "../lib/money";
 
 // Columns a client create/update must never accept from the request body.
-const PROTECTED_CLIENT_FIELDS = ["portalToken", "deletedAt", "createdBy", "updatedBy", "createdAt", "updatedAt"] as const;
+const PROTECTED_CLIENT_FIELDS = ["portalToken", "deletedAt", "deletedBy", "createdBy", "updatedBy", "createdAt", "updatedAt"] as const;
 
 function sanitizeClient(body: any, isUpdate = false) {
   for (const key of PROTECTED_CLIENT_FIELDS) delete body[key];
@@ -108,7 +109,7 @@ router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res)
     hasConfiguredModule(configuredModules, "finance");
   const canViewAllClients = hasClientModuleAccess || hasFinanceModuleAccess || Boolean(userViewAllClients) || isManager;
 
-  const conditions = [];
+  const conditions: any[] = [isNull(clientsTable.deletedAt)];
   if (search) {
     conditions.push(
       or(
@@ -178,7 +179,7 @@ router.get("/:id", requirePermission("clients.view"), asyncHandler(async (req, r
   const isManager = isManagerRole(role) || Boolean((req as any).userIsDelegatedAdmin);
   const canViewAllClients = canManageClientSection(req) || Boolean(userViewAllClients) || isManager;
 
-  const [row] = await db.select().from(clientsTable).where(eq(clientsTable.id, (req.params.id as string)));
+  const [row] = await db.select().from(clientsTable).where(and(eq(clientsTable.id, (req.params.id as string)), isNull(clientsTable.deletedAt)));
   if (!row) throw createError("Not found", 404);
 
   if (!canViewAllClients && userId) {
@@ -212,7 +213,7 @@ router.patch("/:id", requirePermission("clients.edit"), asyncHandler(async (req,
   const [row] = await db
     .update(clientsTable)
     .set(sanitized)
-    .where(eq(clientsTable.id, (req.params.id as string)))
+    .where(and(eq(clientsTable.id, (req.params.id as string)), isNull(clientsTable.deletedAt)))
     .returning();
   if (!row) throw createError("Not found", 404);
   return res.json(row);
@@ -223,7 +224,24 @@ router.delete("/:id", requirePermission("clients.delete"), asyncHandler(async (r
     throw createError("Forbidden: Employees cannot delete clients", 403);
   }
 
-  await db.delete(clientsTable).where(eq(clientsTable.id, (req.params.id as string)));
+  const clientId = req.params.id as string;
+  if (!isValidUUID(clientId)) throw createError("Invalid client ID format", 400);
+
+  // Soft delete: invoices, payments and the rest of the finance history keep pointing at the client row. A client
+  // with issued, unpaid invoices must be settled or have them cancelled first.
+  const open = await db.execute(sql`
+    SELECT 1 FROM invoices i
+    WHERE i.client_id = ${clientId} AND i.deleted_at IS NULL AND i.status NOT IN ('DRAFT', 'PAID', 'CANCELLED')
+      AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA' LIMIT 1`);
+  if ((open.rows ?? []).length > 0) {
+    throw createError("This client has unpaid issued invoices. Settle or cancel them before deleting the client.", 409, "CLIENT_HAS_OPEN_INVOICES");
+  }
+  const [row] = await db
+    .update(clientsTable)
+    .set({ deletedAt: new Date(), deletedBy: (req as any).userId, updatedAt: new Date() })
+    .where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt)))
+    .returning({ id: clientsTable.id });
+  if (!row) throw createError("Not found", 404);
   return res.status(204).send();
 }));
 
@@ -233,13 +251,13 @@ router.post("/:id/recalculate-health", requirePermission("clients.edit"), asyncH
   }
 
   const clientId = req.params.id as string;
-  const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, clientId));
+  const [client] = await db.select().from(clientsTable).where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt)));
   if (!client) throw createError("Not found", 404);
 
   const invoices = await db
     .select({ status: invoicesTable.status, dueDate: invoicesTable.dueDate })
     .from(invoicesTable)
-    .where(eq(invoicesTable.clientId, clientId));
+    .where(and(eq(invoicesTable.clientId, clientId), isNull(invoicesTable.deletedAt)));
 
   const health = calcHealthScore(invoices);
   const [updated] = await db
@@ -279,7 +297,7 @@ router.post("/:id/close-contract", requirePermission("clients.edit"), asyncHandl
   const currentUserId = (req as any).userId;
   const { action, reason, targetRevivalDate, notes } = req.body;
 
-  const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, clientId));
+  const [client] = await db.select().from(clientsTable).where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt)));
   if (!client) throw createError("Client not found", 404);
 
   const targetStatus = action === "PAUSE" ? "CONTRACT_PAUSED" : "CONTRACT_CLOSED";
@@ -322,7 +340,7 @@ router.post("/:id/revive", requirePermission("clients.edit"), asyncHandler(async
   const currentUserId = (req as any).userId;
   const { notes } = req.body || {};
 
-  const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, clientId));
+  const [client] = await db.select().from(clientsTable).where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt)));
   if (!client) throw createError("Client not found", 404);
 
   const now = new Date();
@@ -377,7 +395,7 @@ router.get(
   const invoices = await db
     .select()
     .from(invoicesTable)
-    .where(eq(invoicesTable.clientId, (req.params.id as string)));
+    .where(and(eq(invoicesTable.clientId, (req.params.id as string)), isNull(invoicesTable.deletedAt)));
   const contracts = invoices.map((inv) => ({
     id: inv.id,
     title: `Invoice ${inv.number ?? inv.id.slice(0, 6)}`,
@@ -395,19 +413,19 @@ router.get("/:id/profitability", requirePermission("clients.view"), asyncHandler
   const clientId = req.params.id as string;
   await assertClientAccess(req, clientId);
 
-  const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, clientId));
+  const [client] = await db.select().from(clientsTable).where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt)));
   if (!client) throw createError("Client not found", 404);
 
-  // 1. Invoiced and collected revenue
-  const invoices = await db
-    .select({ subtotal: invoicesTable.subtotal, total: invoicesTable.total, status: invoicesTable.status })
-    .from(invoicesTable)
-    .where(eq(invoicesTable.clientId, clientId));
-
-  const invoicedRevenue = invoices.reduce((sum, inv) => sum + (Number(inv.subtotal) || 0), 0);
-  const collectedRevenue = invoices
-    .filter(inv => inv.status === "PAID")
-    .reduce((sum, inv) => sum + (Number(inv.total) || 0), 0);
+  // 1. Invoiced and collected revenue: issued, non-cancelled tax invoices; collected comes from payments.
+  const revenueRows = await db.execute(sql`
+    SELECT COALESCE(SUM(i.subtotal - COALESCE(i.discount_amount, 0)), 0) AS invoiced,
+           COALESCE(SUM((SELECT COALESCE(SUM(p.amount + COALESCE(p.tds_amount, 0)), 0) FROM payments p
+                         WHERE p.invoice_id = i.id AND p.deleted_at IS NULL AND p.status = 'SUCCESS')), 0) AS collected
+    FROM invoices i
+    WHERE i.client_id = ${clientId} AND i.deleted_at IS NULL AND i.status NOT IN ('DRAFT', 'CANCELLED')
+      AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'`);
+  const invoicedRevenue = toMoney((revenueRows.rows?.[0] as any)?.invoiced);
+  const collectedRevenue = toMoney((revenueRows.rows?.[0] as any)?.collected);
 
   // 2. Client projects & tasks
   const clientProjects = await db
@@ -441,7 +459,7 @@ router.get("/:id/profitability", requirePermission("clients.view"), asyncHandler
   const purchaseOrders = await db
     .select({ subtotal: purchaseOrdersTable.subtotal })
     .from(purchaseOrdersTable)
-    .where(eq(purchaseOrdersTable.clientId, clientId));
+    .where(and(eq(purchaseOrdersTable.clientId, clientId), isNull(purchaseOrdersTable.deletedAt), sql`${purchaseOrdersTable.status} <> 'CANCELLED'`));
 
   const vendorCost = purchaseOrders.reduce((sum, po) => sum + (Number(po.subtotal) || 0), 0);
 
@@ -449,7 +467,7 @@ router.get("/:id/profitability", requirePermission("clients.view"), asyncHandler
   const expenses = await db
     .select({ amount: employeeExpensesTable.amount })
     .from(employeeExpensesTable)
-    .where(eq(employeeExpensesTable.clientId, clientId));
+    .where(and(eq(employeeExpensesTable.clientId, clientId), isNull(employeeExpensesTable.deletedAt), sql`${employeeExpensesTable.status} <> 'REJECTED'`));
 
   const expenseCost = expenses.reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0);
 
@@ -483,7 +501,7 @@ router.get("/:id/monthly-report-pdf", requirePermission("clients.view"), asyncHa
   }
   const targetMonth = monthParam || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
 
-  const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, clientId));
+  const [client] = await db.select().from(clientsTable).where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt)));
   if (!client) throw createError("Client not found", 404);
 
   // Fetch content posts for this client in month

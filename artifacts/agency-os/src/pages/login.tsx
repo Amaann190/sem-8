@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Briefcase, Eye, EyeOff } from "lucide-react";
 import { useState, useEffect } from "react";
+import type { AppAuthResponse } from "@/lib/app-user";
 import { CompanyLogo } from "@/components/common/CompanyLogo";
 
 interface LoginForm {
@@ -24,8 +25,8 @@ export default function LoginPage() {
   useEffect(() => {
     if (user) {
       const adminRoles = ["SUPER_ADMIN", "ADMIN", "MANAGER", "ACCOUNT_MANAGER", "FINANCE_EXECUTIVE"];
-      const userRole = (user as any).systemRole || (user as any).role;
-      const isDelegatedAdminMode2 = (user as any).isDelegatedAdmin && (user as any).portalMode === "MODE_2";
+      const userRole = user.systemRole || user.role || "";
+      const isDelegatedAdminMode2 = user.isDelegatedAdmin && user.portalMode === "MODE_2";
       if (adminRoles.includes(userRole) || isDelegatedAdminMode2) {
         navigate("/dashboard");
       } else {
@@ -40,12 +41,13 @@ export default function LoginPage() {
 
   const loginMutation = useLogin({
     mutation: {
-      onSuccess: (data) => {
-        login(data.token, data.user, (data as any).mustChangePassword === true);
+      onSuccess: (response) => {
+        const data: AppAuthResponse = response;
+        login(data.token, data.user, data.mustChangePassword === true);
         toast.success(`Welcome back, ${data.user.name}!`);
         const adminRoles = ["SUPER_ADMIN", "ADMIN", "MANAGER", "ACCOUNT_MANAGER", "FINANCE_EXECUTIVE"];
-        const userRole = (data.user as any).systemRole || (data.user as any).role;
-        const isDelegatedAdminMode2 = (data.user as any).isDelegatedAdmin && (data.user as any).portalMode === "MODE_2";
+        const userRole = data.user.systemRole || data.user.role || "";
+        const isDelegatedAdminMode2 = data.user.isDelegatedAdmin && data.user.portalMode === "MODE_2";
         if (adminRoles.includes(userRole) || isDelegatedAdminMode2) {
           navigate("/dashboard");
         } else {

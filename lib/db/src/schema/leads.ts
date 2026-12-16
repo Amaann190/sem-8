@@ -18,6 +18,7 @@ export const leadsTable = pgTable("leads", {
   notes: text("notes"),
   nextCallDate: timestamp("next_call_date"),
   stageChangedAt: timestamp("stage_changed_at").defaultNow(),
+  convertedClientId: text("converted_client_id"),
   
   // Audit fields
   createdAt: timestamp("created_at").defaultNow().notNull(),

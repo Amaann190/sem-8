@@ -2,6 +2,9 @@ import fs from "fs";
 import zlib from "zlib";
 import path from "path";
 import { fileURLToPath } from "url";
+import type { CompanySettings } from "./companySettings";
+import { createError } from "../middleware/errorHandler";
+import { buildInvoiceRenderModel } from "./invoiceRenderModel";
 
 const currentDir = typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
 
@@ -252,7 +255,6 @@ function replaceCell(
 
 function getMasterTemplateBuffer(): Buffer {
   const possiblePaths = [
-    "C:\\Users\\USER\\Downloads\\Final_Intern_Kit\\Final_Intern_Kit\\Excel\\14_Invoice_Format.xlsx",
     path.resolve(currentDir, "../../templates/INVOICE_FORMAT.xlsx"),
     path.resolve(currentDir, "../templates/INVOICE_FORMAT.xlsx"),
     path.resolve(process.cwd(), "artifacts/api-server/templates/INVOICE_FORMAT.xlsx"),
@@ -268,7 +270,7 @@ function getMasterTemplateBuffer(): Buffer {
   throw new Error("Master invoice template 14_Invoice_Format.xlsx not found on disk");
 }
 
-export function generateInvoiceMasterExcel(inv: any): Buffer {
+export function generateInvoiceMasterExcel(inv: any, company: CompanySettings): Buffer {
   const masterBuf = getMasterTemplateBuffer();
   const entries = parseZip(masterBuf);
 
@@ -277,55 +279,26 @@ export function generateInvoiceMasterExcel(inv: any): Buffer {
 
   let sheetXml = zlib.inflateRawSync(sheetEntry.compData).toString("utf8");
 
-  const invNumber = inv.number || inv.invoiceNumber || "0003";
-  const invDate = (inv.invoiceDate || new Date().toISOString().split("T")[0]).split("T")[0];
-  const clientName = inv.clientName || "(name)";
-  const clientAddress = [
-    inv.billingAddress || inv.clientAddress,
-    inv.clientCity,
-    inv.clientState,
-    inv.clientPostalCode,
-  ]
-    .filter(Boolean)
-    .join(", ") || "(address)";
-  const placeOfSupply = inv.placeOfSupply || inv.clientState || "Maharashtra";
-  const clientGstin = inv.clientGstin || "27AHQPB7460C1ZE";
-
-  const isIGST =
-    inv.gstType === "IGST" ||
-    (!clientGstin.startsWith("27") &&
-      !placeOfSupply.toLowerCase().includes("maharashtra") &&
-      !placeOfSupply.toLowerCase().includes("mh"));
-
-  let rawItems = inv.lineItems;
-  if (typeof rawItems === "string") {
-    try { rawItems = JSON.parse(rawItems); } catch {}
+  // Per-line tax, discount before tax, company state vs place of supply and the totals come from the shared model.
+  // (The issuer block lives in the master template file, which is not part of this repository.)
+  const model = buildInvoiceRenderModel(inv, company);
+  const invNumber = model.number;
+  const invDate = (model.invoiceDate || new Date().toISOString().split("T")[0]).split("T")[0];
+  const clientName = model.clientName;
+  const clientAddress = model.clientAddress;
+  const placeOfSupply = model.placeOfSupply;
+  const clientGstin = model.clientGstin || "Unregistered";
+  const isIGST = model.gstType === "IGST";
+  const items = model.totals.lines;
+  if (items.length > 18) {
+    throw createError("The Excel invoice template fits 18 line items; this invoice has " + items.length + ". Export it as PDF instead.", 422, "TOO_MANY_LINES");
   }
-
-  const items =
-    Array.isArray(rawItems) && rawItems.length > 0
-      ? rawItems
-      : [
-          {
-            description: "Digital Marketing & Social Media Management Services",
-            hsnSac: "998361",
-            taxPercent: 18,
-            amount: inv.subtotal || inv.total || 0,
-          },
-        ];
-
-  const subtotal = items.reduce(
-    (s: number, it: any) =>
-      s + Number(it.amount != null ? it.amount : Number(it.qty || 1) * Number(it.unitPrice || 0)),
-    0
-  );
-  const taxRate = items[0]?.taxPercent || 18;
-  const taxAmount = (subtotal * taxRate) / 100;
-  const cgst = isIGST ? 0 : Number((taxAmount / 2).toFixed(2));
-  const sgst = isIGST ? 0 : Number((taxAmount / 2).toFixed(2));
-  const igst = isIGST ? Number(taxAmount.toFixed(2)) : 0;
-  const grossAmount = Math.round(subtotal + taxAmount);
-  const roundOff = Number((grossAmount - (subtotal + taxAmount)).toFixed(2));
+  const subtotal = model.totals.subtotal;
+  const cgst = model.totals.cgst;
+  const sgst = model.totals.sgst;
+  const igst = model.totals.igst;
+  const grossAmount = model.grossRounded;
+  const roundOff = model.roundOff;
   const words = amountToWordsIndian(grossAmount);
   const serialDate = dateToExcelSerial(invDate);
 
@@ -364,14 +337,7 @@ export function generateInvoiceMasterExcel(inv: any): Buffer {
   sheetXml = replaceCell(sheetXml, "L19", "193", "str", "B19", `GSTIN/UIN: ${clientGstin}`);
 
   // 7. W3 intra/inter-state formula flag
-  sheetXml = replaceCell(
-    sheetXml,
-    "W3",
-    "0",
-    null,
-    'IF(ISNUMBER(SEARCH("Maharashtra",$B$18)),1,0)',
-    isIGST ? "0" : "1"
-  );
+  sheetXml = replaceCell(sheetXml, "W3", "0", "n", null, isIGST ? 0 : 1);
 
   // 8. Line Items rows 22..39 (18 slots)
   for (let idx = 0; idx < 18; idx++) {
@@ -381,10 +347,8 @@ export function generateInvoiceMasterExcel(inv: any): Buffer {
       // HSN/SAC codes are 4-8 digit numbers; anything else falls back to the default services code.
       const sacRaw = String(it.hsnSac ?? "").trim();
       const sac = /^\d{4,8}$/.test(sacRaw) ? sacRaw : "998361";
-      const rate = Number(it.taxPercent || 18);
-      const amt = Number(
-        it.amount != null ? it.amount : Number(it.qty || 1) * Number(it.unitPrice || 0)
-      );
+      const rate = it.taxPercent;
+      const amt = it.amount;
 
       sheetXml = replaceCell(sheetXml, `B${r}`, "204", "n", null, idx + 1);
       sheetXml = replaceCell(sheetXml, `C${r}`, "205", "inlineStr", null, it.description || "");
@@ -413,22 +377,25 @@ export function generateInvoiceMasterExcel(inv: any): Buffer {
   }
 
   // 9. Totals rows 41..46
-  sheetXml = replaceCell(sheetXml, "J41", "240", null, "SUM(I22:J39)", subtotal);
-  sheetXml = replaceCell(sheetXml, "T41", "240", null, "J41", subtotal);
+  // Static values: the template formulas assume one tax rate for the whole sheet, which is wrong for mixed-rate
+  // invoices and for discounts, so the totals come from the shared totals rule instead.
+  const taxableValue = model.totals.taxable;
+  sheetXml = replaceCell(sheetXml, "J41", "240", "n", null, taxableValue);
+  sheetXml = replaceCell(sheetXml, "T41", "240", null, "J41", taxableValue);
 
-  sheetXml = replaceCell(sheetXml, "J42", "243", null, "IF($W$3=1,ROUND($W$13/2,2),0)", cgst);
+  sheetXml = replaceCell(sheetXml, "J42", "243", "n", null, cgst);
   sheetXml = replaceCell(sheetXml, "T42", "243", null, "J42", cgst);
 
-  sheetXml = replaceCell(sheetXml, "J43", "249", null, "IF($W$3=1,ROUND($W$13,2)-J42,0)", sgst);
+  sheetXml = replaceCell(sheetXml, "J43", "249", "n", null, sgst);
   sheetXml = replaceCell(sheetXml, "T43", "243", null, "J43", sgst);
 
-  sheetXml = replaceCell(sheetXml, "J44", "243", null, "IF($W$3=1,0,ROUND($W$13,2))", igst);
+  sheetXml = replaceCell(sheetXml, "J44", "243", "n", null, igst);
   sheetXml = replaceCell(sheetXml, "T44", "243", null, "J44", igst);
 
   sheetXml = replaceCell(sheetXml, "J45", "247", "n", null, roundOff !== 0 ? roundOff : "");
   sheetXml = replaceCell(sheetXml, "T45", "247", null, "J45", roundOff !== 0 ? roundOff : "");
 
-  sheetXml = replaceCell(sheetXml, "J46", "250", null, "J41+J42+J43+J44+J45", grossAmount);
+  sheetXml = replaceCell(sheetXml, "J46", "250", "n", null, grossAmount);
   sheetXml = replaceXml(sheetXml, "T46", "250", null, "J46", grossAmount);
 
   // 10. Words

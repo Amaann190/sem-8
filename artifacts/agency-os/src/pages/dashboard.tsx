@@ -1,4 +1,5 @@
 import { getAuthToken } from "@/lib/auth-session";
+import { formatINR } from "@/lib/money";
 import { useState } from "react";
 import { useGetDashboardStats, useListContentPosts, getListTasksQueryKey } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -195,21 +196,21 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Revenue Collected"
-          value={`₹${(stats.revenueCollected?.currentMonth ?? 0).toLocaleString("en-IN")}`}
-          subtext={`₹${(stats.revenueCollected?.totalCollected ?? 0).toLocaleString("en-IN")} total all-time`}
+          value={formatINR((stats.revenueCollected?.currentMonth ?? 0))}
+          subtext={`${formatINR(stats.revenueCollected?.totalCollected)} total all-time`}
           accentColor="border-l-emerald-500"
           icon={<IndianRupee className="h-5 w-5 text-emerald-500" />}
         />
         <StatCard
           label="Outstanding Revenue"
-          value={`₹${(stats.outstandingRevenue ?? 0).toLocaleString("en-IN")}`}
+          value={formatINR((stats.outstandingRevenue ?? 0))}
           subtext="From Sent, Unpaid & Overdue Invoices"
           accentColor="border-l-amber-500"
           icon={<Landmark className="h-5 w-5 text-amber-500" />}
         />
         <StatCard
           label="Quotation Value"
-          value={`₹${(stats.quotationValue ?? 0).toLocaleString("en-IN")}`}
+          value={formatINR((stats.quotationValue ?? 0))}
           subtext="Total potential values waiting for client approval"
           accentColor="border-l-indigo-500"
           icon={<FileCheck className="h-5 w-5 text-indigo-500" />}

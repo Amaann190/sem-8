@@ -1,4 +1,5 @@
-import { pgTable, text, boolean, integer, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, integer, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { tasksTable } from "./tasks";
@@ -27,6 +28,8 @@ export const timeEntriesTable = pgTable("time_entries", {
   index("time_entries_project_id_idx").on(table.projectId),
   index("time_entries_task_id_idx").on(table.taskId),
   index("time_entries_started_at_idx").on(table.startedAt),
+  // At most one running timer per user.
+  uniqueIndex("time_entries_one_active_per_user_idx").on(table.userId).where(sql`ended_at IS NULL AND deleted_at IS NULL`),
 ]);
 
 export const insertTimeEntrySchema = createInsertSchema(timeEntriesTable).omit({ id: true, createdAt: true, updatedAt: true });

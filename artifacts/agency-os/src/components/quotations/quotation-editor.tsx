@@ -18,10 +18,11 @@ import {
   Plus, Trash2, ChevronLeft, Save,
   Building2, User, Package, Calculator, StickyNote, PenLine,
 } from "lucide-react";
+import { GST_RATES, QuotationFormValues } from "./quotation-helpers";
 import {
-  STATUS_CONFIG, GST_RATES, CURRENCY_SYMBOLS, numberToWords,
-  QuotationFormValues, QuotationRow,
-} from "./quotation-helpers";
+  computeTotals, resolveInterState, formatNumber, formatINR, amountInWords, currencySymbol, toNumber,
+} from "@/lib/money";
+import { useCompanySettings, EMPTY_COMPANY } from "@/hooks/use-company-settings";
 
 function SectionCard({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
   return (
@@ -81,9 +82,11 @@ export function QuotationEditor({
     },
   });
 
+  const { data: companyData } = useCompanySettings();
+  const company = companyData ?? EMPTY_COMPANY;
+
   const defaults: QuotationFormValues = {
     number: (existing?.number as string) ?? "",
-    title: (existing?.title as string) ?? "",
     currency: (existing?.currency as string) ?? "INR",
     clientId: (existing?.clientId as string) ?? "",
     clientPhone: (existing?.clientPhone as string) ?? "",
@@ -92,20 +95,20 @@ export function QuotationEditor({
     clientAddress: (existing?.clientAddress as string) ?? "",
     clientCity: (existing?.clientCity as string) ?? "",
     clientState: (existing?.clientState as string) ?? "",
-    clientPostalCode: (existing?.clientPostalCode as string) ?? "",
-    businessName: (existing?.businessName as string) ?? "AGENCY OS",
-    businessPhone: (existing?.businessPhone as string) ?? "",
-    businessEmail: (existing?.businessEmail as string) ?? "",
-    businessGstin: (existing?.businessGstin as string) ?? "",
-    businessAddress: (existing?.businessAddress as string) ?? "",
-    businessCity: (existing?.businessCity as string) ?? "",
-    businessState: (existing?.businessState as string) ?? "",
-    businessPostalCode: (existing?.businessPostalCode as string) ?? "",
-    lineItems: (existing?.lineItems as any[]) ?? [
-      { itemName: "", description: "", hsnSac: "", taxPercent: 18, qty: 1, unitPrice: 0 },
-    ],
+    // The table column is `client_postal`
+    clientPostalCode: ((existing?.clientPostal ?? existing?.clientPostalCode) as string) ?? "",
+    lineItems: Array.isArray(existing?.lineItems) && (existing!.lineItems as any[]).length > 0
+      ? (existing!.lineItems as any[]).map((l) => ({
+          itemName: l.itemName ?? l.description ?? "",
+          description: l.itemName ? (l.description ?? "") : "",
+          hsnSac: l.hsnSac ?? "",
+          taxPercent: toNumber(l.taxPercent), // 0 stays 0
+          qty: toNumber(l.qty, 1),
+          unitPrice: toNumber(l.unitPrice),
+        }))
+      : [{ itemName: "", description: "", hsnSac: "", taxPercent: 18, qty: 1, unitPrice: 0 }],
     discount: Number(existing?.discount ?? 0),
-    discountType: (existing?.discountType as "AMOUNT" | "PERCENT") ?? "AMOUNT",
+    discountType: String(existing?.discountType ?? "AMOUNT").toUpperCase().startsWith("PERC") ? "PERCENT" : "AMOUNT",
     validUntil: (existing?.validUntil as string) ?? "",
     notes: (existing?.notes as string) ?? "",
     termsAndConditions: (existing?.termsAndConditions as string) ?? "",
@@ -125,39 +128,70 @@ export function QuotationEditor({
   const watchedDiscount = watch("discount") || 0;
   const watchedDiscountType = watch("discountType");
   const watchedCurrency = watch("currency") || "INR";
-  const symbol = CURRENCY_SYMBOLS[watchedCurrency] ?? "₹";
+  const watchedState = watch("clientState");
+  const watchedGstin = watch("clientGstin");
+  const symbol = currencySymbol(watchedCurrency);
 
-  let subtotal = 0;
-  let totalCgst = 0;
-  let totalSgst = 0;
-
-  const itemTotals = (watchedItems ?? []).map((item) => {
-    const qty = Number(item?.qty) || 0;
-    const price = Number(item?.unitPrice) || 0;
-    const tax = Number(item?.taxPercent) || 0;
-    const amount = qty * price;
-    const cgst = (amount * (tax / 2)) / 100;
-    const sgst = (amount * (tax / 2)) / 100;
-    const total = amount + cgst + sgst;
-    subtotal += amount;
-    totalCgst += cgst;
-    totalSgst += sgst;
-    return { amount, cgst, sgst, total };
+  // Same rule as invoices (lib/money.ts): per-line tax, discount before tax, CGST+SGST or IGST by state.
+  const interState = resolveInterState({
+    companyStateCode: company.stateCode,
+    companyState: company.state,
+    companyGstin: company.gstin,
+    supplyState: watchedState,
+    supplyGstin: watchedGstin,
   });
+  // Live preview only. The server computes and stores the real totals when you save.
+  const totals = computeTotals({
+    lines: watchedItems ?? [],
+    discount: watchedDiscount,
+    discountType: watchedDiscountType,
+    interState,
+  });
+  const itemTotals = totals.lines;
+  const subtotal = totals.subtotal;
+  const totalCgst = totals.cgst;
+  const totalSgst = totals.sgst;
+  const totalIgst = totals.igst;
+  const discountAmt = totals.discount;
+  const grandTotal = totals.total;
 
-  const totalBeforeDiscount = subtotal + totalCgst + totalSgst;
-  const discountAmt =
-    watchedDiscountType === "PERCENT"
-      ? (totalBeforeDiscount * watchedDiscount) / 100
-      : watchedDiscount;
-  const grandTotal = Math.max(0, totalBeforeDiscount - discountAmt);
+  function validate(values: QuotationFormValues): string[] {
+    const problems: string[] = [];
+    (values.lineItems ?? []).forEach((l, i) => {
+      if (!String(l.itemName ?? "").trim()) problems.push(`Line ${i + 1}: enter an item name.`);
+      if (!(toNumber(l.qty, NaN) > 0)) problems.push(`Line ${i + 1}: quantity must be more than 0.`);
+      if (!(toNumber(l.unitPrice, NaN) >= 0)) problems.push(`Line ${i + 1}: rate cannot be negative.`);
+      const tax = toNumber(l.taxPercent, NaN);
+      if (!(tax >= 0 && tax <= 100)) problems.push(`Line ${i + 1}: tax must be between 0 and 100.`);
+    });
+    const disc = toNumber(values.discount, NaN);
+    if (!(disc >= 0)) problems.push("Discount cannot be negative.");
+    else if (values.discountType === "PERCENT" && disc > 100) problems.push("A percentage discount cannot be more than 100%.");
+    else if (values.discountType !== "PERCENT" && disc > subtotal - totals.lineDiscount) problems.push("Discount cannot be more than the quotation value.");
+    return problems;
+  }
 
   function onSubmit(values: QuotationFormValues) {
+    const problems = validate(values);
+    if (problems.length > 0) {
+      toast.error(problems[0], { description: problems.length > 1 ? `${problems.length - 1} more to fix.` : undefined });
+      return;
+    }
+    // Totals are not sent: the server computes them from the items. Only fields the quotation
+    // table really stores are sent (no title, no business* fields; postal code is `clientPostal`).
+    const { clientPostalCode, ...rest } = values;
     const payload = {
-      ...values,
-      subtotal,
-      taxAmount: totalCgst + totalSgst,
-      total: grandTotal,
+      ...rest,
+      clientPostal: clientPostalCode,
+      lineItems: values.lineItems.map((l) => ({
+        itemName: l.itemName.trim(),
+        description: l.description || undefined,
+        hsnSac: l.hsnSac || undefined,
+        qty: toNumber(l.qty, 1),
+        unitPrice: toNumber(l.unitPrice),
+        taxPercent: toNumber(l.taxPercent),
+      })),
+      discount: toNumber(values.discount),
       clientId: values.clientId || undefined,
     };
 
@@ -199,11 +233,7 @@ export function QuotationEditor({
 
       <div className="space-y-6">
         <SectionCard icon={<Building2 className="h-4 w-4" />} title="Basic Details">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <Field label="Quotation Title *">
-              <Input {...register("title", { required: true })} placeholder="e.g. Website Redesign Quote" className="text-sm" />
-            </Field>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Currency">
               <Controller
                 control={control}
@@ -244,7 +274,7 @@ export function QuotationEditor({
                         if (c.phone) setValue("clientPhone", c.phone);
                         if (c.email) setValue("clientEmail", c.email);
                         if (c.gstin) setValue("clientGstin", c.gstin);
-                        if (c.address) setValue("clientAddress", c.address);
+                        if (c.billingAddress || c.address) setValue("clientAddress", c.billingAddress || c.address);
                         if (c.city) setValue("clientCity", c.city);
                         if (c.state) setValue("clientState", c.state);
                         if (c.postalCode) setValue("clientPostalCode", c.postalCode);
@@ -271,7 +301,7 @@ export function QuotationEditor({
             </Field>
 
             <Field label="Client GSTIN">
-              <Input {...register("clientGstin")} placeholder="27AAAAA0000A1Z5" className="text-sm" />
+              <Input {...register("clientGstin")} placeholder="15-character GSTIN" className="text-sm" />
             </Field>
 
             <Field label="Address">
@@ -303,15 +333,21 @@ export function QuotationEditor({
                   <th className="py-2 pr-2 w-16 text-right">Qty</th>
                   <th className="py-2 pr-2 w-28 text-right">Rate</th>
                   <th className="py-2 pr-2 w-24 text-right">Amount</th>
-                  <th className="py-2 pr-2 w-20 text-right">CGST</th>
-                  <th className="py-2 pr-2 w-20 text-right">SGST</th>
+                  {interState ? (
+                    <th className="py-2 pr-2 w-24 text-right">IGST</th>
+                  ) : (
+                    <>
+                      <th className="py-2 pr-2 w-20 text-right">CGST</th>
+                      <th className="py-2 pr-2 w-20 text-right">SGST</th>
+                    </>
+                  )}
                   <th className="py-2 pr-2 w-28 text-right">Total</th>
                   <th className="py-2 w-8" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
                 {fields.map((field, idx) => {
-                  const t = itemTotals[idx] ?? { amount: 0, cgst: 0, sgst: 0, total: 0 };
+                  const t = itemTotals[idx] ?? { lineSubtotal: 0, cgst: 0, sgst: 0, igst: 0, total: 0 };
                   return (
                     <tr key={field.id} className="group">
                       <td className="py-2 pr-2">
@@ -348,7 +384,8 @@ export function QuotationEditor({
                         <Input
                           {...register(`lineItems.${idx}.qty`, { valueAsNumber: true })}
                           type="number"
-                          min={1}
+                          min={0}
+                          step="any"
                           className="text-xs h-8 text-right"
                         />
                       </td>
@@ -362,16 +399,24 @@ export function QuotationEditor({
                         />
                       </td>
                       <td className="py-2 pr-2 text-right text-muted-foreground">
-                        {symbol}{t.amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {symbol}{formatNumber(t.lineSubtotal)}
                       </td>
-                      <td className="py-2 pr-2 text-right text-muted-foreground">
-                        {symbol}{t.cgst.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-                      <td className="py-2 pr-2 text-right text-muted-foreground">
-                        {symbol}{t.sgst.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
+                      {interState ? (
+                        <td className="py-2 pr-2 text-right text-muted-foreground">
+                          {symbol}{formatNumber(t.igst)}
+                        </td>
+                      ) : (
+                        <>
+                          <td className="py-2 pr-2 text-right text-muted-foreground">
+                            {symbol}{formatNumber(t.cgst)}
+                          </td>
+                          <td className="py-2 pr-2 text-right text-muted-foreground">
+                            {symbol}{formatNumber(t.sgst)}
+                          </td>
+                        </>
+                      )}
                       <td className="py-2 pr-2 text-right font-semibold">
-                        {symbol}{t.total.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {symbol}{formatNumber(t.total)}
                       </td>
                       <td className="py-2">
                         <Button
@@ -406,15 +451,7 @@ export function QuotationEditor({
           <div className="max-w-sm ml-auto space-y-2">
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Amount</span>
-              <span>{symbol}{subtotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">CGST</span>
-              <span>{symbol}{totalCgst.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">SGST</span>
-              <span>{symbol}{totalSgst.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span>{formatINR(subtotal, { currency: watchedCurrency })}</span>
             </div>
             <div className="flex items-center justify-between text-sm">
               <div className="flex items-center gap-2">
@@ -439,17 +476,40 @@ export function QuotationEditor({
                 </div>
               </div>
               <span className="text-destructive">
-                -{symbol}{discountAmt.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                -{formatINR(discountAmt, { currency: watchedCurrency })}
               </span>
             </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Taxable value</span>
+              <span>{formatINR(totals.taxable, { currency: watchedCurrency })}</span>
+            </div>
+            {interState ? (
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">IGST</span>
+                <span>{formatINR(totalIgst, { currency: watchedCurrency })}</span>
+              </div>
+            ) : (
+              <>
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">CGST</span>
+                  <span>{formatINR(totalCgst, { currency: watchedCurrency })}</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">SGST</span>
+                  <span>{formatINR(totalSgst, { currency: watchedCurrency })}</span>
+                </div>
+              </>
+            )}
             <Separator />
             <div className="flex justify-between font-bold text-base">
               <span>Total ({watchedCurrency})</span>
-              <span>{symbol}{grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span>{formatINR(grandTotal, { currency: watchedCurrency })}</span>
             </div>
-            <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground italic capitalize">
-              {numberToWords(grandTotal)}
-            </div>
+            {grandTotal > 0 && (
+              <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground italic">
+                {amountInWords(grandTotal, watchedCurrency)}
+              </div>
+            )}
           </div>
         </SectionCard>
 
@@ -476,7 +536,7 @@ export function QuotationEditor({
 
         <SectionCard icon={<PenLine className="h-4 w-4" />} title="Signature">
           <Field label="Authorised Signatory Name">
-            <Input {...register("signatureText")} placeholder="e.g. Director, AGENCY OS Agency" className="text-sm max-w-xs" />
+            <Input {...register("signatureText")} placeholder="e.g. Director" className="text-sm max-w-xs" />
           </Field>
         </SectionCard>
 

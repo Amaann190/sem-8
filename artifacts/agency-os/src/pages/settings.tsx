@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   useGetSettings,
   useUpdateSettings,
@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Building2, Palette, ShieldAlert, BadgeIndianRupee, Sun, Moon,
   Shield, Plug, Bell, CheckCircle2, Lock, Key, Clock,
@@ -25,6 +26,24 @@ import { useForm, Controller } from "react-hook-form";
 import { CompanyLogo } from "@/components/common/CompanyLogo";
 import { UserAccessManagement } from "@/components/UserAccessManagement";
 import { canManageModule } from "@/lib/permissions";
+import { CompanyDetailsForm } from "@/components/common/company-details-form";
+
+/** `agency_settings.working_days` is a comma list of weekday numbers, 0 = Sunday ... 6 = Saturday. */
+type SettingsForm = AgencySettingsUpdate & { workingDays?: string };
+const WEEKDAYS: Array<{ value: number; label: string }> = [
+  { value: 1, label: "Mon" }, { value: 2, label: "Tue" }, { value: 3, label: "Wed" }, { value: 4, label: "Thu" },
+  { value: 5, label: "Fri" }, { value: 6, label: "Sat" }, { value: 0, label: "Sun" },
+];
+const DEFAULT_WORKING_DAYS = [1, 2, 3, 4, 5];
+
+function parseWorkingDays(csv: unknown): number[] {
+  const days = String(csv ?? "")
+    .split(",")
+    .map((x) => Number.parseInt(x.trim(), 10))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+  const unique = Array.from(new Set(days));
+  return unique.length > 0 ? unique : DEFAULT_WORKING_DAYS;
+}
 
 export default function SettingsPage() {
   const qc = useQueryClient();
@@ -48,9 +67,11 @@ export default function SettingsPage() {
   });
 
   const { register, handleSubmit, control, reset, formState: { errors } } = useForm<AgencySettingsUpdate>();
+  const [workingDays, setWorkingDays] = useState<number[]>(DEFAULT_WORKING_DAYS);
 
   useEffect(() => {
     if (settings) {
+      setWorkingDays(parseWorkingDays((settings as { workingDays?: string | null }).workingDays));
       reset({
         agencyName: settings.agencyName,
         email: settings.email ?? "",
@@ -67,11 +88,16 @@ export default function SettingsPage() {
     }
   }, [settings, reset]);
 
-  const onSubmit = (data: AgencySettingsUpdate) => {
+  const onSubmit = (formData: AgencySettingsUpdate) => {
     if (!canUpdateSettings) {
       toast.error("Only users with the Settings section enabled can update settings.");
       return;
     }
+    if (workingDays.length === 0) {
+      toast.error("Select at least one working weekday.");
+      return;
+    }
+    const data: SettingsForm = { ...formData, workingDays: [...workingDays].sort((a, b) => a - b).join(",") };
     // Convert taxPercent to number
     if (data.taxPercent !== undefined) {
       data.taxPercent = Number(data.taxPercent);
@@ -151,6 +177,19 @@ export default function SettingsPage() {
                     <div className="text-[10px] opacity-80 font-normal mt-1 truncate">Default GST & currencies</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Taxes & Currency</span>
+                </TabsTrigger>
+
+                <TabsTrigger
+                  value="company"
+                  className="justify-start gap-3 px-3 py-2.5 w-full text-left rounded-lg text-xs lg:text-sm font-medium transition-all data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-xs hover:bg-muted/60"
+                  data-testid="tab-company"
+                >
+                  <Building2 className="h-4 w-4 shrink-0" />
+                  <div className="hidden lg:block text-left truncate">
+                    <div className="font-semibold text-xs leading-none">Company Details</div>
+                    <div className="text-[10px] opacity-80 font-normal mt-1 truncate">GSTIN, address & bank for invoices</div>
+                  </div>
+                  <span className="lg:hidden whitespace-nowrap">Company</span>
                 </TabsTrigger>
 
                 <TabsTrigger
@@ -309,6 +348,36 @@ export default function SettingsPage() {
                             className="h-10"
                           />
                         </div>
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-xs font-medium">Working Weekdays</Label>
+                        <div className="flex flex-wrap gap-2" role="group" aria-label="Working weekdays">
+                          {WEEKDAYS.map((d) => {
+                            const checked = workingDays.includes(d.value);
+                            return (
+                              <label
+                                key={d.value}
+                                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
+                                  checked ? "border-primary/50 bg-primary/5" : "border-border"
+                                } ${canUpdateSettings ? "cursor-pointer" : "opacity-60"}`}
+                              >
+                                <Checkbox
+                                  checked={checked}
+                                  disabled={!canUpdateSettings}
+                                  onCheckedChange={(v) =>
+                                    setWorkingDays((prev) => (v ? Array.from(new Set([...prev, d.value])) : prev.filter((x) => x !== d.value)))
+                                  }
+                                  data-testid={`working-day-${d.value}`}
+                                />
+                                {d.label}
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Payroll divides monthly salary by the working days in the month (Mon–Fri by default). Holidays are
+                          removed from the count. Changing this affects months that are not finalized yet.
+                        </p>
                       </div>
                     </div>
                   </CardContent>
@@ -482,6 +551,11 @@ export default function SettingsPage() {
                     </div>
                   </CardContent>
                 </Card>
+              </TabsContent>
+
+              {/* Company (issuer) details used by every print and export */}
+              <TabsContent value="company" className="mt-0 space-y-6">
+                <CompanyDetailsForm canEdit={canUpdateSettings} />
               </TabsContent>
 
               {/* Security Section */}

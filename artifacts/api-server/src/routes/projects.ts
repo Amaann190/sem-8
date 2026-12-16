@@ -9,7 +9,7 @@ import {
   projectRequestsTable,
   projectMilestonesTable,
 } from "@workspace/db/schema";
-import { eq, aliasedTable, sql, desc, asc, and } from "drizzle-orm";
+import { eq, aliasedTable, sql, desc, asc, and, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate } from "../lib/validation";
@@ -96,6 +96,7 @@ router.get("/", requirePermission("projects.view"), asyncHandler(async (req, res
     .from(projectsTable)
     .leftJoin(clientsTable, eq(projectsTable.clientId, clientsTable.id))
     .leftJoin(assignedUserTable, eq(projectsTable.assignedTo, assignedUserTable.id))
+    .where(isNull(clientsTable.deletedAt))
     .orderBy(
       sql`CASE WHEN ${projectsTable.dueDate} IS NULL THEN 1 ELSE 0 END`,
       projectsTable.dueDate,
@@ -194,7 +195,7 @@ router.get("/:id", requirePermission("projects.view"), asyncHandler(async (req, 
     .from(projectsTable)
     .leftJoin(clientsTable, eq(projectsTable.clientId, clientsTable.id))
     .leftJoin(assignedUserTable, eq(projectsTable.assignedTo, assignedUserTable.id))
-    .where(eq(projectsTable.id, (req.params.id as string)));
+    .where(and(eq(projectsTable.id, (req.params.id as string)), isNull(clientsTable.deletedAt)));
   if (!row) throw createError("Not found", 404);
   return res.json(row);
 }));

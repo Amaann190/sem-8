@@ -7,7 +7,7 @@
  * `credentials: "include"` + `X-Requested-With: agency-os` exchanges it for a
  * new access token.
  */
-import type { User } from "@workspace/api-client-react";
+import type { AppUser as User } from "@/lib/app-user";
 
 let accessToken: string | null = null;
 

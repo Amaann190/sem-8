@@ -1,268 +1,409 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { db } from "@workspace/db";
-import { usersTable, attendance, holidaysTable, leaveRequests, agencySettings } from "@workspace/db/schema";
-import { eq, and, sql, gte, lte, isNull } from "drizzle-orm";
+import {
+  usersTable,
+  agencySettingsTable,
+  payrollRunsTable,
+  payslipsTable,
+  auditLogsTable,
+} from "@workspace/db/schema";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
 import { isValidUUID } from "../lib/validation";
-
-const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { requirePermission, isManagerRole } from "../middleware/auth";
+import { requirePermission } from "../middleware/auth";
+import { logger } from "../lib/logger";
+import { parseMonth, round2 } from "../lib/payroll-calc";
+import {
+  computeMonthPayroll,
+  currentMonthIST,
+  getRun,
+  lockPayrollMonth,
+  todayIST,
+  toApiRow,
+  type PayrollEmployeeRow,
+} from "../lib/payroll-service";
+import {
+  canManagePayroll,
+  canSeeSensitivePay,
+  maskTail,
+  PAYROLL_BASE_PERMISSION,
+  requirePayrollManage,
+  requireRootOnly,
+} from "../lib/payrollAccess";
 
 const router = Router();
 
-// Helper to compute working days in a month (excluding Sundays & holidays)
-async function getWorkingDaysInMonth(year: number, monthIndex: number): Promise<{ totalDays: number; workingDays: number; holidayDates: Set<string> }> {
-  const totalDays = new Date(year, monthIndex + 1, 0).getDate();
-  const holidays = await db.select().from(holidaysTable);
-  const holidayDates = new Set(holidays.map(h => h.date));
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-  let workingDays = 0;
-  for (let d = 1; d <= totalDays; d++) {
-    const dateObj = new Date(year, monthIndex, d);
-    const dayOfWeek = dateObj.getDay();
-    const dateStr = `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-
-    // Sunday (0) is weekend off; holidays are non-working
-    if (dayOfWeek !== 0 && !holidayDates.has(dateStr)) {
-      workingDays++;
-    }
+/** Reads and validates ?month=YYYY-MM (defaults to the current IST month). */
+function readMonth(value: unknown): string {
+  const month = value === undefined || value === null || value === "" ? currentMonthIST() : value;
+  if (typeof month !== "string" || !parseMonth(month)) {
+    throw createError("Invalid month format. Expected YYYY-MM", 400, undefined, "month");
   }
-
-  return { totalDays, workingDays: workingDays || 26, holidayDates };
+  return month;
 }
 
-// GET /api/payroll/summary?month=YYYY-MM — monthly payroll register
-router.get("/summary", requirePermission("users.view"), asyncHandler(async (req, res) => {
-  const targetMonth = (req.query.month as string) || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
-  if (!MONTH_PATTERN.test(targetMonth)) {
-    throw createError("Invalid month format. Expected YYYY-MM", 400);
-  }
-  const [yearStr, monthStr] = targetMonth.split("-");
-  const year = parseInt(yearStr, 10);
-  const monthIndex = parseInt(monthStr, 10) - 1;
+function runToApi(run: typeof payrollRunsTable.$inferSelect | null, month: string) {
+  if (!run) return { month, status: "NONE", finalized: false, run: null };
+  return {
+    month: run.month,
+    status: run.status,
+    finalized: run.status === "FINALIZED",
+    finalizedBy: run.finalizedBy,
+    finalizedAt: run.finalizedAt?.toISOString() ?? null,
+    reopenedBy: run.reopenedBy,
+    reopenedAt: run.reopenedAt?.toISOString() ?? null,
+    reopenReason: run.reopenReason,
+    employeeCount: run.employeeCount,
+    workingDays: run.workingDays,
+    totalGross: run.totalGross,
+    totalNet: run.totalNet,
+    run: {
+      id: run.id,
+      month: run.month,
+      status: run.status,
+      finalizedBy: run.finalizedBy,
+      finalizedAt: run.finalizedAt?.toISOString() ?? null,
+      reopenedBy: run.reopenedBy,
+      reopenedAt: run.reopenedAt?.toISOString() ?? null,
+    },
+  };
+}
 
-  const { totalDays, workingDays } = await getWorkingDaysInMonth(year, monthIndex);
+function snapshotToApiRow(p: typeof payslipsTable.$inferSelect) {
+  return toApiRow(
+    { userId: p.userId, name: p.employeeName, email: p.employeeEmail, role: null, designation: p.designation },
+    {
+      monthlySalary: p.monthlySalary,
+      workingDays: p.workingDays,
+      totalDaysInMonth: p.totalDaysInMonth,
+      presentDays: p.presentDays,
+      halfDays: p.halfDays,
+      paidLeaveDays: p.paidLeaveDays,
+      unpaidLeaveDays: p.unpaidLeaveDays,
+      absentDays: p.absentDays,
+      lopDays: p.lopDays,
+      perDayRate: p.perDayRate,
+      hourlyRate: p.hourlyRate,
+      lopAmount: p.lopAmount,
+      overtimeHours: p.overtimeHours,
+      overtimePay: p.overtimePay,
+      gross: p.gross,
+      net: p.net,
+    },
+    true,
+  );
+}
 
-  const requesterId = (req as any).userId;
-  const requesterSystemRole = (req as any).userSystemRole;
-  const requesterRole = (req as any).userRole;
-  const isDelegatedAdmin = Boolean((req as any).userIsDelegatedAdmin);
-  const isManager =
-    isManagerRole(requesterSystemRole) ||
-    isManagerRole(requesterRole) ||
-    isDelegatedAdmin ||
-    requesterSystemRole === "SUPER_ADMIN" ||
-    ((req as any).userConfiguredModules || []).includes("finance");
+function liveToApiRow(r: PayrollEmployeeRow, totalDaysInMonth: number) {
+  return toApiRow(r, { ...r.calc, totalDaysInMonth }, false);
+}
 
-  const seesFullIdentifiers =
-    requesterSystemRole === "SUPER_ADMIN" ||
-    isManagerRole(requesterSystemRole) ||
-    isManagerRole(requesterRole) ||
-    isDelegatedAdmin;
-  const maskTail = (v: string) => `••••${String(v).slice(-4)}`;
+interface Identifiers {
+  bankAccountNo: string | null;
+  bankIfsc: string | null;
+  panNumber: string | null;
+}
 
-  const employeeFilters = [eq(usersTable.isActive, true), isNull(usersTable.deletedAt)];
-  if (!isManager) {
-    employeeFilters.push(eq(usersTable.id, requesterId));
-  }
-
-  const activeEmployees = await db
+async function loadIdentifiers(userIds: string[]): Promise<Map<string, Identifiers>> {
+  const map = new Map<string, Identifiers>();
+  if (userIds.length === 0) return map;
+  const rows = await db
     .select({
       id: usersTable.id,
-      name: usersTable.name,
-      email: usersTable.email,
-      role: usersTable.role,
-      systemRole: usersTable.systemRole,
-      designation: usersTable.designation,
-      monthlySalary: usersTable.monthlySalary,
-      hourlyCostRate: usersTable.hourlyCostRate,
       bankAccountNo: usersTable.bankAccountNo,
       bankIfsc: usersTable.bankIfsc,
       panNumber: usersTable.panNumber,
     })
     .from(usersTable)
-    .where(and(...employeeFilters));
+    .where(inArray(usersTable.id, userIds));
+  for (const r of rows) map.set(r.id, r);
+  return map;
+}
 
-  const startDateStr = `${targetMonth}-01`;
-  const endDateStr = `${targetMonth}-${String(totalDays).padStart(2, "0")}`;
+/** Bank account is always masked; IFSC and PAN only for payroll managers or the employee themself. */
+function withIdentifiers<T extends { userId: string }>(req: Request, row: T, ids: Identifiers | undefined) {
+  const full = canSeeSensitivePay(req, row.userId);
+  return {
+    ...row,
+    bankAccountNo: ids?.bankAccountNo ? maskTail(ids.bankAccountNo) : "Not provided",
+    bankIfsc: ids?.bankIfsc ? (full ? ids.bankIfsc : maskTail(ids.bankIfsc)) : "N/A",
+    panNumber: ids?.panNumber ? (full ? ids.panNumber : maskTail(ids.panNumber)) : "N/A",
+  };
+}
 
-  const payrollSummary = [];
-
-  for (const emp of activeEmployees) {
-    const monthlySalary = Number(emp.monthlySalary) || 0;
-    const dailyRate = workingDays > 0 ? monthlySalary / workingDays : 0;
-    const hourlyRate = Number(emp.hourlyCostRate) || (dailyRate > 0 ? dailyRate / 8 : 100);
-
-    // Fetch employee attendance for this month
-    const records = await db
-      .select()
-      .from(attendance)
-      .where(
-        and(
-          eq(attendance.userId, emp.id),
-          gte(attendance.date, startDateStr),
-          lte(attendance.date, endDateStr)
-        )
-      );
-
-    let presentDays = 0;
-    let halfDays = 0;
-    let paidLeaveDays = 0;
-    let unpaidAbsentDays = 0;
-    let totalOvertimeMin = 0;
-
-    for (const r of records) {
-      if (r.status === "PRESENT") presentDays++;
-      else if (r.status === "HALF_DAY") halfDays++;
-      else if (r.status === "ON_LEAVE" || r.status === "LEAVE") paidLeaveDays++;
-      else if (r.status === "ABSENT") unpaidAbsentDays++;
-
-      if (r.overtimeMin) totalOvertimeMin += Number(r.overtimeMin);
-    }
-
-    const effectivePresentDays = presentDays + halfDays * 0.5 + paidLeaveDays;
-    const overtimeHours = Number((totalOvertimeMin / 60).toFixed(1));
-    const overtimePay = Math.round(overtimeHours * hourlyRate * 1.5);
-    const lopDeduction = Math.round(unpaidAbsentDays * dailyRate);
-    const basePayEarned = Math.round(effectivePresentDays * dailyRate);
-    const netPayable = Math.max(0, monthlySalary - lopDeduction + overtimePay);
-
-    payrollSummary.push({
-      userId: emp.id,
-      name: emp.name,
-      userName: emp.name,
-      employeeName: emp.name,
-      email: emp.email,
-      designation: emp.designation || emp.role || "Team Member",
-      role: emp.role,
-      monthlySalary,
-      baseSalary: monthlySalary,
-      workingDays,
-      totalDays: workingDays,
-      totalDaysInMonth: totalDays,
-      presentDays,
-      halfDays,
-      paidLeaveDays,
-      unpaidAbsentDays,
-      unpaidLeaves: unpaidAbsentDays,
-      effectiveDays: effectivePresentDays,
-      paidDays: Number(effectivePresentDays.toFixed(1)),
-      overtimeHours,
-      overtimePay,
-      lopDeduction,
-      basePayEarned,
-      netPayable,
-      netSalary: netPayable,
-      bankAccountNo: emp.bankAccountNo ? `••••${emp.bankAccountNo.slice(-4)}` : "Not provided",
-      // IFSC / PAN are only shown in full to the employee themself or to real managers; finance-module
-      // users and everyone else see the last four characters.
-      bankIfsc: emp.bankIfsc ? (seesFullIdentifiers || emp.id === requesterId ? emp.bankIfsc : maskTail(emp.bankIfsc)) : "N/A",
-      panNumber: emp.panNumber ? (seesFullIdentifiers || emp.id === requesterId ? emp.panNumber : maskTail(emp.panNumber)) : "N/A",
+async function writeAudit(actorId: string, action: string, month: string, reason: string | null, details: Record<string, unknown>) {
+  try {
+    const [actor] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, actorId));
+    await db.insert(auditLogsTable).values({
+      adminUserId: actorId,
+      adminUserName: actor?.name ?? null,
+      targetUserId: actorId,
+      targetUserName: actor?.name ?? null,
+      action,
+      reason,
+      details: JSON.stringify({ month, ...details }),
     });
+  } catch (err) {
+    logger.error({ err, action, month }, "Failed to write payroll audit log");
+  }
+}
+
+// GET /api/payroll/summary?month=YYYY-MM — monthly payroll register.
+// A finalized month returns the saved snapshot; otherwise it is computed live.
+router.get("/summary", requirePermission(PAYROLL_BASE_PERMISSION), asyncHandler(async (req, res) => {
+  const month = readMonth(req.query.month);
+  const info = parseMonth(month)!;
+  const requesterId = (req as any).userId as string;
+  const manager = canManagePayroll(req);
+
+  const run = await getRun(db, month);
+  let employees: ReturnType<typeof toApiRow>[];
+  let workingDays: number;
+
+  if (run?.status === "FINALIZED") {
+    const filters = [eq(payslipsTable.runId, run.id)];
+    if (!manager) filters.push(eq(payslipsTable.userId, requesterId));
+    const slips = await db.select().from(payslipsTable).where(and(...filters));
+    slips.sort((a, b) => a.employeeName.localeCompare(b.employeeName));
+    employees = slips.map(snapshotToApiRow);
+    workingDays = run.workingDays ?? slips[0]?.workingDays ?? 0;
+  } else {
+    const live = await computeMonthPayroll(db, month, manager ? {} : { userIds: [requesterId] });
+    employees = live.rows.map((r) => liveToApiRow(r, live.totalDaysInMonth));
+    workingDays = live.workingDays;
   }
 
+  const idMap = await loadIdentifiers(employees.map((e) => e.userId));
+  const withIds = employees.map((e) => withIdentifiers(req, e, idMap.get(e.userId)));
+  const sum = (pick: (e: (typeof withIds)[number]) => number) => round2(withIds.reduce((acc, e) => acc + pick(e), 0));
+
   return res.json({
-    month: targetMonth,
+    month,
+    finalized: run?.status === "FINALIZED",
+    runStatus: run?.status ?? "NONE",
+    finalizedAt: run?.finalizedAt?.toISOString() ?? null,
     workingDaysInMonth: workingDays,
-    totalDaysInMonth: totalDays,
-    employeeCount: payrollSummary.length,
-    totalOutflow: payrollSummary.reduce((acc, p) => acc + p.netPayable, 0),
-    totalGrossPayout: payrollSummary.reduce((acc, p) => acc + p.netPayable, 0),
-    employees: payrollSummary,
+    totalDaysInMonth: info.daysInMonth,
+    employeeCount: withIds.length,
+    totalOutflow: sum((e) => e.net),
+    totalGrossPayout: sum((e) => e.gross),
+    totalLopAmount: sum((e) => e.lopAmount),
+    totalOvertimePay: sum((e) => e.overtimePay),
+    employees: withIds,
   });
 }));
 
-// GET /api/payroll/:userId/payslip-pdf?month=YYYY-MM — printable salary slip view
-router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler(async (req, res) => {
-  const userId = req.params.userId as string;
-  const requesterId = (req as any).userId;
-  const requesterSystemRole = (req as any).userSystemRole;
-  const requesterRole = (req as any).userRole;
-  const isDelegatedAdmin = Boolean((req as any).userIsDelegatedAdmin);
-  const isManager =
-    isManagerRole(requesterSystemRole) ||
-    isManagerRole(requesterRole) ||
-    isDelegatedAdmin ||
-    requesterSystemRole === "SUPER_ADMIN" ||
-    ((req as any).userConfiguredModules || []).includes("finance");
+// GET /api/payroll/runs?month=YYYY-MM — run status for a month, or the list of runs
+router.get("/runs", requirePayrollManage, asyncHandler(async (req, res) => {
+  if (req.query.month !== undefined && req.query.month !== "") {
+    const month = readMonth(req.query.month);
+    return res.json(runToApi(await getRun(db, month), month));
+  }
+  const runs = await db.select().from(payrollRunsTable).orderBy(desc(payrollRunsTable.month)).limit(60);
+  return res.json({ runs: runs.map((r) => runToApi(r, r.month)) });
+}));
 
+// POST /api/payroll/runs/:month/finalize — save the month's payslips (payroll manage)
+router.post("/runs/:month/finalize", requirePayrollManage, asyncHandler(async (req, res) => {
+  const month = readMonth(req.params.month);
+  const info = parseMonth(month)!;
+  if (todayIST() <= info.endDate) {
+    throw createError(`${month} has not ended yet; payroll can be finalized after ${info.endDate}`, 400, "MONTH_NOT_ENDED", "month");
+  }
+  const actorId = (req as any).userId as string;
+
+  const result = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    await lockPayrollMonth(executor, month);
+    // The unique month index makes concurrent finalizes serialize on this row.
+    await executor.insert(payrollRunsTable).values({ month }).onConflictDoNothing({ target: payrollRunsTable.month });
+    const [run] = await executor.select().from(payrollRunsTable).where(eq(payrollRunsTable.month, month)).for("update");
+    if (run.status === "FINALIZED") {
+      throw createError(`Payroll for ${month} is already finalized. A Super Admin must reopen it first.`, 409, "ALREADY_FINALIZED");
+    }
+
+    const calc = await computeMonthPayroll(executor, month);
+    if (calc.rows.length === 0) {
+      // Nothing to pay: finalizing would lock overtime approvals for the month for no payslips.
+      throw createError(`There are no employees to pay for ${month}, so it cannot be finalized`, 400, "NO_PAYROLL_ROWS", "month");
+    }
+    await executor.delete(payslipsTable).where(eq(payslipsTable.runId, run.id));
+    if (calc.rows.length > 0) {
+      await executor.insert(payslipsTable).values(
+        calc.rows.map((r) => ({
+          runId: run.id,
+          month,
+          userId: r.userId,
+          employeeName: r.name,
+          employeeEmail: r.email,
+          designation: r.designation || r.role || null,
+          monthlySalary: r.calc.monthlySalary,
+          workingDays: r.calc.workingDays,
+          totalDaysInMonth: r.calc.totalDaysInMonth,
+          presentDays: r.calc.presentDays,
+          halfDays: r.calc.halfDays,
+          paidLeaveDays: r.calc.paidLeaveDays,
+          unpaidLeaveDays: r.calc.unpaidLeaveDays,
+          absentDays: r.calc.absentDays,
+          lopDays: r.calc.lopDays,
+          perDayRate: r.calc.perDayRate,
+          hourlyRate: r.calc.hourlyRate,
+          lopAmount: r.calc.lopAmount,
+          overtimeHours: r.calc.overtimeHours,
+          overtimePay: r.calc.overtimePay,
+          gross: r.calc.gross,
+          net: r.calc.net,
+          detail: { ...r.calc.detail, pendingOvertimeHours: r.calc.pendingOvertimeHours } as Record<string, unknown>,
+        })),
+      );
+    }
+    const totalGross = round2(calc.rows.reduce((a, r) => a + r.calc.gross, 0));
+    const totalNet = round2(calc.rows.reduce((a, r) => a + r.calc.net, 0));
+    const now = new Date();
+    const [updated] = await executor
+      .update(payrollRunsTable)
+      .set({
+        status: "FINALIZED",
+        workingDays: calc.workingDays,
+        employeeCount: calc.rows.length,
+        totalGross,
+        totalNet,
+        finalizedBy: actorId,
+        finalizedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(payrollRunsTable.id, run.id))
+      .returning();
+    return updated;
+  });
+
+  await writeAudit(actorId, "PAYROLL_FINALIZED", month, null, {
+    employeeCount: result.employeeCount,
+    totalNet: result.totalNet,
+  });
+  return res.json(runToApi(result, month));
+}));
+
+// POST /api/payroll/runs/:month/reopen — root only; the month becomes a live DRAFT again
+router.post("/runs/:month/reopen", requireRootOnly, asyncHandler(async (req, res) => {
+  const month = readMonth(req.params.month);
+  const actorId = (req as any).userId as string;
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 500) || null : null;
+
+  const run = await getRun(db, month);
+  if (!run) throw createError(`No payroll run exists for ${month}`, 404);
+  if (run.status !== "FINALIZED") throw createError(`Payroll for ${month} is not finalized`, 409);
+
+  const now = new Date();
+  const [updated] = await db
+    .update(payrollRunsTable)
+    .set({ status: "DRAFT", reopenedBy: actorId, reopenedAt: now, reopenReason: reason, updatedAt: now })
+    .where(and(eq(payrollRunsTable.id, run.id), eq(payrollRunsTable.status, "FINALIZED")))
+    .returning();
+  if (!updated) throw createError(`Payroll for ${month} is not finalized`, 409);
+
+  await writeAudit(actorId, "PAYROLL_REOPENED", month, reason, {
+    previousFinalizedBy: run.finalizedBy,
+    previousFinalizedAt: run.finalizedAt?.toISOString() ?? null,
+    previousTotalNet: run.totalNet,
+  });
+  logger.warn({ month, actorId }, "Payroll month reopened");
+  return res.json(runToApi(updated, month));
+}));
+
+interface PayslipView {
+  month: string;
+  finalized: boolean;
+  row: ReturnType<typeof toApiRow>;
+  detail: Record<string, unknown>;
+}
+
+async function loadPayslip(userId: string, month: string): Promise<PayslipView> {
+  const run = await getRun(db, month);
+  if (run?.status === "FINALIZED") {
+    const [slip] = await db
+      .select()
+      .from(payslipsTable)
+      .where(and(eq(payslipsTable.runId, run.id), eq(payslipsTable.userId, userId)))
+      .limit(1);
+    if (!slip) throw createError("No payslip exists for this employee in the finalized month", 404);
+    return { month, finalized: true, row: snapshotToApiRow(slip), detail: slip.detail ?? {} };
+  }
+  const live = await computeMonthPayroll(db, month, { userIds: [userId] });
+  const r = live.rows[0];
+  if (!r) throw createError("Employee not found", 404);
+  return {
+    month,
+    finalized: false,
+    row: liveToApiRow(r, live.totalDaysInMonth),
+    detail: { ...r.calc.detail, pendingOvertimeHours: r.calc.pendingOvertimeHours },
+  };
+}
+
+function assertCanViewPayslip(req: Request, userId: string) {
   if (!isValidUUID(userId)) throw createError("Invalid user ID format", 400);
-  if (!isManager && userId !== requesterId) {
+  if (!canSeeSensitivePay(req, userId)) {
     throw createError("Forbidden: You can only view your own payslip", 403);
   }
+}
 
-  const targetMonth = (req.query.month as string) || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
-  if (typeof targetMonth !== "string" || !MONTH_PATTERN.test(targetMonth)) {
-    throw createError("Invalid month format. Expected YYYY-MM", 400);
-  }
-  const [yearStr, monthStr] = targetMonth.split("-");
-  const year = parseInt(yearStr, 10);
-  const monthIndex = parseInt(monthStr, 10) - 1;
+// GET /api/payroll/:userId/payslip?month=YYYY-MM — payslip as JSON (snapshot when finalized)
+router.get("/:userId/payslip", requirePermission(PAYROLL_BASE_PERMISSION), asyncHandler(async (req, res) => {
+  const userId = req.params.userId as string;
+  assertCanViewPayslip(req, userId);
+  const month = readMonth(req.query.month);
+  const view = await loadPayslip(userId, month);
+  const ids = (await loadIdentifiers([userId])).get(userId);
+  return res.json({
+    month,
+    finalized: view.finalized,
+    payslip: withIdentifiers(req, view.row, ids),
+    detail: view.detail,
+  });
+}));
 
-  const [emp] = await db
-    .select()
-    .from(usersTable)
-    .where(and(eq(usersTable.id, userId), isNull(usersTable.deletedAt)));
+const inr = (n: number) =>
+  `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  if (!emp) throw createError("Employee not found", 404);
+// GET /api/payroll/:userId/payslip-pdf?month=YYYY-MM — printable salary slip view
+router.get("/:userId/payslip-pdf", requirePermission(PAYROLL_BASE_PERMISSION), asyncHandler(async (req, res) => {
+  const userId = req.params.userId as string;
+  assertCanViewPayslip(req, userId);
+  const month = readMonth(req.query.month);
+  const info = parseMonth(month)!;
 
-  const { totalDays, workingDays } = await getWorkingDaysInMonth(year, monthIndex);
-  const monthlySalary = Number(emp.monthlySalary) || 0;
-  const dailyRate = workingDays > 0 ? monthlySalary / workingDays : 0;
-  const hourlyRate = Number(emp.hourlyCostRate) || (dailyRate > 0 ? dailyRate / 8 : 100);
-
-  const startDateStr = `${targetMonth}-01`;
-  const endDateStr = `${targetMonth}-${String(totalDays).padStart(2, "0")}`;
-
-  const records = await db
-    .select()
-    .from(attendance)
-    .where(
-      and(
-        eq(attendance.userId, emp.id),
-        gte(attendance.date, startDateStr),
-        lte(attendance.date, endDateStr)
-      )
-    );
-
-  let presentDays = 0;
-  let halfDays = 0;
-  let paidLeaveDays = 0;
-  let unpaidAbsentDays = 0;
-  let totalOvertimeMin = 0;
-
-  for (const r of records) {
-    if (r.status === "PRESENT") presentDays++;
-    else if (r.status === "HALF_DAY") halfDays++;
-    else if (r.status === "ON_LEAVE" || r.status === "LEAVE") paidLeaveDays++;
-    else if (r.status === "ABSENT") unpaidAbsentDays++;
-    if (r.overtimeMin) totalOvertimeMin += Number(r.overtimeMin);
-  }
-
-  const effectivePresentDays = presentDays + halfDays * 0.5 + paidLeaveDays;
-  const overtimeHours = Number((totalOvertimeMin / 60).toFixed(1));
-  const overtimePay = Math.round(overtimeHours * hourlyRate * 1.5);
-  const lopDeduction = Math.round(unpaidAbsentDays * dailyRate);
-  const netPayable = Math.max(0, monthlySalary - lopDeduction + overtimePay);
-
-  const monthName = new Date(year, monthIndex, 1).toLocaleString("default", { month: "long", year: "numeric" });
-
-  function esc(s: any): string {
-    return escapeHtml(String(s ?? ""));
-  }
+  const view = await loadPayslip(userId, month);
+  const ids = (await loadIdentifiers([userId])).get(userId);
+  const e = withIdentifiers(req, view.row, ids);
+  const [settings] = await db
+    .select({ agencyName: agencySettingsTable.agencyName })
+    .from(agencySettingsTable)
+    .where(eq(agencySettingsTable.id, "default"))
+    .limit(1);
+  const companyName = settings?.agencyName || "Agency OS";
+  const monthName = `${MONTH_NAMES[info.monthNumber - 1]} ${info.year}`;
+  const esc = (s: unknown) => escapeHtml(String(s ?? ""));
+  // Pay is computed from the exact hourly rate; show it to 3 decimals (older snapshots only have the rounded one).
+  const exactHourly = Number((view.detail as { hourlyRateExact?: unknown }).hourlyRateExact);
+  const hourlyLabel = Number.isFinite(exactHourly) && exactHourly > 0
+    ? `₹${exactHourly.toLocaleString("en-IN", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`
+    : `${inr(e.hourlyRate)} (rounded)`;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Payslip — ${esc(emp.name)} (${esc(monthName)})</title>
+  <title>Payslip — ${esc(e.name)} (${esc(monthName)})</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; margin: 0; padding: 40px; background: #fff; }
     .header { border-bottom: 2px solid #e2e8f0; padding-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start; }
     h1 { margin: 0 0 4px 0; font-size: 22px; color: #0f172a; }
     .subtitle { color: #64748b; font-size: 13px; font-weight: 500; }
+    .draft { color: #b45309; font-weight: 700; }
     .employee-box { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 24px 0; background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0; }
     .field label { display: block; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 600; margin-bottom: 2px; }
     .field span { font-size: 13px; font-weight: 600; color: #1e293b; }
@@ -274,59 +415,56 @@ router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler
     .net-pay-banner { margin-top: 32px; background: #f5f3ff; border: 2px solid #ddd6fe; border-radius: 8px; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
     .net-pay-amount { font-size: 24px; font-weight: 800; color: #6d28d9; }
     .footer { margin-top: 48px; border-top: 1px dashed #cbd5e1; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center; }
-    @media print {
-      body { padding: 0; }
-      .no-print { display: none; }
-    }
+    @media print { body { padding: 0; } .no-print { display: none; } }
   </style>
 </head>
 <body>
   <div class="header">
     <div>
-      <div style="font-size: 12px; font-weight: 700; color: #7c3aed; letter-spacing: 0.1em; text-transform: uppercase;">Agency OS</div>
+      <div style="font-size: 12px; font-weight: 700; color: #7c3aed; letter-spacing: 0.1em; text-transform: uppercase;">${esc(companyName)}</div>
       <h1>Salary Slip &bull; ${esc(monthName)}</h1>
-      <div class="subtitle">Confidential &bull; Generated via AGENCYOS AgencyOS</div>
+      <div class="subtitle">Confidential${view.finalized ? "" : ' &bull; <span class="draft">DRAFT - payroll for this month is not finalized</span>'}</div>
     </div>
     <div style="text-align: right;">
-      <div style="font-weight: 700; font-size: 14px; color: #0f172a;">Pay Period: ${esc(targetMonth)}</div>
-      <div class="subtitle">Working Days: ${workingDays}</div>
+      <div style="font-weight: 700; font-size: 14px; color: #0f172a;">Pay Period: ${esc(month)}</div>
+      <div class="subtitle">Working Days: ${esc(e.workingDays)}</div>
     </div>
   </div>
 
   <div class="employee-box">
-    <div class="field"><label>Employee Name</label><span>${esc(emp.name)}</span></div>
-    <div class="field"><label>Designation</label><span>${esc(emp.designation || emp.role || "Team Member")}</span></div>
-    <div class="field"><label>Email</label><span>${esc(emp.email)}</span></div>
-    <div class="field"><label>Bank Account</label><span>${emp.bankAccountNo ? esc(`••••${String(emp.bankAccountNo).slice(-4)}`) : "N/A"}</span></div>
-    <div class="field"><label>Bank IFSC</label><span>${emp.bankIfsc ? esc(emp.bankIfsc) : "N/A"}</span></div>
-    <div class="field"><label>PAN Number</label><span>${emp.panNumber ? esc(emp.panNumber) : "N/A"}</span></div>
+    <div class="field"><label>Employee Name</label><span>${esc(e.name)}</span></div>
+    <div class="field"><label>Designation</label><span>${esc(e.designation)}</span></div>
+    <div class="field"><label>Email</label><span>${esc(e.email)}</span></div>
+    <div class="field"><label>Bank Account</label><span>${esc(e.bankAccountNo)}</span></div>
+    <div class="field"><label>Bank IFSC</label><span>${esc(e.bankIfsc)}</span></div>
+    <div class="field"><label>PAN Number</label><span>${esc(e.panNumber)}</span></div>
   </div>
 
-  <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;">
-    <div><span style="font-size: 11px; color: #64748b;">Days Present:</span> <strong>${presentDays}</strong></div>
-    <div><span style="font-size: 11px; color: #64748b;">Half Days:</span> <strong>${halfDays}</strong></div>
-    <div><span style="font-size: 11px; color: #64748b;">Paid Leaves:</span> <strong>${paidLeaveDays}</strong></div>
-    <div><span style="font-size: 11px; color: #64748b;">Loss of Pay (LOP):</span> <strong>${unpaidAbsentDays}</strong></div>
+  <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 24px; background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px;">
+    <div><span style="font-size: 11px; color: #64748b;">Present:</span> <strong>${esc(e.presentDays)}</strong></div>
+    <div><span style="font-size: 11px; color: #64748b;">Half Days:</span> <strong>${esc(e.halfDays)}</strong></div>
+    <div><span style="font-size: 11px; color: #64748b;">Paid Leave:</span> <strong>${esc(e.paidLeaveDays)}</strong></div>
+    <div><span style="font-size: 11px; color: #64748b;">Unpaid Leave:</span> <strong>${esc(e.unpaidLeaveDays)}</strong></div>
+    <div><span style="font-size: 11px; color: #64748b;">Absent:</span> <strong>${esc(e.absentDays)}</strong></div>
   </div>
 
   <div class="tables-grid">
     <div>
       <table>
-        <thead><tr><th>Earnings</th><th class="text-right">Amount (₹)</th></tr></thead>
+        <thead><tr><th>Earnings</th><th class="text-right">Amount</th></tr></thead>
         <tbody>
-          <tr><td>Basic Monthly Salary</td><td class="text-right">₹${monthlySalary.toLocaleString()}</td></tr>
-          <tr><td>Overtime Pay (${overtimeHours}h)</td><td class="text-right">₹${overtimePay.toLocaleString()}</td></tr>
-          <tr style="font-weight: 700; background: #f8fafc;"><td>Gross Earnings</td><td class="text-right">₹${(monthlySalary + overtimePay).toLocaleString()}</td></tr>
+          <tr><td>Basic Monthly Salary</td><td class="text-right">${esc(inr(e.monthlySalary))}</td></tr>
+          <tr><td>Overtime Pay (${esc(e.overtimeHours)}h approved)</td><td class="text-right">${esc(inr(e.overtimePay))}</td></tr>
+          <tr style="font-weight: 700; background: #f8fafc;"><td>Gross Earnings</td><td class="text-right">${esc(inr(e.gross))}</td></tr>
         </tbody>
       </table>
     </div>
     <div>
       <table>
-        <thead><tr><th>Deductions</th><th class="text-right">Amount (₹)</th></tr></thead>
+        <thead><tr><th>Deductions</th><th class="text-right">Amount</th></tr></thead>
         <tbody>
-          <tr><td>Loss of Pay (${unpaidAbsentDays} days)</td><td class="text-right">₹${lopDeduction.toLocaleString()}</td></tr>
-          <tr><td>Professional Tax / TDS</td><td class="text-right">₹0</td></tr>
-          <tr style="font-weight: 700; background: #f8fafc;"><td>Total Deductions</td><td class="text-right">₹${lopDeduction.toLocaleString()}</td></tr>
+          <tr><td>Loss of Pay (${esc(e.lopDays)} days)</td><td class="text-right">${esc(inr(e.lopAmount))}</td></tr>
+          <tr style="font-weight: 700; background: #f8fafc;"><td>Total Deductions</td><td class="text-right">${esc(inr(e.lopAmount))}</td></tr>
         </tbody>
       </table>
     </div>
@@ -335,13 +473,13 @@ router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler
   <div class="net-pay-banner">
     <div>
       <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; color: #6d28d9;">Net Take-Home Salary</div>
-      <div style="font-size: 12px; color: #64748b;">Transferred to registered bank account</div>
+      <div style="font-size: 12px; color: #64748b;">Per-day rate ${esc(inr(e.perDayRate))} &bull; Overtime hourly rate ${esc(hourlyLabel)} x 1.5</div>
     </div>
-    <div class="net-pay-amount">₹${netPayable.toLocaleString()}</div>
+    <div class="net-pay-amount">${esc(inr(e.net))}</div>
   </div>
 
   <div class="footer">
-    This is a system-generated document and does not require a physical signature. &bull; Agency OS
+    This is a system-generated document and does not require a physical signature. &bull; ${esc(companyName)}
   </div>
 </body>
 </html>`;
@@ -350,4 +488,3 @@ router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler
 }));
 
 export default router;
-

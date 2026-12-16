@@ -8,6 +8,8 @@ import {
   proposalsTable,
   invoicesTable,
   quotationsTable,
+  quotationItemsTable,
+  agencySettings,
   projectsTable,
   projectMilestonesTable,
 } from "@workspace/db/schema";
@@ -15,6 +17,10 @@ import { eq, and, desc, asc, inArray, isNull } from "drizzle-orm";
 import { NotificationService } from "../services/notificationService";
 import { logger, notificationLogger } from "../lib/logger";
 import { safeHttpUrl } from "../lib/htmlSafety";
+import { getCompanySettings } from "../lib/companySettings";
+import { allocateDocumentNumber } from "../lib/documentNumbers";
+import { childRows, runTotals } from "../lib/financeDocs";
+import { lineItemsJson, resolveGstType, round2, todayIST, toNumber } from "../lib/money";
 
 const router = Router();
 
@@ -53,6 +59,15 @@ async function getValidShare(rawToken: string, _queryToken?: string) {
 
   if (share.expiresAt && new Date(share.expiresAt) < new Date()) {
     return { error: "This share link has expired", status: 410 };
+  }
+
+  // A soft-deleted client's share links stop working.
+  const [liveClient] = await db
+    .select({ id: clientsTable.id })
+    .from(clientsTable)
+    .where(and(eq(clientsTable.id, share.clientId), isNull(clientsTable.deletedAt)));
+  if (!liveClient) {
+    return { error: "Share link not found", status: 404 };
   }
 
   return { share };
@@ -704,52 +719,71 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
 
     const now = new Date();
 
-    // Atomic: only one request can move the proposal from open to signed.
-    const [updated] = await db
-      .update(proposalsTable)
-      .set({
-        status: "APPROVED",
-        signatureName: signer,
-        signedAt: now,
-        selectedTierId: selectedTierId || proposal.selectedTierId,
-        selectedAddOnIds: addOnIds,
-        updatedAt: now,
-      })
-      .where(and(eq(proposalsTable.id, proposal.id), isNull(proposalsTable.signedAt), inArray(proposalsTable.status, SIGNABLE_PROPOSAL_STATUSES)))
-      .returning();
+    // One transaction: only one request can move the proposal from open to signed, and the quotation it
+    // produces (once, only when the proposal carries a real value) is created or rolled back with it.
+    const totalAmount = round2(toNumber(proposal.value, 0));
+    const updated = await db.transaction(async (tx) => {
+      const [signed] = await tx
+        .update(proposalsTable)
+        .set({
+          status: "APPROVED",
+          signatureName: signer,
+          signedAt: now,
+          selectedTierId: selectedTierId || proposal.selectedTierId,
+          selectedAddOnIds: addOnIds,
+          updatedAt: now,
+        })
+        .where(and(eq(proposalsTable.id, proposal.id), isNull(proposalsTable.signedAt), inArray(proposalsTable.status, SIGNABLE_PROPOSAL_STATUSES)))
+        .returning();
+      if (!signed) return null;
+
+      if (totalAmount > 0) {
+        let clientName = "Client";
+        if (proposal.clientId) {
+          const [c] = await tx.select({ companyName: clientsTable.companyName }).from(clientsTable).where(eq(clientsTable.id, proposal.clientId));
+          clientName = c?.companyName || clientName;
+        }
+        const [settingsRow] = await tx.select({ taxPercent: agencySettings.taxPercent }).from(agencySettings).where(eq(agencySettings.id, "default"));
+        const taxRate = settingsRow?.taxPercent != null ? toNumber(settingsRow.taxPercent, 18) : 18;
+        const company = await getCompanySettings();
+        const totals = runTotals({
+          items: [{ description: proposal.title, qty: 1, unitPrice: totalAmount, taxPercent: taxRate }],
+          discount: 0,
+          discountType: "FIXED",
+          gstType: resolveGstType({ companyState: company.state, companyStateCode: company.stateCode, companyGstin: company.gstin, placeOfSupply: null, clientGstin: null }),
+        });
+        const today = todayIST();
+        const alloc = await allocateDocumentNumber(tx, { kind: "QUOTATION", date: today });
+        const [quotation] = await tx.insert(quotationsTable).values({
+          number: alloc.number,
+          financialYear: alloc.financialYear,
+          clientId: proposal.clientId,
+          clientName,
+          quotationDate: today,
+          status: "APPROVED",
+          currency: "INR",
+          gstType: totals.gstType,
+          subtotal: totals.subtotal,
+          taxAmount: totals.taxAmount,
+          cgstAmount: totals.cgst,
+          sgstAmount: totals.sgst,
+          igstAmount: totals.igst,
+          discountAmount: totals.discountAmount,
+          total: totals.total,
+          lineItems: lineItemsJson(totals) as any,
+          notes: `Auto-generated quotation from approved interactive proposal "${proposal.title}" signed by ${signer} (IP ${req.ip || "unknown"}, ${now.toISOString()}).`,
+        } as any).returning();
+        if (totals.lines.length > 0) await tx.insert(quotationItemsTable).values(childRows(totals, "quotationId", quotation.id) as any);
+      } else {
+        logger.warn({ proposalId: proposal.id }, "Proposal signed without a value; no quotation was auto-created");
+      }
+      return signed;
+    });
 
     if (!updated) {
       return res.status(409).json({ error: "This proposal has already been signed or is no longer open for signature" });
     }
-
-    // Auto-create the quotation once, only when the proposal carries a real value (no invented amounts).
-    try {
-      const totalAmount = Number(proposal.value);
-      if (Number.isFinite(totalAmount) && totalAmount > 0) {
-        let clientName = "Client";
-        if (proposal.clientId) {
-          const [c] = await db.select({ companyName: clientsTable.companyName }).from(clientsTable).where(eq(clientsTable.id, proposal.clientId));
-          clientName = c?.companyName || clientName;
-        }
-        const qNum = `Q-${Date.now().toString().slice(-6)}`;
-        await db.insert(quotationsTable).values({
-          number: qNum,
-          clientId: proposal.clientId,
-          clientName,
-          quotationDate: now.toISOString().split("T")[0],
-          status: "APPROVED",
-          currency: "INR",
-          subtotal: totalAmount,
-          taxAmount: Math.round(totalAmount * 0.18),
-          total: Math.round(totalAmount * 1.18),
-          notes: `Auto-generated quotation from approved interactive proposal "${proposal.title}" signed by ${signer}.`,
-        });
-      } else {
-        logger.warn({ proposalId: proposal.id }, "Proposal signed without a value; no quotation was auto-created");
-      }
-    } catch (qErr) {
-      logger.warn({ qErr, proposalId: proposal.id }, "Failed to auto-create quotation for signed proposal");
-    }
+    logger.info({ proposalId: proposal.id, signer, ip: req.ip, at: now.toISOString() }, "[publicProposal] Proposal signed");
 
     // Notify agency team
     NotificationService.notifyAdminsAndManagers({

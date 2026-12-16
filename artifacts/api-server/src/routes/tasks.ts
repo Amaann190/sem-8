@@ -136,6 +136,8 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
         ),
       )
     : undefined;
+  // Tasks of a soft-deleted client are hidden (client reached via project or content post).
+  const clientAliveClause = isNull(clientsTable.deletedAt);
 
   const rows = await db
     .select({
@@ -180,7 +182,7 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
     .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
     .leftJoin(requesterTable, eq(tasksTable.requestedBy, requesterTable.id))
     .leftJoin(approvedByTable, eq(tasksTable.approvedBy, approvedByTable.id))
-    .where(whereClause)
+    .where(whereClause ? and(whereClause, clientAliveClause) : clientAliveClause)
     .orderBy(
       sql`CASE WHEN ${tasksTable.dueDate} IS NULL THEN 1 ELSE 0 END`,
       tasksTable.dueDate,
@@ -390,7 +392,7 @@ router.get("/:id", requirePermission("tasks.view"), asyncHandler(async (req, res
     .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
     .leftJoin(requesterTable, eq(tasksTable.requestedBy, requesterTable.id))
     .leftJoin(approvedByTable, eq(tasksTable.approvedBy, approvedByTable.id))
-    .where(and(eq(tasksTable.id, (req.params.id as string)), isNull(tasksTable.deletedAt)));
+    .where(and(eq(tasksTable.id, (req.params.id as string)), isNull(tasksTable.deletedAt), isNull(clientsTable.deletedAt)));
 
   if (!row) throw createError("Not found", 404);
 

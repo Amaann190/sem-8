@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { shootsTable, clientsTable, projectsTable, usersTable, contentPostsTable } from "@workspace/db/schema";
-import { eq, desc, asc, and, or } from "drizzle-orm";
+import { eq, desc, asc, and, or, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
@@ -64,7 +64,7 @@ router.get("/", requirePermission("content.view"), asyncHandler(async (req, res)
     .from(shootsTable)
     .leftJoin(clientsTable, eq(shootsTable.clientId, clientsTable.id))
     .leftJoin(projectsTable, eq(shootsTable.projectId, projectsTable.id))
-    .where(conditions.length > 0 ? (conditions.length === 1 ? conditions[0] : (await import("drizzle-orm")).and(...conditions)) : undefined)
+    .where(and(isNull(clientsTable.deletedAt), ...conditions))
     .orderBy(asc(shootsTable.shootDate));
 
   return res.json(rows);
@@ -98,7 +98,7 @@ router.get("/:id", requirePermission("content.view"), asyncHandler(async (req, r
     .from(shootsTable)
     .leftJoin(clientsTable, eq(shootsTable.clientId, clientsTable.id))
     .leftJoin(projectsTable, eq(shootsTable.projectId, projectsTable.id))
-    .where(eq(shootsTable.id, id));
+    .where(and(eq(shootsTable.id, id), isNull(clientsTable.deletedAt)));
 
   if (!shoot) throw createError("Shoot not found", 404);
   return res.json(shoot);
@@ -256,7 +256,7 @@ router.get("/:id/call-sheet-pdf", requirePermission("content.view"), asyncHandle
     .from(shootsTable)
     .leftJoin(clientsTable, eq(shootsTable.clientId, clientsTable.id))
     .leftJoin(projectsTable, eq(shootsTable.projectId, projectsTable.id))
-    .where(eq(shootsTable.id, id));
+    .where(and(eq(shootsTable.id, id), isNull(clientsTable.deletedAt)));
 
   if (!shoot) throw createError("Shoot not found", 404);
 

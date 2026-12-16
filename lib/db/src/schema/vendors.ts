@@ -1,6 +1,7 @@
-import { pgTable, text, timestamp, boolean, integer, real, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, boolean, integer, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { money } from "./_money";
 
 export const vendorsTable = pgTable("vendors", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
@@ -21,7 +22,7 @@ export const vendorsTable = pgTable("vendors", {
   niche: text("niche"),
   followerCount: integer("follower_count").default(0),
   engagementRate: text("engagement_rate"),
-  commercialRatePerReel: real("commercial_rate_per_reel").default(0),
+  commercialRatePerReel: money("commercial_rate_per_reel").default(0),
   isActive: boolean("is_active").notNull().default(true),
   
   // Audit fields

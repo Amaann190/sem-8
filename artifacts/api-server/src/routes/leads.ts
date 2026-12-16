@@ -6,11 +6,18 @@ import {
   projectsTable,
   tasksTable,
   quotationsTable,
+  quotationItemsTable,
   invoicesTable,
+  invoiceItemsTable,
+  agencySettings,
   auditLogsTable,
   usersTable,
 } from "@workspace/db/schema";
 import { and, eq, sql, desc } from "drizzle-orm";
+import { getCompanySettings } from "../lib/companySettings";
+import { allocateDocumentNumber } from "../lib/documentNumbers";
+import { childRows, runTotals } from "../lib/financeDocs";
+import { lineItemsJson, resolveGstType, round2, todayIST, toNumber } from "../lib/money";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
@@ -195,17 +202,26 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
     createDocument = "NONE", // "QUOTATION" | "INVOICE" | "NONE"
   } = req.body || {};
 
-  // 1. Mark lead as WON
-  await db.update(leadsTable).set({
-    stage: "WON",
-    probability: 100,
-    stageChangedAt: new Date(),
-  }).where(eq(leadsTable.id, leadId));
-
   let createdClient: any = null;
   let createdProject: any = null;
   const createdTasks: any[] = [];
   let createdDocument: any = null;
+
+  // The whole conversion is one transaction: a failure leaves no half-created client, project or document,
+  // and a lead that already produced a client cannot be converted a second time.
+  await db.transaction(async (tx) => {
+  const [locked] = await tx.select().from(leadsTable).where(eq(leadsTable.id, leadId)).for("update");
+  if (!locked) throw createError("Lead not found", 404);
+  if ((locked as any).convertedClientId) {
+    throw createError("This lead was already converted to a client", 409, "ALREADY_CONVERTED");
+  }
+
+  // 1. Mark lead as WON (inside the same transaction as the client it produces)
+  await tx.update(leadsTable).set({
+    stage: "WON",
+    probability: 100,
+    stageChangedAt: new Date(),
+  }).where(eq(leadsTable.id, leadId));
 
   // 2. Create Client
   if (createClient) {
@@ -213,7 +229,7 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
     const clientCompany = lead.companyName || lead.title || "New Client";
     const portalToken = crypto.randomUUID().replace(/-/g, "").slice(0, 24);
 
-    const [client] = await db.insert(clientsTable).values({
+    const [client] = await tx.insert(clientsTable).values({
       companyName: clientCompany,
       contactPerson: lead.contactName || lead.companyName || lead.title,
       email: lead.email || null,
@@ -244,7 +260,7 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
         BRANDING: "Brand Identity & Visual Guidelines",
       };
 
-      const [proj] = await db.insert(projectsTable).values({
+      const [proj] = await tx.insert(projectsTable).values({
         name: `${clientCompany} — ${templateNames[projectTemplate] || "Client Onboarding"}`,
         clientId: client.id,
         status: "IN_PROGRESS",
@@ -302,7 +318,7 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
 
       const selectedSOP = sopSchedules[projectTemplate] || sopSchedules.SOCIAL_MEDIA;
       for (const t of selectedSOP) {
-        const [task] = await db.insert(tasksTable).values({
+        const [task] = await tx.insert(tasksTable).values({
           title: t.title,
           projectId: proj.id,
           assigneeId: (lead as any).assignedTo || requesterId || null,
@@ -316,51 +332,87 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
       }
     }
 
-    // 4. Create Pre-Filled Document (Quotation or Invoice)
-    if (createDocument === "QUOTATION") {
-      const qNum = `Q-${Date.now().toString().slice(-6)}`;
-      const subtotal = Number(monthlyRetainer ?? lead.value ?? 0);
-      const taxAmount = Math.round(subtotal * 0.18);
-      const total = subtotal + taxAmount;
+    // 4. Create Pre-Filled Document (Quotation or Invoice): totals, GST split and number come from the shared finance rules
+    if (createDocument === "QUOTATION" || createDocument === "INVOICE") {
+      const [settingsRow] = await tx.select({ taxPercent: agencySettings.taxPercent }).from(agencySettings).where(eq(agencySettings.id, "default"));
+      const taxRate = settingsRow?.taxPercent != null ? toNumber(settingsRow.taxPercent, 18) : 18;
+      const company = await getCompanySettings();
+      const gstType = resolveGstType({
+        companyState: company.state,
+        companyStateCode: company.stateCode,
+        companyGstin: company.gstin,
+        placeOfSupply: null,
+        clientGstin: null,
+      });
+      const amount = round2(toNumber(monthlyRetainer ?? lead.value ?? 0, 0));
+      const totals = runTotals({
+        items: [{ description: `Monthly retainer - ${clientCompany}`, qty: 1, unitPrice: amount, taxPercent: taxRate }],
+        discount: 0,
+        discountType: "FIXED",
+        gstType,
+      });
+      const today = todayIST();
 
-      const [quotation] = await db.insert(quotationsTable).values({
-        number: qNum,
-        clientId: client.id,
-        clientName: clientCompany,
-        clientEmail: lead.email || null,
-        clientPhone: lead.phone || null,
-        quotationDate: new Date().toISOString().split("T")[0],
-        status: "DRAFT",
-        currency: "INR",
-        subtotal,
-        taxAmount,
-        total,
-        notes: `Retainer quotation generated from won lead ${lead.title}`,
-        termsAndConditions: "1. 50% advance payment required to commence onboarding.\n2. Invoices are payable within 7 days of issue.\n3. GST @ 18% applicable on all agency services.",
-      }).returning();
-      createdDocument = quotation;
-    } else if (createDocument === "INVOICE") {
-      const invNum = `INV-${Date.now().toString().slice(-6)}`;
-      const subtotal = Number(monthlyRetainer ?? lead.value ?? 0);
-      const taxAmount = Math.round(subtotal * 0.18);
-      const total = subtotal + taxAmount;
-
-      const [invoice] = await db.insert(invoicesTable).values({
-        number: invNum,
-        clientId: client.id,
-        invoiceDate: new Date().toISOString().split("T")[0],
-        dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split("T")[0],
-        status: "DRAFT",
-        paymentStatus: "PENDING",
-        currency: "INR",
-        subtotal,
-        taxAmount,
-        total,
-        notes: `Initial retainer invoice generated from won lead ${lead.title}`,
-      }).returning();
-      createdDocument = invoice;
+      if (createDocument === "QUOTATION") {
+        const alloc = await allocateDocumentNumber(tx, { kind: "QUOTATION", date: today });
+        const [quotation] = await tx.insert(quotationsTable).values({
+          number: alloc.number,
+          financialYear: alloc.financialYear,
+          clientId: client.id,
+          clientName: clientCompany,
+          clientEmail: lead.email || null,
+          clientPhone: lead.phone || null,
+          quotationDate: today,
+          status: "DRAFT",
+          currency: "INR",
+          gstType: totals.gstType,
+          subtotal: totals.subtotal,
+          taxAmount: totals.taxAmount,
+          cgstAmount: totals.cgst,
+          sgstAmount: totals.sgst,
+          igstAmount: totals.igst,
+          discountAmount: totals.discountAmount,
+          total: totals.total,
+          lineItems: lineItemsJson(totals) as any,
+          notes: `Retainer quotation generated from won lead ${lead.title}`,
+          termsAndConditions: `1. 50% advance payment required to commence onboarding.\n2. Invoices are payable within 7 days of issue.\n3. GST @ ${taxRate}% applicable on all agency services.`,
+          createdBy: requesterId,
+          updatedBy: requesterId,
+        } as any).returning();
+        if (totals.lines.length > 0) await tx.insert(quotationItemsTable).values(childRows(totals, "quotationId", quotation.id, requesterId) as any);
+        createdDocument = quotation;
+      } else {
+        const alloc = await allocateDocumentNumber(tx, { kind: "INVOICE", date: today });
+        const [invoice] = await tx.insert(invoicesTable).values({
+          number: alloc.number,
+          financialYear: alloc.financialYear,
+          clientId: client.id,
+          invoiceDate: today,
+          dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split("T")[0],
+          status: "DRAFT",
+          paymentStatus: "PENDING",
+          currency: "INR",
+          gstType: totals.gstType,
+          subtotal: totals.subtotal,
+          taxAmount: totals.taxAmount,
+          cgstAmount: totals.cgst,
+          sgstAmount: totals.sgst,
+          igstAmount: totals.igst,
+          discountAmount: totals.discountAmount,
+          total: totals.total,
+          lineItems: lineItemsJson(totals) as any,
+          notes: `Initial retainer invoice generated from won lead ${lead.title}`,
+          createdBy: requesterId,
+          updatedBy: requesterId,
+        } as any).returning();
+        if (totals.lines.length > 0) await tx.insert(invoiceItemsTable).values(childRows(totals, "invoiceId", invoice.id, requesterId) as any);
+        createdDocument = invoice;
+      }
     }
+
+    await tx.update(leadsTable).set({ convertedClientId: client.id }).where(eq(leadsTable.id, leadId));
   }
+  });
 
   // Audit Log
   try {

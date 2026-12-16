@@ -34,9 +34,12 @@ import { cn } from "@/lib/utils";
 import {
   openPrintWindow,
   buildPurchaseOrderHtml,
-  getSavedBusinessDetails,
   type PurchaseOrderPdfData,
 } from "@/lib/pdf-print";
+import { computeTotals, resolveDocTotals, resolveInterState, formatINR, toNumber } from "@/lib/money";
+import {
+  COMPANY_GSTIN_WARNING, EMPTY_COMPANY, ensureCompanySettings, useCompanySettings,
+} from "@/hooks/use-company-settings";
 
 const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   DRAFT:              { label: "Draft",              className: "bg-slate-100 text-slate-600 dark:bg-slate-900/50 dark:text-slate-400" },
@@ -53,16 +56,14 @@ const GST_RATES = [0, 5, 12, 18, 28];
 type LineItem = { description: string; hsnSac?: string; qty: number; unitPrice: number; taxPercent: number };
 type POFormData = Omit<PurchaseOrderInput, "lineItems"> & { lineItems: LineItem[]; number?: string };
 
-function calcTotals(items: LineItem[]) {
-  let subtotal = 0;
-  let tax = 0;
-  for (const item of items) {
-    const amt = (item.qty || 0) * (item.unitPrice || 0);
-    subtotal += amt;
-    tax += amt * ((item.taxPercent || 0) / 100);
-  }
-  return { subtotal, taxAmount: tax, total: subtotal + tax };
+/** Live preview of a PO's totals (shared rule, lib/money.ts). The server stores the real totals on save. */
+function calcTotals(items: LineItem[], interState: boolean) {
+  const t = computeTotals({ lines: items, interState });
+  return { subtotal: t.subtotal, taxAmount: t.tax, total: t.total, totals: t };
 }
+
+/** Statuses that count as real purchases in the KPI cards (never DRAFT or CANCELLED). */
+const COUNTED_STATUSES = new Set(["SENT", "APPROVED", "ORDERED", "PARTIALLY_RECEIVED", "RECEIVED"]);
 
 export default function PurchaseOrdersPage() {
   const { user } = useAuth();
@@ -103,7 +104,7 @@ export default function PurchaseOrdersPage() {
       toast.success("Vendor receipt & GST Input Credit (ITC) saved!");
       setReceiptDialogOpen(false);
       qc.invalidateQueries({ queryKey: getListPurchaseOrdersQueryKey() });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
+      qc.invalidateQueries({ queryKey: ["gst-summary"] });
     } catch {
       toast.error("Failed to save receipt details");
     }
@@ -122,44 +123,39 @@ export default function PurchaseOrdersPage() {
 
     setDownloadingId(target.id);
     try {
-      const biz = getSavedBusinessDetails();
-      const vendorClient = clients?.find((c) => c.id === target.clientId);
+      const company = await ensureCompanySettings(qc);
+      const vendorClient: any = clients?.find((c) => c.id === target.clientId);
 
       const pdfData: PurchaseOrderPdfData = {
+        id: target.id,
         number: target.number,
-        orderDate: target.orderDate ? format(new Date(target.orderDate), "dd MMM yyyy") : "—",
-        deliveryDate: target.deliveryDate ? format(new Date(target.deliveryDate), "dd MMM yyyy") : undefined,
+        orderDate: target.orderDate,
+        deliveryDate: target.deliveryDate,
         status: target.status,
         currency: "INR",
-        gstType: "CGST_SGST",
-
-        businessName: biz.businessName || "AGENCY OS",
-        businessPhone: biz.businessPhone,
-        companyGstin: target.companyGstin || biz.businessGstin,
-        businessAddress: biz.businessAddress,
-        businessCity: biz.businessCity,
-        businessPostalCode: biz.businessPostalCode,
-        businessState: biz.businessState,
-        businessEmail: biz.businessEmail,
-        businessPan: biz.businessPan,
 
         vendorName: vendorClient?.companyName || (target as any).clientName || "—",
         contactPerson: vendorClient?.contactPerson || undefined,
         vendorPhone: vendorClient?.phone || undefined,
         vendorEmail: vendorClient?.email || undefined,
-        vendorGstin: target.vendorGstin || (vendorClient as any)?.gstin,
+        vendorGstin: target.vendorGstin || vendorClient?.gstin,
+        vendorState: vendorClient?.state || undefined,
         vendorAddress: target.billingAddress || undefined,
 
         lineItems: (target.lineItems as LineItem[]) ?? [],
-        subtotal: target.subtotal ?? 0,
-        taxAmount: target.taxAmount ?? 0,
-        total: target.total ?? 0,
+        // Stored (server) totals: shown as they are.
+        subtotal: target.subtotal,
+        taxAmount: target.taxAmount,
+        cgstAmount: (target as any).cgstAmount,
+        sgstAmount: (target as any).sgstAmount,
+        igstAmount: (target as any).igstAmount,
+        total: target.total,
 
         notes: target.notes,
         termsAndConditions: target.termsAndConditions,
       };
 
-      const html = buildPurchaseOrderHtml(pdfData);
+      const html = buildPurchaseOrderHtml(pdfData, company);
       const filename = `PurchaseOrder-${target.number || "PO"}`;
       openPrintWindow(html, filename);
       toast.success(`Purchase Order ${target.number ?? ""} PDF ready for download`);
@@ -226,7 +222,19 @@ export default function PurchaseOrdersPage() {
 
   const { fields, append, remove } = useFieldArray({ control, name: "lineItems" });
   const watchedItems = watch("lineItems") ?? [];
-  const { subtotal, taxAmount, total } = calcTotals(watchedItems);
+  const watchedClientId = watch("clientId");
+  const watchedVendorGstin = watch("vendorGstin");
+  const { data: companyData } = useCompanySettings();
+  const company = companyData ?? EMPTY_COMPANY;
+  const formVendor: any = (clients ?? []).find((c) => c.id === watchedClientId);
+  const formInterState = resolveInterState({
+    companyStateCode: company.stateCode,
+    companyState: company.state,
+    companyGstin: company.gstin,
+    supplyState: formVendor?.state,
+    supplyGstin: watchedVendorGstin || formVendor?.gstin,
+  });
+  const { subtotal, taxAmount, total } = calcTotals(watchedItems, formInterState);
 
   const openNew = () => {
     setEditMode(false);
@@ -259,8 +267,31 @@ export default function PurchaseOrdersPage() {
   };
 
   const onSubmit = (data: POFormData) => {
-    const { subtotal: s, taxAmount: t, total: tot } = calcTotals(data.lineItems ?? []);
-    const body = { ...data, subtotal: s, taxAmount: t, total: tot, clientId: data.clientId || null } as PurchaseOrderInput;
+    const problems: string[] = [];
+    (data.lineItems ?? []).forEach((l, i) => {
+      if (!String(l.description ?? "").trim()) problems.push(`Line ${i + 1}: enter a description.`);
+      if (!(toNumber(l.qty, NaN) > 0)) problems.push(`Line ${i + 1}: quantity must be more than 0.`);
+      if (!(toNumber(l.unitPrice, NaN) >= 0)) problems.push(`Line ${i + 1}: rate cannot be negative.`);
+      const tax = toNumber(l.taxPercent, NaN);
+      if (!(tax >= 0 && tax <= 100)) problems.push(`Line ${i + 1}: tax must be between 0 and 100.`);
+    });
+    if (problems.length > 0) {
+      toast.error(problems[0], { description: problems.length > 1 ? `${problems.length - 1} more to fix.` : undefined });
+      return;
+    }
+    // Totals are not sent: the server computes subtotal, tax and total from the items.
+    const { companyGstin: _ignored, ...rest } = data as any;
+    const body = {
+      ...rest,
+      lineItems: (data.lineItems ?? []).map((l) => ({
+        description: l.description.trim(),
+        hsnSac: l.hsnSac || undefined,
+        qty: toNumber(l.qty, 1),
+        unitPrice: toNumber(l.unitPrice),
+        taxPercent: toNumber(l.taxPercent), // 0 stays 0
+      })),
+      clientId: data.clientId || null,
+    } as PurchaseOrderInput;
     if (editMode && selected) {
       updateMutation.mutate({ id: selected.id, data: body });
     } else {
@@ -273,6 +304,19 @@ export default function PurchaseOrdersPage() {
   // ─── Detail View ────────────────────────────────────────────────────────────
   if (view === "detail" && selected) {
     const sc = STATUS_CONFIG[selected.status ?? "DRAFT"] ?? STATUS_CONFIG.DRAFT;
+    const detailVendor: any = (clients ?? []).find((c) => c.id === selected.clientId);
+    const detailTotals = resolveDocTotals(
+      { ...(selected as any), lineItems: (selected.lineItems as LineItem[]) ?? [] },
+      {
+        interState: resolveInterState({
+          companyStateCode: company.stateCode,
+          companyState: company.state,
+          companyGstin: company.gstin,
+          supplyState: detailVendor?.state,
+          supplyGstin: selected.vendorGstin || detailVendor?.gstin,
+        }),
+      },
+    );
     return (
       <div className="p-6 space-y-6 animated-fade-in">
         <div className="flex items-center gap-3">
@@ -329,7 +373,7 @@ export default function PurchaseOrdersPage() {
             <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wider">Order Details</p>
             {selected.orderDate && <p className="text-sm"><span className="font-medium">Order Date:</span> {format(new Date(selected.orderDate), "dd MMM yyyy")}</p>}
             {selected.deliveryDate && <p className="text-sm"><span className="font-medium">Delivery Date:</span> {format(new Date(selected.deliveryDate), "dd MMM yyyy")}</p>}
-            {selected.companyGstin && <p className="text-sm"><span className="font-medium">Company GSTIN:</span> {selected.companyGstin}</p>}
+            <p className="text-sm"><span className="font-medium">Company GSTIN:</span> {company.gstin || <span className="text-destructive font-semibold">{COMPANY_GSTIN_WARNING}</span>}</p>
             {selected.vendorGstin && <p className="text-sm"><span className="font-medium">Vendor GSTIN:</span> {selected.vendorGstin}</p>}
           </CardContent></Card>
           <Card><CardContent className="p-5 space-y-2">
@@ -354,25 +398,24 @@ export default function PurchaseOrdersPage() {
             </TableHeader>
             <TableBody>
               {(selected.lineItems as LineItem[] ?? []).map((item, i) => {
-                const amt = (item.qty || 0) * (item.unitPrice || 0);
-                const taxAmt = amt * ((item.taxPercent || 0) / 100);
+                const calc = detailTotals.lines[i];
                 return (
                   <TableRow key={i}>
                     <TableCell className="font-medium">{item.description}</TableCell>
                     <TableCell className="text-muted-foreground">{item.hsnSac ?? "—"}</TableCell>
                     <TableCell className="text-right">{item.qty}</TableCell>
-                    <TableCell className="text-right">₹{item.unitPrice.toLocaleString("en-IN")}</TableCell>
+                    <TableCell className="text-right">{formatINR(item.unitPrice)}</TableCell>
                     <TableCell className="text-right">{item.taxPercent}%</TableCell>
-                    <TableCell className="text-right font-medium">₹{(amt + taxAmt).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</TableCell>
+                    <TableCell className="text-right font-medium">{formatINR(calc?.total)}</TableCell>
                   </TableRow>
                 );
               })}
             </TableBody>
           </Table>
           <div className="p-5 border-t space-y-1.5 text-sm text-right">
-            <p>Subtotal: <span className="font-medium ml-2">₹{(selected.subtotal ?? 0).toLocaleString("en-IN")}</span></p>
-            <p>Tax: <span className="font-medium ml-2">₹{(selected.taxAmount ?? 0).toLocaleString("en-IN")}</span></p>
-            <p className="text-lg font-bold text-foreground">Total: ₹{(selected.total ?? 0).toLocaleString("en-IN")}</p>
+            <p>Subtotal: <span className="font-medium ml-2">{formatINR(selected.subtotal)}</span></p>
+            <p>Tax: <span className="font-medium ml-2">{formatINR(selected.taxAmount)}</span></p>
+            <p className="text-lg font-bold text-foreground">Total: {formatINR(selected.total)}</p>
           </div>
         </CardContent></Card>
 
@@ -468,8 +511,10 @@ export default function PurchaseOrdersPage() {
                 )} />
               </div>
               <div className="space-y-1.5">
-                <Label>Company GSTIN</Label>
-                <Input {...register("companyGstin")} placeholder="Your GSTIN" />
+                <Label>Company GSTIN (from Settings &gt; Company)</Label>
+                <div className="h-9 rounded-md border border-input bg-muted/40 px-3 flex items-center text-sm font-mono">
+                  {company.gstin || <span className="text-destructive font-sans text-xs font-semibold">{COMPANY_GSTIN_WARNING}</span>}
+                </div>
               </div>
               <div className="space-y-1.5">
                 <Label>Vendor GSTIN</Label>
@@ -502,7 +547,7 @@ export default function PurchaseOrdersPage() {
                     <Input {...register(`lineItems.${idx}.hsnSac`)} placeholder="HSN/SAC" className="h-8 text-sm" />
                   </div>
                   <div className="col-span-1">
-                    <Input {...register(`lineItems.${idx}.qty`, { valueAsNumber: true })} type="number" min={1} placeholder="Qty" className="h-8 text-sm" />
+                    <Input {...register(`lineItems.${idx}.qty`, { valueAsNumber: true })} type="number" min={0} step="any" placeholder="Qty" className="h-8 text-sm" />
                   </div>
                   <div className="col-span-2">
                     <Input {...register(`lineItems.${idx}.unitPrice`, { valueAsNumber: true })} type="number" min={0} step="0.01" placeholder="Rate" className="h-8 text-sm" />
@@ -526,9 +571,9 @@ export default function PurchaseOrdersPage() {
               ))}
             </div>
             <div className="text-right text-sm space-y-1 pt-3 border-t border-border">
-              <p>Subtotal: <span className="font-medium ml-2">₹{subtotal.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span></p>
-              <p>Tax: <span className="font-medium ml-2">₹{taxAmount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span></p>
-              <p className="text-base font-bold">Total: ₹{total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</p>
+              <p>Subtotal: <span className="font-medium ml-2">{formatINR(subtotal)}</span></p>
+              <p>{formInterState ? "IGST" : "CGST + SGST"}: <span className="font-medium ml-2">{formatINR(taxAmount)}</span></p>
+              <p className="text-base font-bold">Total: {formatINR(total)}</p>
             </div>
           </CardContent></Card>
 
@@ -556,9 +601,14 @@ export default function PurchaseOrdersPage() {
   }
 
   // ─── List View ───────────────────────────────────────────────────────────────
-  const totalPurchases = (orders ?? []).reduce((acc, o) => acc + (Number(o.total) || 0), 0);
-  const totalTaxPaid = (orders ?? []).reduce((acc, o) => acc + (Number(o.taxAmount) || 0), 0);
-  const eligibleItcTotal = (orders ?? []).filter((o: any) => o.itcEligible !== "false" && o.itcEligible !== false).reduce((acc, o) => acc + (Number(o.taxAmount) || 0), 0);
+  // KPI cards count real purchases only: DRAFT and CANCELLED orders are left out, and ITC only
+  // counts RECEIVED orders that are marked ITC-eligible.
+  const countedOrders = (orders ?? []).filter((o) => COUNTED_STATUSES.has(o.status ?? "DRAFT"));
+  const totalPurchases = countedOrders.reduce((acc, o) => acc + (Number(o.total) || 0), 0);
+  const totalTaxPaid = countedOrders.reduce((acc, o) => acc + (Number(o.taxAmount) || 0), 0);
+  const eligibleItcTotal = countedOrders
+    .filter((o: any) => o.status === "RECEIVED" && o.itcEligible !== "false" && o.itcEligible !== false)
+    .reduce((acc, o) => acc + (Number(o.taxAmount) || 0), 0);
   const receiptsLoggedCount = (orders ?? []).filter((o: any) => Boolean(o.receiptNumber)).length;
 
   return (
@@ -594,21 +644,21 @@ export default function PurchaseOrdersPage() {
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">Total PO Purchases</p>
-            <p className="text-xl font-bold font-mono mt-1">₹{totalPurchases.toLocaleString("en-IN")}</p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">{(orders ?? []).length} total purchase orders</p>
+            <p className="text-xl font-bold font-mono mt-1">{formatINR(totalPurchases)}</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">{countedOrders.length} of {(orders ?? []).length} purchase orders counted (excludes draft and cancelled)</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">Input GST Paid</p>
-            <p className="text-xl font-bold font-mono mt-1 text-slate-700 dark:text-slate-300">₹{totalTaxPaid.toLocaleString("en-IN")}</p>
+            <p className="text-xl font-bold font-mono mt-1 text-slate-700 dark:text-slate-300">{formatINR(totalTaxPaid)}</p>
             <p className="text-[11px] text-muted-foreground mt-0.5">Total GST paid to vendors</p>
           </CardContent>
         </Card>
         <Card className="border-l-4 border-l-emerald-500">
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground uppercase tracking-wide">Eligible ITC Claim</p>
-            <p className="text-xl font-bold font-mono mt-1 text-emerald-600">₹{eligibleItcTotal.toLocaleString("en-IN")}</p>
+            <p className="text-xl font-bold font-mono mt-1 text-emerald-600">{formatINR(eligibleItcTotal)}</p>
             <p className="text-[11px] text-emerald-600 mt-0.5">Input Tax Credit against output GST</p>
           </CardContent>
         </Card>
@@ -688,10 +738,10 @@ export default function PurchaseOrdersPage() {
                       )}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{po.orderDate ? format(new Date(po.orderDate), "dd MMM yyyy") : "—"}</TableCell>
-                    <TableCell className="text-right font-medium font-mono">₹{(po.total ?? 0).toLocaleString("en-IN")}</TableCell>
+                    <TableCell className="text-right font-medium font-mono">{formatINR(po.total)}</TableCell>
                     <TableCell className="text-right font-mono text-xs">
                       <span className={cn(itcClaim ? "text-emerald-600 font-semibold" : "text-muted-foreground")}>
-                        ₹{Number(po.taxAmount ?? 0).toFixed(0)}
+                        {formatINR(po.taxAmount)}
                       </span>
                       {itcClaim && <span className="block text-[10px] text-emerald-600">ITC Claimable</span>}
                     </TableCell>
@@ -774,8 +824,8 @@ export default function PurchaseOrdersPage() {
 
           <div className="space-y-4 mt-2">
             <div className="p-3 bg-muted rounded-lg text-xs space-y-1">
-              <p><span className="text-muted-foreground">PO Total:</span> <span className="font-mono font-bold">₹{Number(receiptTargetPo?.total || 0).toLocaleString("en-IN")}</span></p>
-              <p><span className="text-muted-foreground">PO GST Paid:</span> <span className="font-mono font-bold text-emerald-600">₹{Number(receiptTargetPo?.taxAmount || 0).toLocaleString("en-IN")}</span></p>
+              <p><span className="text-muted-foreground">PO Total:</span> <span className="font-mono font-bold">{formatINR(receiptTargetPo?.total)}</span></p>
+              <p><span className="text-muted-foreground">PO GST Paid:</span> <span className="font-mono font-bold text-emerald-600">{formatINR(receiptTargetPo?.taxAmount)}</span></p>
             </div>
 
             <div className="space-y-1.5">
@@ -811,7 +861,7 @@ export default function PurchaseOrdersPage() {
 
             <div className="space-y-1.5">
               <Label>Vendor GSTIN</Label>
-              <Input placeholder="e.g. 27AAAAA0000A1Z5" value={vendorGstin} onChange={e => setVendorGstin(e.target.value)} />
+              <Input placeholder="15-character GSTIN" value={vendorGstin} onChange={e => setVendorGstin(e.target.value)} />
             </div>
 
             <div className="space-y-1.5">

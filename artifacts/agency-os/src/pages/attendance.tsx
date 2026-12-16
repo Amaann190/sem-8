@@ -28,6 +28,7 @@ import {
 import { Clock, CheckCircle2, AlertTriangle, Users, Download, Coffee, PauseCircle, PlayCircle, Filter } from "lucide-react";
 import { format } from "date-fns";
 import { formatDateOnly } from "@/lib/utils";
+import { OvertimePanel } from "@/components/attendance/overtime-panel";
 
 function calculateDuration(startStr?: string | null, endStr?: string | null): number {
   if (!startStr || !endStr) return 0;
@@ -692,6 +693,12 @@ export default function AttendancePage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Overtime requests: own rows for employees, everyone's for managers */}
+      <OvertimePanel
+        currentUserId={user?.id}
+        title={isUserAdminOrManager ? "Overtime Approvals" : "My Overtime"}
+      />
     </div>
   );
 }

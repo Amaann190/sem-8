@@ -12,12 +12,13 @@ import {
   projectsTable,
   clientsTable,
 } from "@workspace/db/schema";
-import { eq, desc, and, or, inArray, gte, lte, sql } from "drizzle-orm";
+import { eq, desc, and, or, inArray, gte, lte, sql, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission, isManagerRole } from "../middleware/auth";
 import { parseConfiguredModules } from "../middleware/moduleAccess";
-import { sendSandboxedHtml } from "../lib/htmlSafety";
+import { sendSandboxedHtml, safeHttpUrl } from "../lib/htmlSafety";
+import { getCompanySettings } from "../lib/companySettings";
 
 const router = Router();
 router.use(requirePermission("reports.view"));
@@ -353,9 +354,12 @@ router.get(
       .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
       .leftJoin(clientsTable, eq(projectsTable.clientId, clientsTable.id))
       .where(
-        or(
-          eq(tasksTable.assigneeId, userId),
-          sql`${tasksTable.coAssignees}::text LIKE ${`%"${userId}"%`}`
+        and(
+          isNull(clientsTable.deletedAt),
+          or(
+            eq(tasksTable.assigneeId, userId),
+            sql`${tasksTable.coAssignees}::text LIKE ${`%"${userId}"%`}`
+          )
         )
       );
 
@@ -1208,7 +1212,7 @@ router.delete(
 
 /**
  * GET /api/work-reports/:id/pdf
- * Render printable PDF HTML view with AGENCY OS branding letterhead.
+ * Render printable PDF HTML view with the company letterhead from Settings > Company.
  */
 router.get(
   "/:id/pdf",
@@ -1255,7 +1259,13 @@ router.get(
         .replace(/"/g, '&quot;');
     }
 
-    const logoSvg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><circle cx='256' cy='256' r='256' fill='%231D1037'/><g transform='translate(48, 168)'><path d='M 0 32 Q 0 20 12 20 L 48 20 Q 56 20 62 27 L 102 78 Q 108 85 102 92 L 62 143 Q 56 150 48 150 L 12 150 Q 0 150 0 138 Z' fill='%23FFFFFF'/><path d='M 68 32 Q 68 20 80 20 L 116 20 Q 124 20 130 27 L 170 78 Q 176 85 170 92 L 130 143 Q 124 150 116 150 L 80 150 Q 68 150 68 138 Z' fill='%23FFFFFF'/><text x='188' y='72' fill='%23FFFFFF' font-family='sans-serif' font-weight='800' font-size='70'>Blink</text><text x='188' y='140' fill='%23FFFFFF' font-family='sans-serif' font-weight='800' font-size='70'>Beyond</text><text x='328' y='172' fill='%23FFFFFF' font-family='sans-serif' font-weight='500' font-size='26'>media.</text></g></svg>";
+    // Letterhead comes from Settings > Company (no hard-coded issuer); empty fields are simply left out.
+    const company = await getCompanySettings();
+    const brandName = company.legalName || "Company name not set (Settings > Company)";
+    const logoUrl = safeHttpUrl(company.logoUrl);
+    const addressLine = [company.address, company.city, company.state, company.pincode].filter(Boolean).join(", ");
+    const contactLine = [company.phone, company.email].filter(Boolean).join(" | ");
+    const footerLine = [company.legalName, company.email, company.website, company.phone].filter(Boolean).join(" | ");
 
     const html = `<!DOCTYPE html>
 <html lang="en">
@@ -1583,7 +1593,7 @@ router.get(
 </head>
 <body>
   <div class="page-container">
-    <div class="letterhead-watermark">AGENCY OS</div>
+    <div class="letterhead-watermark">${esc(brandName)}</div>
 
     <table class="document-layout-table">
       <thead class="document-header-group">
@@ -1592,16 +1602,16 @@ router.get(
             <div class="letterhead-header">
               <div class="header-content">
                 <div class="brand-group">
-                  <img src="${logoSvg}" alt="AGENCY OS" style="height: 44px; width: 44px; object-fit: contain; display: block;" />
+                  ${logoUrl ? `<img src="${esc(logoUrl)}" alt="${esc(brandName)}" style="height: 44px; width: 44px; object-fit: contain; display: block;" />` : ""}
                   <div>
-                    <div class="brand-title">AGENCY OS</div>
+                    <div class="brand-title">${esc(brandName)}</div>
                     <div class="brand-subtitle">Website | Social Media | Marketing</div>
                   </div>
                 </div>
                 <div class="contact-details">
-                  <div>123 AGENCY STREET, CITY, STATE</div>
-                  <div>+1 000 000 0000 | SUPPORT@AGENCYOS.LOCAL</div>
-                  <div>WWW.AGENCYOS.LOCAL</div>
+                  ${addressLine ? `<div>${esc(addressLine)}</div>` : ""}
+                  ${contactLine ? `<div>${esc(contactLine)}</div>` : ""}
+                  ${company.website ? `<div>${esc(company.website)}</div>` : ""}
                 </div>
               </div>
             </div>
@@ -1615,7 +1625,7 @@ router.get(
             <div class="letterhead-footer">
               <div class="thank-you-note">Official Employee Work Performance &amp; Activity Report</div>
               <div class="footer-bar">
-                AGENCY OS | SUPPORT@AGENCYOS.LOCAL | WWW.AGENCYOS.LOCAL | +1 000 000 0000
+                ${esc(footerLine)}
               </div>
             </div>
           </td>
@@ -1795,7 +1805,7 @@ router.get(
                 <div class="grid-4" style="font-size:11px">
                   <div>
                     <span style="color:#64748b">Approved By:</span>
-                    <div style="font-weight:700;color:#0f172a;margin-top:2px">${esc(r.status === 'Approved' ? 'AGENCY OS Management' : 'N/A')}</div>
+                    <div style="font-weight:700;color:#0f172a;margin-top:2px">${esc(r.status === 'Approved' ? `${company.legalName || 'Company'} Management` : 'N/A')}</div>
                   </div>
                   <div>
                     <span style="color:#64748b">Approval Date:</span>
@@ -1822,7 +1832,7 @@ router.get(
                 </div>
 
                 <div class="signature-box">
-                  <div class="signature-line">AGENCY OS Management</div>
+                  <div class="signature-line">${esc(company.legalName || "Company")} Management</div>
                   <div style="font-weight:600;color:#334155;font-size:10.5px;margin-top:2px">Manager Signature</div>
                   <div class="signature-sub">Authorised Signatory</div>
                   <div class="signature-sub">Date: ${r.approvedAt ? new Date(r.approvedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Pending Approval'}</div>

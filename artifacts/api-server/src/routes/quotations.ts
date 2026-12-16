@@ -1,80 +1,112 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { quotationsTable, quotationItemsTable, invoicesTable, invoiceItemsTable, clientsTable } from "@workspace/db/schema";
-import { eq, sql, desc } from "drizzle-orm";
+import { eq, desc, and, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { syncParentInsert, syncParentUpdate } from "../lib/dbSync";
 import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { getCompanySettings } from "../lib/companySettings";
+import { allocateDocumentNumber, isUniqueViolation } from "../lib/documentNumbers";
+import { childRows, cleanText, extractItems, normalizeGstin, pickFields, requireIsoDate, runTotals } from "../lib/financeDocs";
+import { gstTypeWarnings, lineItemsJson, resolveGstType, round2, todayIST, toNumber, type DocumentTotals } from "../lib/money";
 
 const router = Router();
 
-function sanitizeQuotation(body: any, isUpdate = false) {
-  validateLineItems(body, "Quotations");
-  return sanitizeAndValidate(body, {
+const QUOTATION_STATUSES = ["DRAFT", "SENT", "ACCEPTED", "DECLINED", "APPROVED", "REJECTED", "EXPIRED"];
+
+/** Columns a client may send. Numbers, totals, ids and audit fields are server-controlled. */
+const WRITABLE_FIELDS = [
+  "clientId", "status", "quotationDate", "validUntil", "dueDate", "currency", "gstType", "discount", "discountType",
+  "companyName", "companyPhone", "companyGstin", "companyAddress", "companyCity", "companyPostal", "companyState",
+  "companyEmail", "companyPan", "logoUrl", "clientName", "clientPhone", "clientGstin", "clientAddress", "clientCity",
+  "clientPostal", "clientState", "clientEmail", "clientPan", "billingAddress", "shippingAddress", "notes",
+  "termsAndConditions", "signatureText", "bankDetails",
+] as const;
+
+function readFields(body: any): Record<string, any> {
+  const out = sanitizeAndValidate(pickFields(body, [...WRITABLE_FIELDS, "number"]), {
     uuids: ["clientId"],
-    textDates: ["quotationDate", "validUntil", "dueDate"],
-    numbers: ["subtotal", "taxAmount", "discount", "total"],
     enums: {
-      status: ["DRAFT", "SENT", "ACCEPTED", "DECLINED", "APPROVED", "REJECTED", "EXPIRED"],
+      status: QUOTATION_STATUSES,
       discountType: ["FIXED", "PERCENT", "AMOUNT"],
-    }
+      gstType: ["CGST_SGST", "IGST", "UTGST", "NONE"],
+    },
   });
+  for (const key of ["quotationDate", "validUntil", "dueDate"]) {
+    if (out[key] != null) out[key] = requireIsoDate(out[key], key);
+  }
+  if (out.quotationDate && out.validUntil && out.validUntil < out.quotationDate) {
+    throw createError("validUntil cannot be before quotationDate", 400, undefined, "validUntil");
+  }
+  if (out.clientGstin !== undefined) out.clientGstin = normalizeGstin(out.clientGstin, "clientGstin");
+  if (out.discountType != null) out.discountType = String(out.discountType).toUpperCase() === "PERCENT" ? "PERCENT" : "AMOUNT";
+  if (out.discount != null) {
+    const d = Number(out.discount);
+    if (!Number.isFinite(d) || d < 0) throw createError("discount must be zero or more", 400, undefined, "discount");
+    out.discount = d;
+  }
+  if (out.currency != null) {
+    out.currency = String(out.currency).trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(out.currency)) throw createError("currency must be a 3-letter code", 400, undefined, "currency");
+  }
+  if (out.number != null) out.number = cleanText(out.number, 40);
+  return out;
 }
 
-const quotationSyncConfig = {
-  parentTable: quotationsTable,
-  childTable: quotationItemsTable,
-  foreignKeyField: "quotationId",
-  payloadKeys: ["lineItems", "items"],
-  mapItem: (item: any, parentId: string) => ({
-    quotationId: parentId,
-    itemName: item.itemName || null,
-    description: item.description || "",
-    hsnSac: item.hsnSac || null,
-    qty: item.qty !== undefined ? Number(item.qty) : 1,
-    unitPrice: item.unitPrice !== undefined ? Number(item.unitPrice) : 0,
-    taxPercent: item.taxPercent !== undefined ? Number(item.taxPercent) : 18,
-    createdBy: item.createdBy || null,
-    updatedBy: item.updatedBy || null,
-  }),
-};
-
-const invoiceSyncConfig = {
-  parentTable: invoicesTable,
-  childTable: invoiceItemsTable,
-  foreignKeyField: "invoiceId",
-  payloadKeys: ["lineItems", "items"],
-  mapItem: (item: any, parentId: string) => ({
-    invoiceId: parentId,
-    description: item.description || "",
-    hsnSac: item.hsnSac || null,
-    qty: item.qty !== undefined ? Number(item.qty) : 1,
-    unitPrice: item.unitPrice !== undefined ? Number(item.unitPrice) : 0,
-    taxPercent: item.taxPercent !== undefined ? Number(item.taxPercent) : 18,
-    createdBy: item.createdBy || null,
-    updatedBy: item.updatedBy || null,
-  }),
-};
-
-async function generateQuotationNumber(): Promise<string> {
-  const rows = await db.select({ id: quotationsTable.id }).from(quotationsTable);
-  const n = (rows.length + 1).toString().padStart(5, "0");
-  return `QT-${n}`;
+async function gstInputFor(fields: Record<string, any>, clientState: string | null, clientGstin: string | null) {
+  const company = await getCompanySettings();
+  return {
+    companyState: company.state,
+    companyStateCode: company.stateCode,
+    companyGstin: company.gstin,
+    placeOfSupply: fields.clientState ?? clientState,
+    clientGstin: fields.clientGstin ?? clientGstin,
+    requested: fields.gstType ?? null,
+  };
 }
 
-router.get("/", requirePermission("quotations.view"), asyncHandler(async (req, res) => {
+async function totalsFor(fields: Record<string, any>, items: any[], clientState: string | null, clientGstin: string | null): Promise<DocumentTotals> {
+  const gstType = resolveGstType(await gstInputFor(fields, clientState, clientGstin));
+  return runTotals({ items, discount: fields.discount ?? 0, discountType: fields.discountType, gstType });
+}
+
+function totalsColumns(t: DocumentTotals, fields: Record<string, any>) {
+  return {
+    gstType: t.gstType,
+    subtotal: t.subtotal,
+    taxAmount: t.taxAmount,
+    cgstAmount: t.cgst,
+    sgstAmount: t.sgst,
+    igstAmount: t.igst,
+    discount: round2(toNumber(fields.discount, 0)),
+    discountType: String(fields.discountType ?? "").toUpperCase() === "PERCENT" ? "PERCENT" : "AMOUNT",
+    discountAmount: t.discountAmount,
+    total: t.total,
+    lineItems: lineItemsJson(t) as any,
+  };
+}
+
+async function clientOf(clientId: string | null | undefined) {
+  if (!clientId) return null;
+  const [client] = await db.select().from(clientsTable).where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt)));
+  if (!client) throw createError("Client not found", 400, "CLIENT_NOT_FOUND", "clientId");
+  return client;
+}
+
+router.get("/", requirePermission("quotations.view"), asyncHandler(async (_req, res) => {
   const rows = await db
     .select({
       id: quotationsTable.id,
       number: quotationsTable.number,
       isProforma: quotationsTable.isProforma,
       proformaNumber: quotationsTable.proformaNumber,
+      convertedInvoiceId: quotationsTable.convertedInvoiceId,
       clientId: quotationsTable.clientId,
       joinedClientName: clientsTable.companyName,
       status: quotationsTable.status,
       quotationDate: quotationsTable.quotationDate,
+      financialYear: quotationsTable.financialYear,
       validUntil: quotationsTable.validUntil,
       dueDate: quotationsTable.dueDate,
       currency: quotationsTable.currency,
@@ -102,8 +134,13 @@ router.get("/", requirePermission("quotations.view"), asyncHandler(async (req, r
       lineItems: quotationsTable.lineItems,
       subtotal: quotationsTable.subtotal,
       taxAmount: quotationsTable.taxAmount,
+      cgstAmount: quotationsTable.cgstAmount,
+      sgstAmount: quotationsTable.sgstAmount,
+      igstAmount: quotationsTable.igstAmount,
+      gstType: quotationsTable.gstType,
       discount: quotationsTable.discount,
       discountType: quotationsTable.discountType,
+      discountAmount: quotationsTable.discountAmount,
       total: quotationsTable.total,
       notes: quotationsTable.notes,
       termsAndConditions: quotationsTable.termsAndConditions,
@@ -113,125 +150,205 @@ router.get("/", requirePermission("quotations.view"), asyncHandler(async (req, r
     })
     .from(quotationsTable)
     .leftJoin(clientsTable, eq(quotationsTable.clientId, clientsTable.id))
+    .where(isNull(quotationsTable.deletedAt))
     .orderBy(desc(quotationsTable.createdAt));
 
   return res.json(rows.map((r) => ({ ...r, clientName: r.clientName || r.joinedClientName || null })));
 }));
 
 router.get("/:id", requirePermission("quotations.view"), asyncHandler(async (req, res) => {
-  const [row] = await db.select().from(quotationsTable).where(eq(quotationsTable.id, (req.params.id as string)));
+  const id = req.params.id as string;
+  if (!isValidUUID(id)) throw createError("Invalid quotation ID format", 400);
+  const [row] = await db.select().from(quotationsTable).where(and(eq(quotationsTable.id, id), isNull(quotationsTable.deletedAt)));
   if (!row) throw createError("Not found", 404);
   return res.json(row);
 }));
 
 router.post("/", requirePermission("quotations.create"), asyncHandler(async (req, res) => {
-  const { id: _id, createdAt: _ts, ...body } = req.body;
-  const sanitized = sanitizeQuotation(body, false);
-  if (!sanitized.number) sanitized.number = await generateQuotationNumber();
-  const row = await syncParentInsert(quotationSyncConfig, sanitized, req.body);
-  return res.status(201).json(row);
+  const body = req.body ?? {};
+  validateLineItems(body, "Quotations");
+  const fields = readFields(body);
+  const items = extractItems(body) ?? [];
+  const client = await clientOf(fields.clientId);
+  const totals = await totalsFor(fields, items, client?.state ?? null, client?.gstin ?? null);
+  const quotationDate = fields.quotationDate ?? todayIST();
+  const userId = (req as any).userId as string | undefined;
+
+  try {
+    const row = await db.transaction(async (tx) => {
+      const alloc = await allocateDocumentNumber(tx, { kind: "QUOTATION", date: quotationDate, requested: fields.number });
+      const { number: _n, quotationDate: _d, ...rest } = fields;
+      const [created] = await tx
+        .insert(quotationsTable)
+        .values({
+          ...rest,
+          ...totalsColumns(totals, fields),
+          number: alloc.number,
+          financialYear: alloc.financialYear,
+          quotationDate,
+          status: fields.status ?? "DRAFT",
+          createdBy: userId,
+          updatedBy: userId,
+        } as any)
+        .returning();
+      if (totals.lines.length > 0) await tx.insert(quotationItemsTable).values(childRows(totals, "quotationId", created.id, userId, true) as any);
+      return created;
+    });
+    return res.status(201).json({ ...row, warnings: gstTypeWarnings(await gstInputFor(fields, client?.state ?? null, client?.gstin ?? null)) });
+  } catch (err) {
+    if (isUniqueViolation(err)) throw createError("That quotation number is already in use", 409, "NUMBER_TAKEN", "number");
+    throw err;
+  }
 }));
 
 router.patch("/:id", requirePermission("quotations.edit"), asyncHandler(async (req, res) => {
-  if (!isValidUUID(req.params.id as string)) {
-    throw createError("Invalid quotation ID format", 400);
-  }
-  const { id: _id, createdAt: _ts, ...body } = req.body;
-  const sanitized = sanitizeQuotation(body, true);
-  const row = await syncParentUpdate(quotationSyncConfig, req.params.id as string, sanitized, req.body);
-  if (!row) throw createError("Not found", 404);
+  const id = req.params.id as string;
+  if (!isValidUUID(id)) throw createError("Invalid quotation ID format", 400);
+  const body = req.body ?? {};
+  validateLineItems(body, "Quotations");
+  const fields = readFields(body);
+  const incoming = extractItems(body);
+  const userId = (req as any).userId as string | undefined;
+
+  const row = await db.transaction(async (tx) => {
+    const [existing] = await tx.select().from(quotationsTable).where(and(eq(quotationsTable.id, id), isNull(quotationsTable.deletedAt))).for("update");
+    if (!existing) throw createError("Not found", 404);
+
+    const merged: Record<string, any> = {
+      clientId: existing.clientId,
+      discount: existing.discount,
+      discountType: existing.discountType,
+      clientState: existing.clientState,
+      clientGstin: existing.clientGstin,
+      gstType: existing.gstType,
+      quotationDate: existing.quotationDate,
+      ...fields,
+    };
+    const client = await clientOf(merged.clientId);
+    const items = incoming ?? (Array.isArray(existing.lineItems) ? (existing.lineItems as any[]) : []);
+    const totals = await totalsFor(merged, items, client?.state ?? null, client?.gstin ?? null);
+
+    const { number: _n, ...rest } = fields;
+    const set: Record<string, any> = { ...rest, ...totalsColumns(totals, merged), updatedAt: new Date(), updatedBy: userId };
+
+    await tx.delete(quotationItemsTable).where(eq(quotationItemsTable.quotationId, id));
+    if (totals.lines.length > 0) await tx.insert(quotationItemsTable).values(childRows(totals, "quotationId", id, userId, true) as any);
+
+    const date = merged.quotationDate ?? todayIST();
+    const requested = fields.number && fields.number !== existing.number ? fields.number : null;
+    const fy = (await import("../lib/money")).financialYearOf(date);
+    if (requested || fy !== existing.financialYear) {
+      const alloc = await allocateDocumentNumber(tx, { kind: "QUOTATION", date, requested });
+      set.number = alloc.number;
+      set.financialYear = alloc.financialYear;
+    }
+    const [updated] = await tx.update(quotationsTable).set(set as any).where(eq(quotationsTable.id, id)).returning();
+    return updated;
+  }).catch((err) => {
+    if (isUniqueViolation(err)) throw createError("That quotation number is already in use", 409, "NUMBER_TAKEN", "number");
+    throw err;
+  });
   return res.json(row);
 }));
 
+// Soft delete: the number stays used and the row stays in the database.
 router.delete("/:id", requirePermission("quotations.delete"), asyncHandler(async (req, res) => {
-  if (!isValidUUID(req.params.id as string)) {
-    throw createError("Invalid quotation ID format", 400);
-  }
-  await db.delete(quotationsTable).where(eq(quotationsTable.id, (req.params.id as string)));
+  const id = req.params.id as string;
+  if (!isValidUUID(id)) throw createError("Invalid quotation ID format", 400);
+  const [row] = await db
+    .update(quotationsTable)
+    .set({ deletedAt: new Date(), deletedBy: (req as any).userId, updatedAt: new Date() })
+    .where(and(eq(quotationsTable.id, id), isNull(quotationsTable.deletedAt)))
+    .returning({ id: quotationsTable.id });
+  if (!row) throw createError("Not found", 404);
   return res.status(204).send();
 }));
 
-router.post("/:id/convert-to-invoice", requirePermission("quotations.edit"), asyncHandler(async (req, res) => {
-  if (!isValidUUID(req.params.id as string)) {
-    throw createError("Invalid quotation ID format", 400);
-  }
-  const [quot] = await db.select().from(quotationsTable).where(eq(quotationsTable.id, (req.params.id as string)));
-  if (!quot) throw createError("Quotation not found", 404);
+/** Shared by both conversions: one transaction, the quotation is locked, and a second conversion is refused. */
+async function convertQuotation(req: any, res: any, mode: "TAX_INVOICE" | "PROFORMA") {
+  const id = req.params.id as string;
+  if (!isValidUUID(id)) throw createError("Invalid quotation ID format", 400);
+  const userId = req.userId as string | undefined;
 
-  const existing = await db.select({ number: invoicesTable.number }).from(invoicesTable);
-  const nums = existing
-    .map((r) => r.number)
-    .filter((n): n is string => !!n && n.startsWith("INV-"))
-    .map((n) => parseInt(n.replace("INV-", ""), 10))
-    .filter((n) => !isNaN(n));
-  const nextNum = `INV-${nums.length > 0 ? Math.max(...nums) + 1 : 1001}`;
+  const invoice = await db.transaction(async (tx) => {
+    const [quot] = await tx.select().from(quotationsTable).where(and(eq(quotationsTable.id, id), isNull(quotationsTable.deletedAt))).for("update");
+    if (!quot) throw createError("Quotation not found", 404);
+    if (quot.convertedInvoiceId) {
+      throw createError("This quotation was already converted to an invoice", 409, "ALREADY_CONVERTED");
+    }
+    const client = await clientOf(quot.clientId);
+    const items = Array.isArray(quot.lineItems) ? (quot.lineItems as any[]) : [];
+    const company = await getCompanySettings();
+    const gstType = resolveGstType({
+      companyState: company.state,
+      companyStateCode: company.stateCode,
+      companyGstin: company.gstin,
+      placeOfSupply: quot.clientState ?? client?.state ?? null,
+      clientGstin: quot.clientGstin ?? client?.gstin ?? null,
+      requested: quot.gstType,
+    });
+    const discountType = String(quot.discountType ?? "").toUpperCase() === "PERCENT" ? "PERCENT" : "FIXED";
+    const totals = runTotals({ items, discount: quot.discount ?? 0, discountType, gstType });
 
-  const body = {
-    number: nextNum,
-    clientId: quot.clientId,
-    status: "DRAFT",
-    subtotal: quot.subtotal,
-    taxAmount: quot.taxAmount,
-    total: quot.total,
-    notes: quot.notes,
-    companyGstin: quot.companyGstin,
-    clientGstin: quot.clientGstin,
-    billingAddress: quot.billingAddress,
-    shippingAddress: quot.shippingAddress,
-    termsAndConditions: quot.termsAndConditions,
-    bankDetails: quot.bankDetails as any,
-    lineItems: quot.lineItems as any,
-  };
+    const today = todayIST();
+    const alloc = await allocateDocumentNumber(tx, { kind: mode === "PROFORMA" ? "PROFORMA" : "INVOICE", date: today });
+    const [inv] = await tx
+      .insert(invoicesTable)
+      .values({
+        number: alloc.number,
+        financialYear: alloc.financialYear,
+        invoiceType: mode,
+        clientId: quot.clientId,
+        status: "DRAFT",
+        paymentStatus: "PENDING",
+        invoiceDate: today,
+        currency: quot.currency || "INR",
+        gstType: totals.gstType,
+        subtotal: totals.subtotal,
+        taxAmount: totals.taxAmount,
+        cgstAmount: totals.cgst,
+        sgstAmount: totals.sgst,
+        igstAmount: totals.igst,
+        discount: round2(toNumber(quot.discount, 0)),
+        discountType,
+        discountAmount: totals.discountAmount,
+        total: totals.total,
+        lineItems: lineItemsJson(totals) as any,
+        notes: quot.notes,
+        companyGstin: quot.companyGstin,
+        clientGstin: quot.clientGstin,
+        placeOfSupply: quot.clientState ?? client?.state ?? null,
+        billingAddress: quot.billingAddress,
+        shippingAddress: quot.shippingAddress,
+        termsAndConditions: quot.termsAndConditions,
+        bankDetails: quot.bankDetails as any,
+        createdBy: userId,
+        updatedBy: userId,
+      } as any)
+      .returning();
+    if (totals.lines.length > 0) await tx.insert(invoiceItemsTable).values(childRows(totals, "invoiceId", inv.id, userId) as any);
 
-  const invoice = await syncParentInsert(invoiceSyncConfig, body, body);
-
-  await db.update(quotationsTable).set({ status: "APPROVED" }).where(eq(quotationsTable.id, (req.params.id as string)));
-
+    await tx
+      .update(quotationsTable)
+      .set({
+        status: "APPROVED",
+        convertedInvoiceId: inv.id,
+        ...(mode === "PROFORMA" ? { isProforma: "true", proformaNumber: alloc.number } : {}),
+        updatedAt: new Date(),
+        updatedBy: userId,
+      })
+      .where(eq(quotationsTable.id, id));
+    return inv;
+  });
   return res.status(201).json(invoice);
+}
+
+router.post("/:id/convert-to-invoice", requirePermission("quotations.edit"), requirePermission("invoices.create"), asyncHandler(async (req, res) => {
+  return convertQuotation(req, res, "TAX_INVOICE");
 }));
 
-router.post("/:id/convert-to-proforma-invoice", requirePermission("quotations.edit"), asyncHandler(async (req, res) => {
-  if (!isValidUUID(req.params.id as string)) {
-    throw createError("Invalid quotation ID format", 400);
-  }
-  const [quot] = await db.select().from(quotationsTable).where(eq(quotationsTable.id, (req.params.id as string)));
-  if (!quot) throw createError("Quotation not found", 404);
-
-  const existing = await db.select({ number: invoicesTable.number }).from(invoicesTable);
-  const nums = existing
-    .map((r) => r.number)
-    .filter((n): n is string => !!n && n.startsWith("PI-"))
-    .map((n) => parseInt(n.replace("PI-", ""), 10))
-    .filter((n) => !isNaN(n));
-  const nextNum = `PI-${nums.length > 0 ? Math.max(...nums) + 1 : 1001}`;
-
-  const body = {
-    number: nextNum,
-    invoiceType: "PROFORMA",
-    clientId: quot.clientId,
-    status: "DRAFT",
-    subtotal: quot.subtotal,
-    taxAmount: quot.taxAmount,
-    total: quot.total,
-    notes: quot.notes,
-    companyGstin: quot.companyGstin,
-    clientGstin: quot.clientGstin,
-    billingAddress: quot.billingAddress,
-    shippingAddress: quot.shippingAddress,
-    termsAndConditions: quot.termsAndConditions,
-    bankDetails: quot.bankDetails as any,
-    lineItems: quot.lineItems as any,
-  };
-
-  const invoice = await syncParentInsert(invoiceSyncConfig, body, body);
-
-  await db.update(quotationsTable).set({
-    status: "APPROVED",
-    isProforma: "true",
-    proformaNumber: nextNum,
-  }).where(eq(quotationsTable.id, (req.params.id as string)));
-
-  return res.status(201).json(invoice);
+router.post("/:id/convert-to-proforma-invoice", requirePermission("quotations.edit"), requirePermission("invoices.create"), asyncHandler(async (req, res) => {
+  return convertQuotation(req, res, "PROFORMA");
 }));
 
 export default router;

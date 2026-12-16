@@ -1,6 +1,6 @@
 import { db } from "@workspace/db";
 import { clientsTable, projectsTable } from "@workspace/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { createError } from "../middleware/errorHandler";
 import { isManagerRole } from "../middleware/auth";
 import { canManageModuleSection, hasConfiguredModule } from "../middleware/moduleAccess";
@@ -32,7 +32,7 @@ export async function assertClientAccess(req: any, clientId: string): Promise<vo
   const [client] = await db
     .select({ id: clientsTable.id, assignedTo: clientsTable.assignedTo })
     .from(clientsTable)
-    .where(eq(clientsTable.id, clientId));
+    .where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt)));
   if (!client) throw createError("Client not found", 404);
   if (canViewAllClients(req)) return;
 
@@ -53,7 +53,7 @@ export async function accessibleClientIds(req: any): Promise<string[] | null> {
   if (canViewAllClients(req)) return null;
   const userId = req.userId;
   if (!userId) return [];
-  const own = await db.select({ id: clientsTable.id }).from(clientsTable).where(eq(clientsTable.assignedTo, userId));
+  const own = await db.select({ id: clientsTable.id }).from(clientsTable).where(and(eq(clientsTable.assignedTo, userId), isNull(clientsTable.deletedAt)));
   const viaProjects = await db
     .select({ clientId: projectsTable.clientId })
     .from(projectsTable)

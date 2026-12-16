@@ -1,10 +1,10 @@
-import { useConfirm } from "@/components/common/confirm-dialog";
+import { useConfirm, usePromptText } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import {
   useListInvoices, useGetFinancialSummary,
   getListInvoicesQueryKey, getGetFinancialSummaryQueryKey,
 } from "@workspace/api-client-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,16 +16,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { Plus, Trash2, Receipt, Download, RefreshCw, Clock, CheckCircle, AlertTriangle, ArrowRight, FileCheck, Landmark, Sheet } from "lucide-react";
+import { Plus, Trash2, Receipt, Download, RefreshCw, Clock, CheckCircle, ArrowRight, Sheet, Ban } from "lucide-react";
 import { format } from "date-fns";
-import { openPrintWindow, buildInvoiceHtml, type InvoiceData } from "@/lib/pdf-print";
-import { exportInvoiceToExcel, exportInvoiceToCsv, exportInvoiceToPdf } from "@/lib/invoice-excel-export";
+import { exportInvoiceToExcel, exportInvoiceToPdf } from "@/lib/invoice-excel-export";
+import { formatINR } from "@/lib/money";
+import { ensureCompanySettings } from "@/hooks/use-company-settings";
 import { InvoiceBuilder } from "@/components/invoices/invoice-builder";
-import { STATUS_CONFIG, sym, authHeaders } from "@/components/invoices/invoice-helpers";
+import { GstLedgerPanel } from "@/components/invoices/gst-ledger-panel";
+import { apiJson } from "@/lib/api-json";
+import { STATUS_CONFIG, sym, authHeaders, cancelBlockedReason } from "@/components/invoices/invoice-helpers";
 
 export default function InvoicesPage() {
   const qc = useQueryClient();
   const confirmAction = useConfirm();
+  const promptText = usePromptText();
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editInvoiceState, setEditInvoice] = useState<Record<string, unknown> | null>(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -44,25 +48,39 @@ export default function InvoicesPage() {
   const { data: invoices, isLoading } = useListInvoices();
   const { data: summary, isLoading: summaryLoading } = useGetFinancialSummary();
 
-  const { data: gstSummary, isLoading: gstLoading } = useQuery({
-    queryKey: ["gst-ledger-summary"],
-    queryFn: async () => {
-      const res = await fetch("/api/gst/ledger-summary", { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to load GST ledger");
-      return res.json();
-    },
-  });
-
   const editInvoice = editInvoiceState ? (invoices ?? []).find(inv => inv.id === editInvoiceState.id) as any || editInvoiceState : null;
+
+  const refreshInvoices = () => {
+    qc.invalidateQueries({ queryKey: getListInvoicesQueryKey() });
+    qc.invalidateQueries({ queryKey: getGetFinancialSummaryQueryKey() });
+    qc.invalidateQueries({ queryKey: ["gst-summary"] });
+  };
 
   const updateStatus = async (id: string, status: string) => {
     try {
-      await fetch(`/api/invoices/${id}`, { method: "PATCH", headers: authHeaders(true), body: JSON.stringify({ status }) });
-      qc.invalidateQueries({ queryKey: getListInvoicesQueryKey() });
-      qc.invalidateQueries({ queryKey: getGetFinancialSummaryQueryKey() });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
+      await apiJson(`/api/invoices/${encodeURIComponent(id)}`, { method: "PATCH", body: { status } });
+      refreshInvoices();
       toast.success("Status updated");
-    } catch { toast.error("Failed to update"); }
+    } catch (err: any) { toast.error(err?.message || "Failed to update"); }
+  };
+
+  const cancelInvoice = async (invoice: any) => {
+    const reason = await promptText({
+      title: `Cancel invoice ${invoice.number}?`,
+      description: "A cancelled invoice stays on record but is removed from GST output and revenue. It cannot be edited, paid or reinstated; issue a new invoice if needed. An invoice with payments must have them reversed first.",
+      inputLabel: "Reason for cancelling",
+      inputPlaceholder: "For example: wrong client billed",
+      required: true,
+      confirmLabel: "Cancel invoice",
+    });
+    if (reason === null) return;
+    try {
+      await apiJson(`/api/invoices/${encodeURIComponent(invoice.id)}/cancel`, { method: "POST", body: { reason } });
+      toast.success(`Invoice ${invoice.number} cancelled`);
+      refreshInvoices();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to cancel the invoice");
+    }
   };
 
   const convertToTaxInvoice = async (invoice: any) => {
@@ -83,7 +101,7 @@ export default function InvoicesPage() {
       toast.success(`Converted to Tax Invoice ${updated.number}!`);
       qc.invalidateQueries({ queryKey: getListInvoicesQueryKey() });
       qc.invalidateQueries({ queryKey: getGetFinancialSummaryQueryKey() });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
+      qc.invalidateQueries({ queryKey: ["gst-summary"] });
     } catch {
       toast.error("Failed to convert proforma invoice");
     } finally {
@@ -94,36 +112,29 @@ export default function InvoicesPage() {
   const handleRecordPayment = async () => {
     if (!paymentTargetInvoice) return;
     try {
-      const res = await fetch(`/api/invoices/${paymentTargetInvoice.id}/payment`, {
+      await apiJson(`/api/invoices/${encodeURIComponent(paymentTargetInvoice.id)}/payment`, {
         method: "PATCH",
-        headers: authHeaders(true),
-        body: JSON.stringify({
-          paymentStatus,
-          delayedDays: Number(delayedDays) || 0,
-          paymentNotes,
-        }),
+        body: { paymentStatus, delayedDays: Number(delayedDays) || 0, paymentNotes },
       });
-      if (!res.ok) throw new Error();
       toast.success("Payment status updated!");
       setPaymentDialogOpen(false);
       setPaymentTargetInvoice(null);
-      qc.invalidateQueries({ queryKey: getListInvoicesQueryKey() });
-      qc.invalidateQueries({ queryKey: getGetFinancialSummaryQueryKey() });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
-    } catch {
-      toast.error("Failed to record payment");
+      refreshInvoices();
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to record payment");
     }
   };
 
   const deleteInvoice = async (id: string) => {
-    if (!(await confirmAction({ title: "Delete this invoice?", description: "The invoice will be removed. Issued tax invoices may be refused by the server.", confirmLabel: "Delete" }))) return;
+    if (!(await confirmAction({ title: "Delete this draft invoice?", description: "Only drafts can be deleted. Issued invoices must be cancelled instead.", confirmLabel: "Delete" }))) return;
     try {
-      await fetch(`/api/invoices/${id}`, { method: "DELETE", headers: authHeaders() });
+      await apiJson(`/api/invoices/${encodeURIComponent(id)}`, { method: "DELETE" });
       toast.success("Invoice deleted");
-      qc.invalidateQueries({ queryKey: getListInvoicesQueryKey() });
-      qc.invalidateQueries({ queryKey: getGetFinancialSummaryQueryKey() });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
-    } catch { toast.error("Failed to delete"); }
+      refreshInvoices();
+    } catch (err: any) {
+      // For example the 409 "An issued invoice cannot be deleted. Cancel it (with a reason) instead."
+      toast.error(err?.message || "Failed to delete");
+    }
   };
 
   if (builderOpen) {
@@ -204,82 +215,28 @@ export default function InvoicesPage() {
         </div>
       </div>
 
-      {/* Accountant GST & Net Liability Banner */}
-      <Card className="bg-gradient-to-r from-slate-900 to-indigo-950 text-white border-0 shadow-md">
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10 flex-wrap gap-2">
-            <div className="flex items-center gap-2">
-              <Landmark className="h-5 w-5 text-indigo-400" />
-              <span className="font-semibold text-sm tracking-wide uppercase text-indigo-200">
-                Agency GST Accounting & ITC Ledger (Accountant View)
-              </span>
-            </div>
-            <span className="text-xs text-indigo-300 bg-white/10 px-2.5 py-1 rounded-full">
-              Automated GSTR-1 & GSTR-3B Computation
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div>
-              <p className="text-xs text-indigo-200 uppercase tracking-wide">Output GST Collected</p>
-              <p className="text-xl font-bold font-mono mt-1 text-white">
-                ₹{(gstSummary?.outputGst?.totalOutputTax ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-              </p>
-              <p className="text-[11px] text-indigo-300 mt-0.5">
-                CGST: ₹{(gstSummary?.outputGst?.cgst ?? 0).toFixed(0)} | SGST: ₹{(gstSummary?.outputGst?.sgst ?? 0).toFixed(0)} | IGST: ₹{(gstSummary?.outputGst?.igst ?? 0).toFixed(0)}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-indigo-200 uppercase tracking-wide">Input Tax Credit (ITC)</p>
-              <p className="text-xl font-bold font-mono mt-1 text-emerald-400">
-                ₹{(gstSummary?.inputGst?.totalItcClaimable ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-              </p>
-              <p className="text-[11px] text-emerald-300 mt-0.5">
-                From Vendor Bills & Employee Expenses
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-indigo-200 uppercase tracking-wide">Net GST Payable</p>
-              <p className="text-xl font-bold font-mono mt-1 text-amber-300">
-                ₹{(gstSummary?.netGstLiability?.netPayableToGovernment ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-              </p>
-              <p className="text-[11px] text-indigo-300 mt-0.5">
-                {Number(gstSummary?.netGstLiability?.excessCreditCarryForward) > 0
-                  ? `Excess Credit: ₹${gstSummary.netGstLiability.excessCreditCarryForward}`
-                  : "Net Liability to Govt"}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-indigo-200 uppercase tracking-wide">Delayed Payments</p>
-              <p className="text-xl font-bold font-mono mt-1 text-rose-400">
-                {gstSummary?.delayedPayments?.delayedCount ?? 0} Invoices
-              </p>
-              <p className="text-[11px] text-rose-300 mt-0.5">
-                ₹{(gstSummary?.delayedPayments?.delayedAmount ?? 0).toLocaleString("en-IN")} | Avg delay: {gstSummary?.delayedPayments?.averageDelayDays ?? 0}d
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      {/* GST ledger: output, ITC and net for a chosen month or financial-year quarter */}
+      <GstLedgerPanel />
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {summaryLoading ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-xl" />) : (
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        {summaryLoading ? Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-xl" />) : (
           <>
             <Card><CardContent className="p-4">
-              <p className="text-xs text-muted-foreground uppercase tracking-wide">Total Billed Revenue</p>
-              <p className="text-xl font-bold mt-1">₹{((summary?.totalRevenue ?? 0) / 100000).toFixed(1)}L</p>
+              <p className="text-xs text-muted-foreground uppercase tracking-wide">Billed (issued invoices)</p>
+              <p className="text-xl font-bold mt-1">{formatINR(summary?.totalBilled)}</p>
+            </CardContent></Card>
+            <Card><CardContent className="p-4">
+              <p className="text-xs text-muted-foreground uppercase tracking-wide">Collected (payments)</p>
+              <p className="text-xl font-bold mt-1 text-emerald-600">{formatINR(summary?.totalCollected ?? summary?.totalRevenue)}</p>
             </CardContent></Card>
             <Card><CardContent className="p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Outstanding Balance</p>
-              <p className="text-xl font-bold mt-1 text-amber-600">₹{((summary?.outstanding ?? 0) / 100000).toFixed(1)}L</p>
+              <p className="text-xl font-bold mt-1 text-amber-600">{formatINR(summary?.outstanding)}</p>
             </CardContent></Card>
             <Card><CardContent className="p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Overdue Payments</p>
-              <p className="text-xl font-bold mt-1 text-destructive">₹{((summary?.overdue ?? 0) / 100000).toFixed(1)}L</p>
+              <p className="text-xl font-bold mt-1 text-destructive">{formatINR(summary?.overdue)}</p>
             </CardContent></Card>
             <Card><CardContent className="p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Paid Invoices</p>
@@ -345,8 +302,8 @@ export default function InvoicesPage() {
           <p className="text-sm mt-1">Create a Tax Invoice or Proforma Invoice to get started.</p>
         </div>
       ) : (
-        <div className="rounded-xl border border-border overflow-hidden bg-card shadow-xs">
-          <table className="w-full text-sm">
+        <div className="rounded-xl border border-border overflow-x-auto bg-card shadow-xs">
+          <table className="w-full min-w-[960px] text-sm">
             <thead className="bg-muted/50 border-b border-border">
               <tr>
                 <th className="text-left px-4 py-3 font-semibold text-muted-foreground text-xs uppercase">Invoice #</th>
@@ -355,7 +312,8 @@ export default function InvoicesPage() {
                 <th className="text-left px-4 py-3 font-semibold text-muted-foreground text-xs uppercase">Date</th>
                 <th className="text-left px-4 py-3 font-semibold text-muted-foreground text-xs uppercase">Due Date</th>
                 <th className="text-left px-4 py-3 font-semibold text-muted-foreground text-xs uppercase">Status / Delay</th>
-                <th className="text-right px-4 py-3 font-semibold text-muted-foreground text-xs uppercase">Total (₹)</th>
+                <th className="text-right px-4 py-3 font-semibold text-muted-foreground text-xs uppercase">Total</th>
+                <th className="text-right px-4 py-3 font-semibold text-muted-foreground text-xs uppercase">Paid / Balance</th>
                 <th className="text-right px-4 py-3 font-semibold text-muted-foreground text-xs uppercase">Actions</th>
               </tr>
             </thead>
@@ -364,10 +322,18 @@ export default function InvoicesPage() {
                 const sc = STATUS_CONFIG[inv.status ?? "DRAFT"] ?? STATUS_CONFIG.DRAFT;
                 const currSym = sym(inv.currency ?? "INR");
                 const isProforma = inv.invoiceType === "PROFORMA";
-                const isDelayed = inv.paymentStatus === "DELAYED_PAYMENT" || inv.status === "OVERDUE" || Number(inv.delayedDays) > 0;
+                const isCancelled = inv.status === "CANCELLED";
+                const isDraft = (inv.status ?? "DRAFT") === "DRAFT";
+                const isIssued = !isDraft && !isCancelled;
+                const isDelayed = !isCancelled && (inv.paymentStatus === "DELAYED_PAYMENT" || inv.status === "OVERDUE" || Number(inv.delayedDays) > 0);
+                const hasPaidInfo = inv.paidAmount !== undefined && inv.paidAmount !== null;
+                const paidAmount = Number(inv.paidAmount) || 0;
+                const balanceDue = inv.balanceDue !== undefined && inv.balanceDue !== null
+                  ? Number(inv.balanceDue) || 0
+                  : Math.max(0, (Number(inv.total) || 0) - paidAmount);
 
                 return (
-                  <tr key={inv.id} className="hover:bg-muted/20 transition-colors cursor-pointer"
+                  <tr key={inv.id} className={cn("hover:bg-muted/20 transition-colors cursor-pointer", isCancelled && "opacity-70")}
                     onClick={() => { setEditInvoice(inv as unknown as Record<string, unknown>); setBuilderOpen(true); }}>
                     <td className="px-4 py-3 font-medium font-mono text-xs whitespace-nowrap">
                       {inv.number}
@@ -395,14 +361,26 @@ export default function InvoicesPage() {
                     </td>
                     <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                       <div className="flex flex-col gap-1 items-start">
-                        <Select value={inv.status ?? "DRAFT"} onValueChange={v => { if (v) updateStatus(inv.id, v); }}>
-                          <SelectTrigger className="h-7 text-xs w-28 border-0 bg-transparent p-0 shadow-none focus:ring-0">
-                            <Badge variant={sc.variant} className={cn("text-xs cursor-pointer", sc.className)}>{sc.label}</Badge>
-                          </SelectTrigger>
-                          <SelectContent>
-                            {Object.entries(STATUS_CONFIG).map(([k, v]) => <SelectItem key={k} value={k} className="text-xs">{v.label}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
+                        {isDraft || inv.status === "SENT" || inv.status === "VIEWED" || inv.status === "OVERDUE" ? (
+                          <Select value={inv.status ?? "DRAFT"} onValueChange={v => { if (v && v !== inv.status) updateStatus(inv.id, v); }}>
+                            <SelectTrigger className="h-7 text-xs w-28 border-0 bg-transparent p-0 shadow-none focus:ring-0">
+                              <Badge variant={sc.variant} className={cn("text-xs cursor-pointer", sc.className)}>{sc.label}</Badge>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {/* Paid comes from recorded payments and Cancelled from the Cancel action; issued invoices cannot return to Draft. */}
+                              {(isDraft ? ["DRAFT", "SENT"] : ["SENT", "VIEWED", "OVERDUE"]).map(k => (
+                                <SelectItem key={k} value={k} className="text-xs">{STATUS_CONFIG[k].label}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <Badge variant={sc.variant} className={cn("text-xs", sc.className)}>{sc.label}</Badge>
+                        )}
+                        {isCancelled && inv.cancelReason && (
+                          <span className="max-w-40 truncate text-[10px] text-muted-foreground" title={inv.cancelReason}>
+                            {inv.cancelReason}
+                          </span>
+                        )}
 
                         {isDelayed && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded">
@@ -417,11 +395,21 @@ export default function InvoicesPage() {
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right font-semibold font-mono text-sm whitespace-nowrap">
-                      {currSym}{(inv.total ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                    <td className={cn("px-4 py-3 text-right font-semibold font-mono text-sm whitespace-nowrap", isCancelled && "line-through")}>
+                      {formatINR(inv.total, { currency: inv.currency })}
                       <span className="block text-[10px] text-muted-foreground font-normal">
-                        GST: ₹{Number(inv.taxAmount || 0).toFixed(0)}
+                        GST: {formatINR(inv.taxAmount, { currency: inv.currency })}
                       </span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-xs whitespace-nowrap">
+                      {isIssued && hasPaidInfo ? (
+                        <>
+                          <span className="block text-emerald-600">{formatINR(paidAmount, { currency: inv.currency })}</span>
+                          <span className={cn("block text-[10px]", balanceDue > 0 ? "text-amber-600" : "text-muted-foreground")}>
+                            Due {formatINR(balanceDue, { currency: inv.currency })}
+                          </span>
+                        </>
+                      ) : "-"}
                     </td>
                     <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                       <div className="flex items-center gap-1 justify-end">
@@ -437,6 +425,7 @@ export default function InvoicesPage() {
                             <ArrowRight className="h-3 w-3" /> Tax Invoice
                           </Button>
                         )}
+                        {isIssued && (
                         <Button
                           size="sm"
                           variant="ghost"
@@ -452,12 +441,18 @@ export default function InvoicesPage() {
                         >
                           Payment
                         </Button>
+                        )}
                         <Button
                           size="icon" variant="ghost" className="h-7 w-7 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
                           title="Export to Excel (.xlsx)"
-                          onClick={() => {
-                            exportInvoiceToExcel(inv as any);
-                            toast.success("Excel Invoice downloaded!");
+                          onClick={async () => {
+                            try {
+                              const company = await ensureCompanySettings(qc);
+                              await exportInvoiceToExcel(inv as any, company);
+                              toast.success("Excel Invoice downloaded!");
+                            } catch (err: any) {
+                              toast.error(err?.message || "Failed to export the Excel invoice");
+                            }
                           }}
                         >
                           <Sheet className="h-3.5 w-3.5" />
@@ -467,9 +462,9 @@ export default function InvoicesPage() {
                           title="Download Master PDF (.pdf)"
                           onClick={async () => {
                             try {
-                              toast.info("Generating PDF Invoice...");
-                              await exportInvoiceToPdf(inv as any);
-                              toast.success("PDF Invoice downloaded!");
+                              const company = await ensureCompanySettings(qc);
+                              await exportInvoiceToPdf(inv as any, company);
+                              toast.success("Invoice opened: use Print / Save as PDF");
                             } catch (err: any) {
                               toast.error(err?.message || "Failed to download PDF invoice");
                             }
@@ -477,10 +472,25 @@ export default function InvoicesPage() {
                         >
                           <Download className="h-3.5 w-3.5" />
                         </Button>
-                        <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
-                          onClick={() => deleteInvoice(inv.id)}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        {isIssued && cancelBlockedReason(inv as any) ? (
+                          <span className="inline-flex h-7 items-center gap-1 px-2 text-[10px] text-muted-foreground"
+                            title="An invoice with payments cannot be cancelled. Reverse its payments first, then cancel it.">
+                            <Ban className="h-3.5 w-3.5" /> {cancelBlockedReason(inv as any)}
+                          </span>
+                        ) : isIssued && (
+                          <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                            title="Cancel this issued invoice (reason required)"
+                            onClick={() => cancelInvoice(inv)}>
+                            <Ban className="h-3.5 w-3.5" /> Cancel
+                          </Button>
+                        )}
+                        {isDraft && (
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
+                            title="Delete draft"
+                            onClick={() => deleteInvoice(inv.id)}>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -501,7 +511,7 @@ export default function InvoicesPage() {
           <div className="space-y-4 mt-2">
             <div className="p-3 bg-muted rounded-lg text-xs space-y-1">
               <p><span className="text-muted-foreground">Client:</span> <span className="font-semibold">{paymentTargetInvoice?.clientName}</span></p>
-              <p><span className="text-muted-foreground">Total Due:</span> <span className="font-mono font-bold">₹{Number(paymentTargetInvoice?.total || 0).toLocaleString("en-IN")}</span></p>
+              <p><span className="text-muted-foreground">Total Due:</span> <span className="font-mono font-bold">{formatINR(paymentTargetInvoice?.total, { currency: paymentTargetInvoice?.currency })}</span></p>
               <p><span className="text-muted-foreground">Due Date:</span> <span>{paymentTargetInvoice?.dueDate || "Not set"}</span></p>
             </div>
 

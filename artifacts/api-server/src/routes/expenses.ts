@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { employeeExpensesTable, usersTable, clientsTable, projectsTable } from "@workspace/db/schema";
-import { eq, desc, sql, and } from "drizzle-orm";
+import { eq, desc, sql, and, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission, requireAnyPermission, hasPermission } from "../middleware/auth";
+import { round2, toMoney, todayIST } from "../lib/money";
 
 const router = Router();
 
@@ -44,8 +45,8 @@ function seesAllExpenses(req: any): boolean {
 
 router.get("/summary", requireAnyPermission("invoices.view", "expenses.view"), asyncHandler(async (req, res) => {
   const expenses = seesAllExpenses(req)
-    ? await db.select().from(employeeExpensesTable)
-    : await db.select().from(employeeExpensesTable).where(eq(employeeExpensesTable.userId, (req as any).userId));
+    ? await db.select().from(employeeExpensesTable).where(isNull(employeeExpensesTable.deletedAt))
+    : await db.select().from(employeeExpensesTable).where(and(isNull(employeeExpensesTable.deletedAt), eq(employeeExpensesTable.userId, (req as any).userId)));
 
   let totalExpenses = 0;
   let approvedExpenses = 0;
@@ -55,18 +56,18 @@ router.get("/summary", requireAnyPermission("invoices.view", "expenses.view"), a
   let totalTaxPaid = 0;
 
   for (const exp of expenses) {
-    const amt = Number(exp.amount) || 0;
-    const tax = Number(exp.taxAmount) || 0;
-    totalExpenses += amt;
-    totalTaxPaid += tax;
+    const amt = toMoney(exp.amount);
+    const tax = toMoney(exp.taxAmount);
+    totalExpenses = round2(totalExpenses + amt);
+    totalTaxPaid = round2(totalTaxPaid + tax);
 
     if (exp.itcEligible && (exp.status === "APPROVED" || exp.status === "REIMBURSED")) {
-      totalItcClaimable += tax;
+      totalItcClaimable = round2(totalItcClaimable + tax);
     }
 
-    if (exp.status === "APPROVED") approvedExpenses += amt;
-    else if (exp.status === "SUBMITTED") pendingExpenses += amt;
-    else if (exp.status === "REIMBURSED") reimbursedExpenses += amt;
+    if (exp.status === "APPROVED") approvedExpenses = round2(approvedExpenses + amt);
+    else if (exp.status === "SUBMITTED") pendingExpenses = round2(pendingExpenses + amt);
+    else if (exp.status === "REIMBURSED") reimbursedExpenses = round2(reimbursedExpenses + amt);
   }
 
   return res.json({
@@ -81,14 +82,17 @@ router.get("/summary", requireAnyPermission("invoices.view", "expenses.view"), a
 }));
 
 // List expenses with employee and project info
-router.get("/", requireAnyPermission("invoices.view", "expenses.view"), asyncHandler(async (req, res) => {
+async function listExpenses(req: any, res: any, onlyMine: boolean) {
   const { category, status, userId } = req.query as Record<string, string>;
-  const conditions = [];
-  if (!seesAllExpenses(req)) conditions.push(eq(employeeExpensesTable.userId, (req as any).userId));
+  const conditions = [isNull(employeeExpensesTable.deletedAt)];
+  if (onlyMine || !seesAllExpenses(req)) conditions.push(eq(employeeExpensesTable.userId, req.userId));
 
   if (category) conditions.push(eq(employeeExpensesTable.category, category));
   if (status) conditions.push(eq(employeeExpensesTable.status, status));
   if (userId) conditions.push(eq(employeeExpensesTable.userId, userId));
+
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? ""), 10) || 200, 1), 500);
+  const offset = Math.max(parseInt(String(req.query.offset ?? ""), 10) || 0, 0);
 
   const rows = await db
     .select({
@@ -125,11 +129,19 @@ router.get("/", requireAnyPermission("invoices.view", "expenses.view"), asyncHan
     .leftJoin(usersTable, eq(employeeExpensesTable.userId, usersTable.id))
     .leftJoin(clientsTable, eq(employeeExpensesTable.clientId, clientsTable.id))
     .leftJoin(projectsTable, eq(employeeExpensesTable.projectId, projectsTable.id))
-    .where(conditions.length ? and(...conditions) : undefined)
-    .orderBy(desc(employeeExpensesTable.spendDate), desc(employeeExpensesTable.createdAt));
+    .where(and(...conditions))
+    .orderBy(desc(employeeExpensesTable.spendDate), desc(employeeExpensesTable.createdAt))
+    .limit(limit)
+    .offset(offset);
 
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(employeeExpensesTable).where(and(...conditions));
+  res.setHeader("X-Total-Count", String(n));
   return res.json(rows);
-}));
+}
+
+router.get("/mine", requireAnyPermission("invoices.view", "expenses.view"), asyncHandler(async (req, res) => listExpenses(req, res, true)));
+
+router.get("/", requireAnyPermission("invoices.view", "expenses.view"), asyncHandler(async (req, res) => listExpenses(req, res, false)));
 
 // Create expense
 router.post("/", requireAnyPermission("expenses.view", "invoices.view"), asyncHandler(async (req, res) => {
@@ -154,16 +166,19 @@ router.post("/", requireAnyPermission("expenses.view", "invoices.view"), asyncHa
     throw createError("Valid amount is required", 400);
   }
 
-  const amt = Number(sanitized.amount);
-  const taxPct = Number(sanitized.taxPercent) || 0;
-  let taxAmt = Number(sanitized.taxAmount) || 0;
-  let taxable = Number(sanitized.taxableAmount) || 0;
-
-  if (taxPct > 0 && taxAmt === 0) {
-    taxAmt = Number(((amt * taxPct) / (100 + taxPct)).toFixed(2));
-    taxable = Number((amt - taxAmt).toFixed(2));
-  } else if (taxable === 0) {
-    taxable = amt;
+  // Amounts are computed here. `amount` is the gross paid; tax is the inclusive part at the stated rate. A
+  // submitter cannot declare their own tax amount or input credit (those drive the GST ledger).
+  const amt = round2(Number(sanitized.amount));
+  const taxPct = round2(Number(sanitized.taxPercent) || 0);
+  if (taxPct < 0 || taxPct > 100) throw createError("taxPercent must be between 0 and 100", 400, undefined, "taxPercent");
+  const taxAmt = taxPct > 0 ? round2((amt * taxPct) / (100 + taxPct)) : 0;
+  const taxable = round2(amt - taxAmt);
+  const isManager = hasPermission(req, "expenses.manage");
+  if (sanitized.vendorGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(sanitized.vendorGstin).toUpperCase())) {
+    throw createError("Invalid vendor GSTIN format", 400, "INVALID_GSTIN", "vendorGstin");
+  }
+  if (sanitized.spendDate && String(sanitized.spendDate).slice(0, 10) > todayIST()) {
+    throw createError("spendDate cannot be in the future", 400, undefined, "spendDate");
   }
 
   const [row] = await db
@@ -177,13 +192,14 @@ router.post("/", requireAnyPermission("expenses.view", "invoices.view"), asyncHa
       description: sanitized.description,
       spendDate: sanitized.spendDate || new Date().toISOString().split("T")[0],
       vendorName: sanitized.vendorName || null,
-      vendorGstin: sanitized.vendorGstin || null,
-      amount: String(amt),
-      taxableAmount: String(taxable),
-      taxPercent: String(taxPct),
-      taxAmount: String(taxAmt),
+      vendorGstin: sanitized.vendorGstin ? String(sanitized.vendorGstin).toUpperCase() : null,
+      amount: amt,
+      taxableAmount: taxable,
+      taxPercent: taxPct,
+      taxAmount: taxAmt,
       gstType: sanitized.gstType || "CGST_SGST",
-      itcEligible: Boolean(body.itcEligible),
+      // Only a manager may flag an expense as ITC-eligible (and only a GSTIN-backed bill can be).
+      itcEligible: isManager && Boolean(body.itcEligible) && Boolean(sanitized.vendorGstin),
       reimbursable: body.reimbursable !== undefined ? Boolean(body.reimbursable) : true,
       receiptReference: sanitized.receiptReference || null,
       status: "SUBMITTED",
@@ -200,18 +216,24 @@ router.patch("/:id/approve", requirePermission("expenses.manage"), asyncHandler(
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
   const currentUserId = (req as any).userId;
 
+  const [existing] = await db.select().from(employeeExpensesTable).where(and(eq(employeeExpensesTable.id, id), isNull(employeeExpensesTable.deletedAt)));
+  if (!existing) throw createError("Expense not found", 404);
+  if (existing.userId === currentUserId) throw createError("You cannot approve your own expense", 403, "SELF_APPROVAL");
+  const set: Record<string, any> = { status: "APPROVED", approvedBy: currentUserId, approvedAt: new Date(), updatedAt: new Date() };
+  if (req.body?.itcEligible !== undefined) {
+    if (req.body.itcEligible === true && !existing.vendorGstin) {
+      throw createError("ITC needs the vendor's GSTIN on the expense", 400, "VENDOR_GSTIN_REQUIRED", "itcEligible");
+    }
+    set.itcEligible = req.body.itcEligible === true;
+  }
+
   const [row] = await db
     .update(employeeExpensesTable)
-    .set({
-      status: "APPROVED",
-      approvedBy: currentUserId,
-      approvedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(and(eq(employeeExpensesTable.id, id), eq(employeeExpensesTable.status, "SUBMITTED")))
+    .set(set)
+    .where(and(eq(employeeExpensesTable.id, id), eq(employeeExpensesTable.status, "SUBMITTED"), isNull(employeeExpensesTable.deletedAt)))
     .returning();
 
-  if (!row) throw createError("Expense not found or not awaiting approval", 404);
+  if (!row) throw createError("Expense is not awaiting approval", 409, "INVALID_STATUS");
   return res.json(row);
 }));
 
@@ -228,7 +250,7 @@ router.patch("/:id/reject", requirePermission("expenses.manage"), asyncHandler(a
       rejectionReason: rejectionReason || "Rejected by manager/accountant",
       updatedAt: new Date(),
     })
-    .where(and(eq(employeeExpensesTable.id, id), eq(employeeExpensesTable.status, "SUBMITTED")))
+    .where(and(eq(employeeExpensesTable.id, id), eq(employeeExpensesTable.status, "SUBMITTED"), isNull(employeeExpensesTable.deletedAt)))
     .returning();
 
   if (!row) throw createError("Expense not found or not awaiting approval", 404);
@@ -240,6 +262,10 @@ router.patch("/:id/reimburse", requirePermission("expenses.manage"), asyncHandle
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
 
+  const [existing] = await db.select({ userId: employeeExpensesTable.userId }).from(employeeExpensesTable).where(and(eq(employeeExpensesTable.id, id), isNull(employeeExpensesTable.deletedAt)));
+  if (!existing) throw createError("Expense not found", 404);
+  if (existing.userId === (req as any).userId) throw createError("You cannot reimburse your own expense", 403, "SELF_APPROVAL");
+
   const [row] = await db
     .update(employeeExpensesTable)
     .set({
@@ -247,10 +273,10 @@ router.patch("/:id/reimburse", requirePermission("expenses.manage"), asyncHandle
       reimbursedAt: new Date(),
       updatedAt: new Date(),
     })
-    .where(and(eq(employeeExpensesTable.id, id), eq(employeeExpensesTable.status, "APPROVED")))
+    .where(and(eq(employeeExpensesTable.id, id), eq(employeeExpensesTable.status, "APPROVED"), isNull(employeeExpensesTable.deletedAt)))
     .returning();
 
-  if (!row) throw createError("Expense not found or not approved", 404);
+  if (!row) throw createError("Expense is not approved", 409, "INVALID_STATUS");
   return res.json(row);
 }));
 
@@ -259,7 +285,13 @@ router.delete("/:id", requirePermission("expenses.manage"), asyncHandler(async (
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
 
-  await db.delete(employeeExpensesTable).where(eq(employeeExpensesTable.id, id));
+  // Soft delete. A reimbursed expense has been paid out, so it stays on the books.
+  const [row] = await db
+    .update(employeeExpensesTable)
+    .set({ deletedAt: new Date(), deletedBy: (req as any).userId, updatedAt: new Date() })
+    .where(and(eq(employeeExpensesTable.id, id), isNull(employeeExpensesTable.deletedAt), sql`${employeeExpensesTable.status} <> 'REIMBURSED'`))
+    .returning({ id: employeeExpensesTable.id });
+  if (!row) throw createError("Expense not found, or already reimbursed", 404);
   return res.status(204).send();
 }));
 

@@ -24,6 +24,7 @@ import { WriteWithAI } from "@/components/common/WriteWithAI";
 import { useForm, Controller } from "react-hook-form";
 import { Plus, Trash2, ClipboardList, Pencil, Download, Link2 } from "lucide-react";
 import { openPrintWindow, buildProposalHtml, type ProposalPdfData } from "@/lib/pdf-print";
+import { ensureCompanySettings } from "@/hooks/use-company-settings";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/App";
@@ -250,12 +251,17 @@ export default function ProposalsPage() {
                         <Button
                           size="icon" variant="ghost" className="h-7 w-7"
                           title="Download PDF"
-                          onClick={() => {
+                          onClick={async () => {
                             const clientName = (clients ?? []).find((c) => c.id === p.clientId)?.companyName ?? p.clientName;
-                            openPrintWindow(
-                              buildProposalHtml({ ...p, clientName } as ProposalPdfData),
-                              `Proposal-${p.title ?? "draft"}`
-                            );
+                            try {
+                              const company = await ensureCompanySettings(qc);
+                              openPrintWindow(
+                                buildProposalHtml({ ...p, clientName } as ProposalPdfData, company),
+                                `Proposal-${p.title ?? "draft"}`
+                              );
+                            } catch (err: any) {
+                              toast.error(err?.message || "Could not load the company details for printing");
+                            }
                           }}
                         >
                           <Download className="h-3.5 w-3.5" />

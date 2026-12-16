@@ -1,11 +1,16 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { attendance, users, leaveRequests, agencySettings, holidaysTable, timeEntriesTable } from "@workspace/db/schema";
-import { eq, and, sql, isNull } from "drizzle-orm";
-import { requirePermission, canManageEnabledSection } from "../middleware/auth";
+import { eq, and, sql, isNull, gte, lte, desc, inArray } from "drizzle-orm";
+import { requirePermission, hasPermission } from "../middleware/auth";
+import { canApproveOvertime, requireOvertimeApprover } from "../lib/overtimeAccess";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
+import { computeOvertimeMinutes, isValidDateString, parseMonth, round2, PAYROLL_RULES } from "../lib/payroll-calc";
+import { isMonthFinalized, lockPayrollMonth } from "../lib/payroll-service";
+import { NotificationService } from "../services/notificationService";
+import { notificationLogger } from "../lib/logger";
 
 const router = Router();
 
@@ -22,10 +27,18 @@ export async function processAutomaticAbsentMarking(targetDateStr?: string) {
   const today = getTodayDateStr();
   const targetDate = targetDateStr || today;
 
-  if (targetDateStr && !/^\d{4}-\d{2}-\d{2}$/.test(targetDateStr)) {
+  if (targetDateStr && !isValidDateString(targetDateStr)) {
     return {
       skipped: true,
-      reason: `Invalid target date format: ${targetDateStr}. Expected YYYY-MM-DD.`,
+      reason: `Invalid target date: ${targetDateStr}. Expected a real calendar date as YYYY-MM-DD.`,
+      date: targetDate,
+    };
+  }
+
+  if (targetDate > today) {
+    return {
+      skipped: true,
+      reason: `Date ${targetDate} is in the future; absence can only be processed for today or earlier.`,
       date: targetDate,
     };
   }
@@ -78,9 +91,13 @@ export async function processAutomaticAbsentMarking(targetDateStr?: string) {
     };
   }
 
-  const activeUsers = await db.select({ id: users.id, name: users.name })
+  const allActiveUsers = await db.select({ id: users.id, name: users.name, createdAt: users.createdAt })
     .from(users)
-    .where(eq(users.isActive, true));
+    .where(and(eq(users.isActive, true), isNull(users.deletedAt)));
+  // Users who joined after the target date cannot have been absent on it.
+  const activeUsers = allActiveUsers.filter(
+    (u) => !u.createdAt || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(u.createdAt) <= targetDate,
+  );
 
   if (activeUsers.length === 0) {
     return { success: true, processedDate: targetDate, markedAbsentCount: 0, markedLeaveCount: 0 };
@@ -104,29 +121,20 @@ export async function processAutomaticAbsentMarking(targetDateStr?: string) {
   let markedAbsentCount = 0;
   let markedLeaveCount = 0;
 
-  for (const u of activeUsers) {
-    if (existingUserIds.has(u.id)) {
-      continue;
-    }
-
-    if (leaveUserIds.has(u.id)) {
-      const inserted = await db.insert(attendance).values({
-        id: crypto.randomUUID(),
-        userId: u.id,
-        checkInAt: null,
-        status: "ON_LEAVE",
-        date: targetDate,
-      }).onConflictDoNothing().returning();
-      if (inserted.length > 0) markedLeaveCount++;
-    } else {
-      const inserted = await db.insert(attendance).values({
-        id: crypto.randomUUID(),
-        userId: u.id,
-        checkInAt: null,
-        status: "ABSENT",
-        date: targetDate,
-      }).onConflictDoNothing().returning();
-      if (inserted.length > 0) markedAbsentCount++;
+  const toInsert = activeUsers
+    .filter((u) => !existingUserIds.has(u.id))
+    .map((u) => ({
+      id: crypto.randomUUID(),
+      userId: u.id,
+      checkInAt: null,
+      status: leaveUserIds.has(u.id) ? "ON_LEAVE" : "ABSENT",
+      date: targetDate,
+    }));
+  if (toInsert.length > 0) {
+    const inserted = await db.insert(attendance).values(toInsert).onConflictDoNothing().returning({ status: attendance.status });
+    for (const row of inserted) {
+      if (row.status === "ON_LEAVE") markedLeaveCount++;
+      else markedAbsentCount++;
     }
   }
 
@@ -187,18 +195,13 @@ router.get("/attendance", requirePermission("attendance.view"), asyncHandler(asy
     conditions.push(eq(attendance.userId, userId));
   }
   if (month) {
-    const parts = month.split("-");
-    if (parts.length !== 2) {
+    const info = parseMonth(month);
+    if (!info) {
       throw createError("month must be in YYYY-MM format", 400);
     }
-    const year = Number(parts[0]);
-    const mo = Number(parts[1]);
-    if (isNaN(year) || isNaN(mo) || mo < 1 || mo > 12 || !Number.isFinite(year) || !Number.isFinite(mo)) {
-      throw createError("Invalid month values", 400);
-    }
-    const start = new Date(year, mo - 1, 1).toISOString().slice(0, 10);
-    const end = new Date(year, mo, 0).toISOString().slice(0, 10);
-    conditions.push(sql`date >= ${start} AND date <= ${end}`);
+    // Pure string dates: no Date/timezone arithmetic, so no off-by-one day on an IST server.
+    conditions.push(gte(attendance.date, info.startDate));
+    conditions.push(lte(attendance.date, info.endDate));
   }
 
   const [records, allUsers] = await Promise.all([
@@ -347,7 +350,9 @@ router.post("/attendance/check-out", requirePermission("attendance.view"), async
   const workDayEnd = settings?.workDayEnd || "18:00";
   const now = new Date();
   const workEnd = parseAgencyDateTime(today, workDayEnd);
-  const overtimeMin = Math.max(0, Math.floor((now.getTime() - workEnd.getTime()) / 60000));
+  // Overtime has one source: time between the end of the standard day and check-out. It is only a
+  // claim (PENDING) until a manager approves it; payroll pays approved overtime only.
+  const overtimeMin = computeOvertimeMinutes({ workEnd, checkOutAt: now });
 
   let totalBreakMin = existing.breakDurationMin || 0;
   let breakEndAt = existing.breakEndAt;
@@ -364,6 +369,11 @@ router.post("/attendance/check-out", requirePermission("attendance.view"), async
     .set({
       checkOutAt: now,
       overtimeMin,
+      overtimeStatus: overtimeMin > 0 ? "PENDING" : null,
+      overtimeApprovedMin: null,
+      overtimeApprovedBy: null,
+      overtimeApprovedAt: null,
+      overtimeReviewNote: null,
       breakDurationMin: totalBreakMin,
       breakEndAt,
       breakStatus,
@@ -400,6 +410,8 @@ router.get("/attendance/today", requirePermission("attendance.view"), asyncHandl
     breakStatus: record?.breakStatus ?? "IDLE",
     overtimeCheckInAt: record?.overtimeCheckInAt?.toISOString() ?? null,
     overtimeCheckOutAt: record?.overtimeCheckOutAt?.toISOString() ?? null,
+    overtimeMin: record?.overtimeMin ?? 0,
+    overtimeStatus: record?.overtimeStatus ?? null,
     attendanceId: record?.id ?? null,
   });
 }));
@@ -555,12 +567,28 @@ router.post("/attendance/overtime-check-out", requirePermission("attendance.view
   }
 
   const now = new Date();
-  const otStart = new Date(existing.overtimeCheckInAt);
-  const sessionOtMin = Math.max(0, Math.floor((now.getTime() - otStart.getTime()) / 60000));
-  const totalOvertimeMin = (existing.overtimeMin || 0) + sessionOtMin;
+  const settings = await db.query.agencySettings.findFirst({
+    where: eq(agencySettings.id, "default"),
+  });
+  const workEnd = parseAgencyDateTime(today, settings?.workDayEnd || "18:00");
+  // One total for the day: the automatic window (standard end -> check-out) and the manual session are
+  // merged, so time that appears in both is counted once. The result is a new PENDING request.
+  const totalOvertimeMin = computeOvertimeMinutes({
+    workEnd,
+    checkOutAt: existing.checkOutAt,
+    sessions: [{ start: existing.overtimeCheckInAt, end: now }],
+  });
 
   const [updated] = await db.update(attendance)
-    .set({ overtimeCheckOutAt: now, overtimeMin: totalOvertimeMin })
+    .set({
+      overtimeCheckOutAt: now,
+      overtimeMin: totalOvertimeMin,
+      overtimeStatus: totalOvertimeMin > 0 ? "PENDING" : null,
+      overtimeApprovedMin: null,
+      overtimeApprovedBy: null,
+      overtimeApprovedAt: null,
+      overtimeReviewNote: null,
+    })
     .where(eq(attendance.id, existing.id))
     .returning();
 
@@ -572,6 +600,182 @@ router.post("/attendance/overtime-check-out", requirePermission("attendance.view
     overtimeCheckInAt: updated.overtimeCheckInAt?.toISOString() ?? null,
     overtimeCheckOutAt: updated.overtimeCheckOutAt?.toISOString() ?? null,
   });
+}));
+
+// ---------------------------------------------------------------------------------------------
+// Overtime approval (Phase 4). Overtime is paid only after a manager approves it.
+// ---------------------------------------------------------------------------------------------
+const OVERTIME_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const;
+
+// GET /api/attendance/overtime/access: does the web app show the Approve / Reject buttons? Same rule as the POSTs.
+router.get("/attendance/overtime/access", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+  return res.json({ canApprove: canApproveOvertime(req) });
+}));
+
+// GET /api/attendance/overtime?status=PENDING|APPROVED|REJECTED&month=YYYY-MM[&userId=]
+router.get("/attendance/overtime", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+  const { status, month, userId } = req.query as Record<string, string>;
+  const requesterId = (req as any).userId as string;
+  const canReviewAll = canApproveOvertime(req);
+
+  const conditions = [sql`${attendance.overtimeMin} > 0`];
+  if (status) {
+    const upper = String(status).toUpperCase();
+    if (!(OVERTIME_STATUSES as readonly string[]).includes(upper)) {
+      throw createError("status must be PENDING, APPROVED or REJECTED", 400, undefined, "status");
+    }
+    conditions.push(eq(attendance.overtimeStatus, upper));
+  } else {
+    conditions.push(sql`${attendance.overtimeStatus} IS NOT NULL`);
+  }
+  if (month) {
+    const info = parseMonth(month);
+    if (!info) throw createError("month must be in YYYY-MM format", 400, undefined, "month");
+    conditions.push(gte(attendance.date, info.startDate));
+    conditions.push(lte(attendance.date, info.endDate));
+  }
+  if (!canReviewAll) {
+    conditions.push(eq(attendance.userId, requesterId));
+  } else if (userId) {
+    if (!isValidUUID(userId)) throw createError("Invalid userId format", 400);
+    conditions.push(eq(attendance.userId, userId));
+  }
+
+  const rows = await db
+    .select({
+      id: attendance.id,
+      userId: attendance.userId,
+      userName: users.name,
+      date: attendance.date,
+      checkInAt: attendance.checkInAt,
+      checkOutAt: attendance.checkOutAt,
+      overtimeCheckInAt: attendance.overtimeCheckInAt,
+      overtimeCheckOutAt: attendance.overtimeCheckOutAt,
+      overtimeMin: attendance.overtimeMin,
+      overtimeStatus: attendance.overtimeStatus,
+      overtimeApprovedMin: attendance.overtimeApprovedMin,
+      overtimeApprovedBy: attendance.overtimeApprovedBy,
+      overtimeApprovedAt: attendance.overtimeApprovedAt,
+      overtimeReviewNote: attendance.overtimeReviewNote,
+    })
+    .from(attendance)
+    .innerJoin(users, eq(users.id, attendance.userId))
+    .where(and(...conditions))
+    .orderBy(desc(attendance.date))
+    .limit(500);
+
+  const cap = PAYROLL_RULES.maxOvertimeHoursPerDay * 60;
+  return res.json(rows.map((r) => ({
+    id: r.id,
+    attendanceId: r.id,
+    userId: r.userId,
+    userName: r.userName,
+    date: r.date,
+    checkInAt: r.checkInAt?.toISOString() ?? null,
+    checkOutAt: r.checkOutAt?.toISOString() ?? null,
+    overtimeCheckInAt: r.overtimeCheckInAt?.toISOString() ?? null,
+    overtimeCheckOutAt: r.overtimeCheckOutAt?.toISOString() ?? null,
+    overtimeMin: r.overtimeMin,
+    overtimeHours: round2(r.overtimeMin / 60),
+    payableHoursCap: PAYROLL_RULES.maxOvertimeHoursPerDay,
+    cappedHours: round2(Math.min(r.overtimeMin, cap) / 60),
+    status: r.overtimeStatus,
+    approvedMin: r.overtimeApprovedMin,
+    approvedBy: r.overtimeApprovedBy,
+    approvedAt: r.overtimeApprovedAt?.toISOString() ?? null,
+    reviewNote: r.overtimeReviewNote,
+  })));
+}));
+
+async function reviewOvertime(req: any, res: any, decision: "APPROVED" | "REJECTED") {
+  const id = req.params.id as string;
+  if (!isValidUUID(id)) throw createError("Invalid overtime id format", 400);
+  const actorId = req.userId as string;
+
+  const [row] = await db.select().from(attendance).where(eq(attendance.id, id)).limit(1);
+  if (!row || !row.overtimeStatus) throw createError("Overtime request not found", 404);
+  if (row.userId === actorId) {
+    throw createError(`Forbidden: You cannot ${decision === "APPROVED" ? "approve" : "reject"} your own overtime`, 403);
+  }
+  if (row.overtimeStatus !== "PENDING") {
+    throw createError(`Overtime request has already been ${row.overtimeStatus.toLowerCase()}`, 409);
+  }
+  const month = row.date.slice(0, 7);
+
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  let approvedMin: number | null = null;
+  if (decision === "APPROVED") {
+    if (body.approvedMinutes !== undefined && body.approvedMinutes !== null && body.approvedMinutes !== "") {
+      const n = Number(body.approvedMinutes);
+      if (!Number.isInteger(n) || n < 1 || n > row.overtimeMin) {
+        throw createError(`approvedMinutes must be a whole number between 1 and ${row.overtimeMin}`, 400, undefined, "approvedMinutes");
+      }
+      approvedMin = n;
+    } else {
+      approvedMin = row.overtimeMin;
+    }
+  }
+  const note = typeof (body.reason ?? body.note) === "string" ? String(body.reason ?? body.note).trim().slice(0, 500) || null : null;
+
+  // The finalized check and the update run under the same per-month lock that "finalize" takes, so a review
+  // can never slip in after the month's payslips were saved (QA M7).
+  const updated = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    await lockPayrollMonth(executor, month);
+    if (await isMonthFinalized(executor, month)) {
+      throw createError(`Payroll for ${month} is finalized. A Super Admin must reopen it before overtime can change.`, 409, "PAYROLL_FINALIZED");
+    }
+    const [result] = await executor
+      .update(attendance)
+      .set({
+        overtimeStatus: decision,
+        overtimeApprovedMin: approvedMin,
+        overtimeApprovedBy: actorId,
+        overtimeApprovedAt: new Date(),
+        overtimeReviewNote: note,
+      })
+      .where(and(eq(attendance.id, id), eq(attendance.overtimeStatus, "PENDING")))
+      .returning();
+    return result;
+  });
+  if (!updated) throw createError("Overtime request was already processed", 409);
+
+  try {
+    await NotificationService.createNotification({
+      userId: updated.userId,
+      title: decision === "APPROVED" ? "Overtime approved" : "Overtime rejected",
+      message: `Your overtime on ${updated.date} (${round2(updated.overtimeMin / 60)}h) was ${decision}.`,
+      type: "ATTENDANCE",
+      priority: "MEDIUM",
+      referenceId: updated.id,
+      referenceType: "OVERTIME",
+      createdBy: actorId,
+    } as any);
+  } catch (e) {
+    notificationLogger.warn({ err: e }, "Failed to notify user on overtime review");
+  }
+
+  return res.json({
+    id: updated.id,
+    userId: updated.userId,
+    date: updated.date,
+    overtimeMin: updated.overtimeMin,
+    status: updated.overtimeStatus,
+    approvedMin: updated.overtimeApprovedMin,
+    approvedBy: updated.overtimeApprovedBy,
+    approvedAt: updated.overtimeApprovedAt?.toISOString() ?? null,
+    reviewNote: updated.overtimeReviewNote,
+  });
+}
+
+// POST /api/attendance/overtime/:id/approve  (a manager, see lib/overtimeAccess.ts; never your own)
+router.post("/attendance/overtime/:id/approve", ...requireOvertimeApprover, asyncHandler(async (req, res) => {
+  return reviewOvertime(req, res, "APPROVED");
+}));
+
+// POST /api/attendance/overtime/:id/reject  (a manager, see lib/overtimeAccess.ts; never your own)
+router.post("/attendance/overtime/:id/reject", ...requireOvertimeApprover, asyncHandler(async (req, res) => {
+  return reviewOvertime(req, res, "REJECTED");
 }));
 
 export default router;

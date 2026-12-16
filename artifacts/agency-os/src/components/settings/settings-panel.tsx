@@ -184,7 +184,7 @@ export function SettingsPanel({ settings }: { settings: Settings }) {
             <CardContent className="space-y-4 max-w-lg">
               <div className="space-y-2">
                 <Label>GST Registration Number</Label>
-                <Input name="gstNumber" defaultValue={settings.gstNumber ?? ""} placeholder="27XXXXX1234X1ZX" className="font-mono" />
+                <Input name="gstNumber" defaultValue={settings.gstNumber ?? ""} placeholder="15-character GSTIN" className="font-mono" />
                 <p className="text-xs text-muted-foreground">Appears on all generated invoices automatically</p>
               </div>
               <div className="space-y-2">

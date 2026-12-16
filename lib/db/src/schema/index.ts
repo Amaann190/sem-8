@@ -36,6 +36,8 @@ export * from "./ideation";
 export * from "./deliveryTruth";
 export * from "./dailyOps";
 export * from "./aiIntelligence";
+// payroll-builder (Phase 4)
+export * from "./payrollRuns";
 
 export { usersTable as users } from "./users";
 export { clientsTable as clients } from "./clients";

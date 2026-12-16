@@ -6,34 +6,18 @@ import {
   leaveBalancesTable,
   attendanceTable,
   holidaysTable as holidays,
+  agencySettingsTable,
 } from "@workspace/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, gte, lte, inArray } from "drizzle-orm";
+import { inclusiveDayCount, isValidDateString, parseWeeklyWorkingDays, workingDatesInRange } from "../lib/payroll-calc";
 import { requirePermission } from "../middleware/auth";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
-import { notificationLogger, logger } from "../lib/logger";
+import { notificationLogger } from "../lib/logger";
 
 const router = Router();
-
-function getDateRange(startStr: string, endStr: string): string[] {
-  const dates: string[] = [];
-  const start = new Date(startStr);
-  const end = new Date(endStr);
-  if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-    return [startStr];
-  }
-  const curr = new Date(start);
-  while (curr <= end) {
-    const yyyy = curr.getFullYear();
-    const mm = String(curr.getMonth() + 1).padStart(2, "0");
-    const dd = String(curr.getDate()).padStart(2, "0");
-    dates.push(`${yyyy}-${mm}-${dd}`);
-    curr.setDate(curr.getDate() + 1);
-  }
-  return dates.length > 0 ? dates : [startStr];
-}
 
 router.get("/leaves", requirePermission("leave.view"), asyncHandler(async (req, res) => {
   const { userId, status } = req.query as Record<string, string>;
@@ -69,8 +53,37 @@ router.get("/leaves", requirePermission("leave.view"), asyncHandler(async (req, 
   );
 }));
 
+// ---------------------------------------------------------------------------------------------
+// Leave rules (Phase 4): validated ranges, overlap and balance checks, atomic approval.
+// ---------------------------------------------------------------------------------------------
+const LEAVE_TYPES = ["CASUAL", "SICK", "EARNED", "UNPAID"] as const;
+type LeaveType = (typeof LEAVE_TYPES)[number];
+const MAX_LEAVE_RANGE_DAYS = 60;
+const DEFAULT_BALANCE = { casualTotal: 12, sickTotal: 6, earnedTotal: 15 } as const;
+
+const BALANCE_COLUMNS = {
+  CASUAL: { used: "casualUsed", total: "casualTotal" },
+  SICK: { used: "sickUsed", total: "sickTotal" },
+  EARNED: { used: "earnedUsed", total: "earnedTotal" },
+} as const;
+
+/** Working days (configured weekdays, not holidays) in [start, end]. */
+async function workingDaysFor(executor: typeof db, start: string, end: string): Promise<string[]> {
+  const [settings] = await executor
+    .select({ workingDays: agencySettingsTable.workingDays })
+    .from(agencySettingsTable)
+    .where(eq(agencySettingsTable.id, "default"))
+    .limit(1);
+  const weekly = parseWeeklyWorkingDays(settings?.workingDays);
+  const holidayRows = await executor
+    .select({ date: holidays.date })
+    .from(holidays)
+    .where(and(gte(holidays.date, start), lte(holidays.date, end)));
+  return workingDatesInRange(start, end, weekly, holidayRows.map((h) => h.date));
+}
+
 router.post("/leaves", requirePermission("leave.apply"), asyncHandler(async (req, res) => {
-  const { type, startDate, endDate, reason } = req.body as {
+  const { type, startDate, endDate, reason } = (req.body || {}) as {
     type?: string;
     startDate?: string;
     endDate?: string;
@@ -79,28 +92,114 @@ router.post("/leaves", requirePermission("leave.apply"), asyncHandler(async (req
   const sanitized = sanitizeAndValidate(
     { type, startDate, endDate, reason },
     {
-      enums: { type: ["CASUAL", "SICK", "EARNED", "UNPAID"] },
+      enums: { type: [...LEAVE_TYPES] },
       textDates: ["startDate", "endDate"],
     }
   );
+  const leaveType = sanitized.type as LeaveType;
+  const start = sanitized.startDate as string;
+  const end = sanitized.endDate as string;
+
+  if (!isValidDateString(start)) throw createError("startDate must be a real date as YYYY-MM-DD", 400, undefined, "startDate");
+  if (!isValidDateString(end)) throw createError("endDate must be a real date as YYYY-MM-DD", 400, undefined, "endDate");
+  if (start > end) throw createError("startDate must be on or before endDate", 400, undefined, "endDate");
+  if (start.slice(0, 4) !== end.slice(0, 4)) {
+    throw createError("A leave request cannot span two calendar years; please submit one request per year", 400, undefined, "endDate");
+  }
+  const calendarDays = inclusiveDayCount(start, end);
+  if (calendarDays > MAX_LEAVE_RANGE_DAYS) {
+    throw createError(`A leave request can cover at most ${MAX_LEAVE_RANGE_DAYS} days (requested ${calendarDays})`, 400, undefined, "endDate");
+  }
+  if (typeof sanitized.reason === "string" && sanitized.reason.length > 1000) {
+    throw createError("reason is too long (max 1000 characters)", 400, undefined, "reason");
+  }
 
   const userId = (req as any).userId;
   const [user] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1);
   if (!user) throw createError("User not found", 404);
 
-  const [leave] = await db.insert(leaveRequests).values({
-    userId,
-    type: sanitized.type as any,
-    startDate: sanitized.startDate,
-    endDate: sanitized.endDate,
-    reason: sanitized.reason ?? null,
-  }).returning();
+  const year = parseInt(start.slice(0, 4), 10);
+
+  const leave = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    // Serialize one user's leave applications so the overlap and balance checks cannot race.
+    await executor.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"leave:" + userId}))`);
+
+    const days = await workingDaysFor(executor, start, end);
+    if (days.length === 0) {
+      throw createError("The selected range has no working days (weekly offs and holidays are excluded)", 400, "NO_WORKING_DAYS", "startDate");
+    }
+
+    const overlapping = await executor
+      .select({ id: leaveRequests.id, startDate: leaveRequests.startDate, endDate: leaveRequests.endDate, status: leaveRequests.status })
+      .from(leaveRequests)
+      .where(and(
+        eq(leaveRequests.userId, userId),
+        inArray(leaveRequests.status, ["PENDING", "APPROVED"]),
+        lte(leaveRequests.startDate, end),
+        gte(leaveRequests.endDate, start),
+      ))
+      .limit(1);
+    if (overlapping.length > 0) {
+      const o = overlapping[0];
+      throw createError(
+        `You already have a ${o.status.toLowerCase()} leave request for ${o.startDate} to ${o.endDate} that overlaps these dates`,
+        409,
+        "LEAVE_OVERLAP",
+        "startDate",
+      );
+    }
+
+    if (leaveType !== "UNPAID") {
+      const cols = BALANCE_COLUMNS[leaveType];
+      const [bal] = await executor
+        .select()
+        .from(leaveBalancesTable)
+        .where(and(eq(leaveBalancesTable.userId, userId), eq(leaveBalancesTable.year, year)))
+        .limit(1);
+      const total = Number((bal as any)?.[cols.total] ?? (DEFAULT_BALANCE as any)[cols.total]) || 0;
+      const used = Number((bal as any)?.[cols.used] ?? 0) || 0;
+
+      // Days already requested (pending) of the same type in the same year also count against the balance.
+      const pending = await executor
+        .select({ startDate: leaveRequests.startDate, endDate: leaveRequests.endDate })
+        .from(leaveRequests)
+        .where(and(
+          eq(leaveRequests.userId, userId),
+          eq(leaveRequests.type, leaveType),
+          eq(leaveRequests.status, "PENDING"),
+          gte(leaveRequests.startDate, `${year}-01-01`),
+          lte(leaveRequests.startDate, `${year}-12-31`),
+        ));
+      let pendingDays = 0;
+      for (const p of pending) pendingDays += (await workingDaysFor(executor, p.startDate, p.endDate)).length;
+
+      const remaining = total - used - pendingDays;
+      if (days.length > remaining) {
+        throw createError(
+          `Insufficient ${leaveType.toLowerCase()} leave balance: ${days.length} day(s) requested, ${Math.max(0, remaining)} available`,
+          400,
+          "INSUFFICIENT_BALANCE",
+          "type",
+        );
+      }
+    }
+
+    const [row] = await executor.insert(leaveRequests).values({
+      userId,
+      type: leaveType,
+      startDate: start,
+      endDate: end,
+      reason: sanitized.reason ?? null,
+    }).returning();
+    return row;
+  });
 
   // Notify admins and managers
   try {
     await NotificationService.notifyAdminsAndManagers({
       title: "📋 New Leave Request",
-      message: `${user.name} submitted a ${sanitized.type} leave request (${sanitized.startDate} to ${sanitized.endDate}).`,
+      message: `${user.name} submitted a ${leaveType} leave request (${start} to ${end}).`,
       type: "LEAVE",
       priority: "HIGH",
       referenceId: leave.id,
@@ -117,119 +216,89 @@ router.post("/leaves", requirePermission("leave.apply"), asyncHandler(async (req
 }));
 
 router.post("/leaves/:id/approve", requirePermission("leave.approve"), asyncHandler(async (req, res) => {
-  if (!isValidUUID(req.params.id as string)) {
+  const leaveId = req.params.id as string;
+  if (!isValidUUID(leaveId)) {
     throw createError("Invalid leave request ID format", 400);
   }
   const userId = (req as any).userId;
-  const [existing] = await db
-    .select()
-    .from(leaveRequests)
-    .where(eq(leaveRequests.id, (req.params.id as string)))
-    .limit(1);
-  if (!existing) throw createError("Not found", 404);
-  if (existing.userId === userId) {
-    throw createError("Forbidden: You cannot approve your own leave request", 403);
-  }
-  if (existing.status !== "PENDING") {
-    throw createError(`Leave request has already been ${existing.status.toLowerCase()}`, 409);
-  }
 
-  const [updated] = await db.update(leaveRequests)
-    .set({ status: "APPROVED", reviewedBy: userId })
-    .where(and(eq(leaveRequests.id, (req.params.id as string)), eq(leaveRequests.status, "PENDING")))
-    .returning();
-  if (!updated) throw createError("Leave request was already processed", 409);
-
-  const allDays = getDateRange(updated.startDate, updated.endDate);
-  
-  // Exclude Sundays and declared holidays from deducted leave count
-  let holidaySet = new Set<string>();
-  try {
-    const holidayRows = await db.select({ date: holidays.date }).from(holidays);
-    holidaySet = new Set(holidayRows.map(h => h.date));
-  } catch (_) {}
-
-  const workingDays = allDays.filter((dStr) => {
-    const d = new Date(dStr + "T00:00:00");
-    if (d.getDay() === 0) return false; // Sunday
-    if (holidaySet.has(dStr)) return false; // Declared Company/National Holiday
-    return true;
-  });
-
-  const numDays = workingDays.length > 0 ? workingDays.length : allDays.length;
-  const startYear = parseInt(updated.startDate.slice(0, 4), 10) || new Date().getFullYear();
-
-  // 1. Update/Upsert leave balances
-  try {
-    const [existingBal] = await db
+  // One transaction: status, balance and attendance change together or not at all.
+  const updated = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    const [existing] = await executor
       .select()
-      .from(leaveBalancesTable)
-      .where(and(eq(leaveBalancesTable.userId, updated.userId), eq(leaveBalancesTable.year, startYear)))
+      .from(leaveRequests)
+      .where(eq(leaveRequests.id, leaveId))
+      .for("update")
       .limit(1);
-
-    const typeKey =
-      updated.type === "CASUAL"
-        ? "casualUsed"
-        : updated.type === "SICK"
-        ? "sickUsed"
-        : updated.type === "EARNED"
-        ? "earnedUsed"
-        : null;
-
-    if (existingBal) {
-      if (typeKey) {
-        await db
-          .update(leaveBalancesTable)
-          .set({
-            [typeKey]: (Number(existingBal[typeKey]) || 0) + numDays,
-            updatedAt: new Date(),
-          })
-          .where(eq(leaveBalancesTable.id, existingBal.id));
-      }
-    } else {
-      await db.insert(leaveBalancesTable).values({
-        id: crypto.randomUUID(),
-        userId: updated.userId,
-        year: startYear,
-        casualTotal: 12,
-        casualUsed: typeKey === "casualUsed" ? numDays : 0,
-        sickTotal: 6,
-        sickUsed: typeKey === "sickUsed" ? numDays : 0,
-        earnedTotal: 15,
-        earnedUsed: typeKey === "earnedUsed" ? numDays : 0,
-        updatedAt: new Date(),
-      });
+    if (!existing) throw createError("Not found", 404);
+    if (existing.userId === userId) {
+      throw createError("Forbidden: You cannot approve your own leave request", 403);
     }
-  } catch (err) {
-    logger.warn({ err }, "Error updating leave balance for approved leave");
-  }
+    if (existing.status !== "PENDING") {
+      throw createError(`Leave request has already been ${existing.status.toLowerCase()}`, 409);
+    }
 
-  // 2. Mark attendance as ON_LEAVE for all days in range
-  try {
-    for (const dStr of (workingDays.length > 0 ? workingDays : allDays)) {
-      const [existingAtt] = await db
-        .select()
-        .from(attendanceTable)
-        .where(and(eq(attendanceTable.userId, updated.userId), eq(attendanceTable.date, dStr)))
-        .limit(1);
+    // Days the employee actually worked (PRESENT / HALF_DAY) are not leave: they are neither charged to the
+    // balance nor overwritten.
+    const workingDates = await workingDaysFor(executor, existing.startDate, existing.endDate);
+    const workedRows = await executor
+      .select({ date: attendanceTable.date })
+      .from(attendanceTable)
+      .where(and(
+        eq(attendanceTable.userId, existing.userId),
+        gte(attendanceTable.date, existing.startDate),
+        lte(attendanceTable.date, existing.endDate),
+        inArray(attendanceTable.status, ["PRESENT", "HALF_DAY"]),
+      ));
+    const worked = new Set(workedRows.map((r) => r.date));
+    const days = workingDates.filter((d) => !worked.has(d));
+    const year = parseInt(existing.startDate.slice(0, 4), 10);
 
-      if (existingAtt) {
-        await db
-          .update(attendanceTable)
-          .set({ status: "ON_LEAVE" })
-          .where(eq(attendanceTable.id, existingAtt.id));
-      } else {
-        await db.insert(attendanceTable).values({
-          id: crypto.randomUUID(),
-          userId: updated.userId,
-          date: dStr,
-          status: "ON_LEAVE",
+    if (existing.type !== "UNPAID" && days.length > 0) {
+      const cols = BALANCE_COLUMNS[existing.type as Exclude<LeaveType, "UNPAID">];
+      await executor
+        .insert(leaveBalancesTable)
+        .values({ userId: existing.userId, year, ...DEFAULT_BALANCE })
+        .onConflictDoNothing({ target: [leaveBalancesTable.userId, leaveBalancesTable.year] });
+      const usedCol = (leaveBalancesTable as any)[cols.used];
+      const totalCol = (leaveBalancesTable as any)[cols.total];
+      // Atomic: increments only when the balance still covers the days.
+      const bumped = await executor
+        .update(leaveBalancesTable)
+        .set({ [cols.used]: sql`COALESCE(${usedCol}, 0) + ${days.length}`, updatedAt: new Date() } as any)
+        .where(and(
+          eq(leaveBalancesTable.userId, existing.userId),
+          eq(leaveBalancesTable.year, year),
+          sql`COALESCE(${usedCol}, 0) + ${days.length} <= COALESCE(${totalCol}, 0)`,
+        ))
+        .returning({ id: leaveBalancesTable.id });
+      if (bumped.length === 0) {
+        throw createError("Insufficient leave balance for this request", 409, "INSUFFICIENT_BALANCE");
+      }
+    }
+
+    const [row] = await executor
+      .update(leaveRequests)
+      .set({ status: "APPROVED", reviewedBy: userId, reviewedAt: new Date(), daysCharged: days.length })
+      .where(and(eq(leaveRequests.id, leaveId), eq(leaveRequests.status, "PENDING")))
+      .returning();
+    if (!row) throw createError("Leave request was already processed", 409);
+
+    if (days.length > 0) {
+      // Bulk upsert. A day the employee already worked (PRESENT / HALF_DAY) is left untouched; only
+      // missing, ABSENT and ON_LEAVE rows become ON_LEAVE.
+      await executor
+        .insert(attendanceTable)
+        .values(days.map((d) => ({ userId: existing.userId, date: d, status: "ON_LEAVE", checkInAt: null })))
+        .onConflictDoUpdate({
+          target: [attendanceTable.userId, attendanceTable.date],
+          set: { status: "ON_LEAVE" },
+          setWhere: inArray(attendanceTable.status, ["ABSENT", "ON_LEAVE"]),
         });
-      }
     }
-  } catch (err) {
-    logger.warn({ err }, "Error updating attendance for approved leave");
-  }
+    return row;
+  });
 
   // Notify employee
   try {
@@ -257,6 +326,9 @@ router.post("/leaves/:id/reject", requirePermission("leave.approve"), asyncHandl
     throw createError("Invalid leave request ID format", 400);
   }
   const userId = (req as any).userId;
+  const rawReason = req.body?.reason ?? req.body?.rejectReason;
+  const rejectReason = typeof rawReason === "string" ? rawReason.trim().slice(0, 500) || null : null;
+
   const [existing] = await db
     .select()
     .from(leaveRequests)
@@ -271,7 +343,7 @@ router.post("/leaves/:id/reject", requirePermission("leave.approve"), asyncHandl
   }
 
   const [updated] = await db.update(leaveRequests)
-    .set({ status: "REJECTED", reviewedBy: userId })
+    .set({ status: "REJECTED", reviewedBy: userId, reviewedAt: new Date(), rejectReason })
     .where(and(eq(leaveRequests.id, (req.params.id as string)), eq(leaveRequests.status, "PENDING")))
     .returning();
   if (!updated) throw createError("Leave request was already processed", 409);
@@ -282,7 +354,7 @@ router.post("/leaves/:id/reject", requirePermission("leave.approve"), asyncHandl
       await NotificationService.createNotification({
         userId: updated.userId,
         title: "❌ Leave Request Rejected",
-        message: `Your ${updated.type} leave request (${updated.startDate} to ${updated.endDate}) was REJECTED.`,
+        message: `Your ${updated.type} leave request (${updated.startDate} to ${updated.endDate}) was REJECTED.${rejectReason ? ` Reason: ${rejectReason}` : ""}`,
         type: "LEAVE",
         priority: "HIGH",
         referenceId: updated.id,

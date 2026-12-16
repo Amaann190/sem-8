@@ -1,4 +1,4 @@
-import { pgTable, text, boolean, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -11,6 +11,7 @@ export const holidaysTable = pgTable("holidays", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("holidays_date_idx").on(table.date),
+  uniqueIndex("holidays_date_unique_idx").on(table.date),
 ]);
 
 export const insertHolidaySchema = createInsertSchema(holidaysTable).omit({ id: true, createdAt: true });

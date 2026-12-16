@@ -2,7 +2,7 @@ import { Switch, Route, Router as WouterRouter, Redirect, Link, useLocation } fr
 import { QueryClient, QueryClientProvider, MutationCache } from "@tanstack/react-query";
 import { Toaster, toast } from "sonner";
 import { useEffect, useState, createContext, useContext, Component, ErrorInfo, ReactNode } from "react";
-import type { User } from "@workspace/api-client-react";
+import type { AppUser as User } from "@/lib/app-user";
 import { GlobalCommandPalette } from "@/components/common/command-palette";
 import { ConfirmProvider } from "@/components/common/confirm-dialog";
 import {
@@ -124,7 +124,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
         if (cancelled || !session) return;
         setToken(session.token);
         setUser(session.user);
-        if ((session.user as any)?.mustChangePassword === true) setMustChangePassword(true);
+        if (session.user.mustChangePassword === true) setMustChangePassword(true);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -135,7 +135,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = (newToken: string, newUser: User, mustChange?: boolean) => {
-    setMustChangePassword(mustChange === true || (newUser as any)?.mustChangePassword === true);
+    setMustChangePassword(mustChange === true || newUser?.mustChangePassword === true);
     markLoggedIn();
     setAuthToken(newToken);
     clearLegacyStorage();
@@ -545,7 +545,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
   if (!user) return <Redirect to="/login" />;
 
-  if (isSuperAdminRole((user as any).systemRole ?? (user as any).role)) return <>{children}</>;
+  if (isSuperAdminRole(user.systemRole ?? user.role)) return <>{children}</>;
   const requiredModule = getRequiredModule(location);
   if (requiredModule === null) return <>{children}</>;
   if (requiredModule) {
@@ -572,7 +572,7 @@ function EmployeeRoute({ children }: { children: React.ReactNode }) {
     );
   }
   if (!user) return <Redirect to="/login" />;
-  if (isSuperAdminRole((user as any).systemRole ?? (user as any).role)) return <>{children}</>;
+  if (isSuperAdminRole(user.systemRole ?? user.role)) return <>{children}</>;
   const requiredModule = getRequiredModule(location);
   if (requiredModule === null) return <>{children}</>;
   if (requiredModule) {
@@ -632,7 +632,7 @@ function AdminRoute({ children, module }: { children: React.ReactNode; module: s
     );
   }
   if (!user) return <Redirect to="/login" />;
-  if (!isSuperAdminRole((user as any).systemRole ?? (user as any).role) && !hasModuleAccess(user.allowedModules, module)) {
+  if (!isSuperAdminRole(user.systemRole ?? user.role) && !hasModuleAccess(user.allowedModules, module)) {
     return <AccessDeniedPage />;
   }
   return <>{children}</>;

@@ -4,6 +4,8 @@ import { usersTable } from "@workspace/db/schema";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { logger, dbLogger } from "./logger";
 import { syncAllUsers } from "../services/userService";
+import { ensurePayrollSchema } from "./payroll-bootstrap"; // payroll-builder (Phase 4)
+import { ensureFinanceSchema } from "./financeSchema"; // finance-builder (Phase 4)
 
 interface AdminConfig {
   email: string;
@@ -288,9 +290,9 @@ export async function ensureSubprojectsTable(): Promise<void> {
     `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_status TEXT DEFAULT 'PENDING'`,
     `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS delayed_days REAL DEFAULT 0`,
     `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_notes TEXT`,
-    `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cgst_amount REAL DEFAULT 0`,
-    `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS sgst_amount REAL DEFAULT 0`,
-    `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS igst_amount REAL DEFAULT 0`,
+    `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cgst_amount NUMERIC(14,2) DEFAULT 0`,
+    `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS sgst_amount NUMERIC(14,2) DEFAULT 0`,
+    `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS igst_amount NUMERIC(14,2) DEFAULT 0`,
     `ALTER TABLE quotations ADD COLUMN IF NOT EXISTS is_proforma TEXT DEFAULT 'false'`,
     `ALTER TABLE quotations ADD COLUMN IF NOT EXISTS proforma_number TEXT`,
     `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS receipt_number TEXT`,
@@ -299,9 +301,9 @@ export async function ensureSubprojectsTable(): Promise<void> {
     `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS itc_eligible TEXT DEFAULT 'true'`,
     `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS payment_mode TEXT`,
     `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS vendor_name_snapshot TEXT`,
-    `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cgst_amount REAL DEFAULT 0`,
-    `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS sgst_amount REAL DEFAULT 0`,
-    `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS igst_amount REAL DEFAULT 0`,
+    `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cgst_amount NUMERIC(14,2) DEFAULT 0`,
+    `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS sgst_amount NUMERIC(14,2) DEFAULT 0`,
+    `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS igst_amount NUMERIC(14,2) DEFAULT 0`,
     `CREATE TABLE IF NOT EXISTS finance_sequences (
       id TEXT PRIMARY KEY,
       last_value INTEGER DEFAULT 0 NOT NULL,
@@ -309,7 +311,7 @@ export async function ensureSubprojectsTable(): Promise<void> {
     )`,
     `CREATE TABLE IF NOT EXISTS client_lifecycle_events (
       id TEXT PRIMARY KEY,
-      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
       from_status TEXT,
       to_status TEXT NOT NULL,
       effective_date TEXT NOT NULL,
@@ -320,7 +322,7 @@ export async function ensureSubprojectsTable(): Promise<void> {
     )`,
     `CREATE TABLE IF NOT EXISTS employee_expenses (
       id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
       vendor_id TEXT REFERENCES vendors(id) ON DELETE SET NULL,
       client_id TEXT REFERENCES clients(id) ON DELETE SET NULL,
       project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
@@ -383,7 +385,7 @@ export async function ensureSubprojectsTable(): Promise<void> {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS refresh_sessions JSONB DEFAULT '[]'::jsonb`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT false NOT NULL`,
     // Phase 2, 3, 4, 5, 6 additions
-    `ALTER TABLE clients ADD COLUMN IF NOT EXISTS monthly_retainer REAL DEFAULT 0`,
+    `ALTER TABLE clients ADD COLUMN IF NOT EXISTS monthly_retainer NUMERIC(14,2) DEFAULT 0`,
     `ALTER TABLE clients ADD COLUMN IF NOT EXISTS deliverable_quotas JSONB DEFAULT '[]'::jsonb`,
     `ALTER TABLE clients ADD COLUMN IF NOT EXISTS brand_kit JSONB DEFAULT '{}'::jsonb`,
     `ALTER TABLE clients ADD COLUMN IF NOT EXISTS portal_token TEXT`,
@@ -434,7 +436,7 @@ export async function ensureSubprojectsTable(): Promise<void> {
     `ALTER TABLE vendors ADD COLUMN IF NOT EXISTS niche TEXT`,
     `ALTER TABLE vendors ADD COLUMN IF NOT EXISTS follower_count INTEGER DEFAULT 0`,
     `ALTER TABLE vendors ADD COLUMN IF NOT EXISTS engagement_rate TEXT`,
-    `ALTER TABLE vendors ADD COLUMN IF NOT EXISTS commercial_rate_per_reel REAL DEFAULT 0`,
+    `ALTER TABLE vendors ADD COLUMN IF NOT EXISTS commercial_rate_per_reel NUMERIC(14,2) DEFAULT 0`,
     `ALTER TABLE proposals ADD COLUMN IF NOT EXISTS share_token TEXT`,
     `ALTER TABLE proposals ADD COLUMN IF NOT EXISTS pricing_tiers JSONB DEFAULT '[]'::jsonb`,
     `ALTER TABLE proposals ADD COLUMN IF NOT EXISTS optional_add_ons JSONB DEFAULT '[]'::jsonb`,
@@ -442,7 +444,7 @@ export async function ensureSubprojectsTable(): Promise<void> {
     `ALTER TABLE proposals ADD COLUMN IF NOT EXISTS selected_add_on_ids JSONB DEFAULT '[]'::jsonb`,
     `ALTER TABLE proposals ADD COLUMN IF NOT EXISTS signature_name TEXT`,
     `ALTER TABLE proposals ADD COLUMN IF NOT EXISTS signed_at TIMESTAMP WITH TIME ZONE`,
-    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS tds_amount REAL DEFAULT 0`,
+    `ALTER TABLE payments ADD COLUMN IF NOT EXISTS tds_amount NUMERIC(14,2) DEFAULT 0`,
     `CREATE TABLE IF NOT EXISTS holidays (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -528,6 +530,8 @@ export async function bootstrapDatabase(): Promise<void> {
   try {
     verifyEnvironment();
     await ensureSubprojectsTable();
+    await ensurePayrollSchema(); // payroll-builder (Phase 4): numeric money, overtime approval, payroll runs
+    await ensureFinanceSchema(); // finance-builder (Phase 4): numeric money, numbering, soft delete, FKs
     await seedDefaultAdmin();
     try {
       await flagDefaultAdminPasswords();

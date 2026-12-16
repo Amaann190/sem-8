@@ -111,7 +111,7 @@ function ClientForm({
         </div>
         <div className="space-y-2">
           <Label htmlFor="gstin">GSTIN</Label>
-          <Input id="gstin" name="gstin" placeholder="e.g. 22AAAAA0000A1Z5" />
+          <Input id="gstin" name="gstin" placeholder="15-character GSTIN" />
         </div>
         <div className="space-y-2">
           <Label htmlFor="category">Category</Label>

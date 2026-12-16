@@ -1,4 +1,5 @@
 import { safeHttpUrl } from "@/lib/pdf-utils";
+import { formatINR } from "@/lib/money";
 import { useState, useRef } from "react";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
@@ -624,7 +625,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                           Status: {c.status} | Period: {c.startDate ? format(new Date(c.startDate), "PP") : "—"} to {c.endDate ? format(new Date(c.endDate), "PP") : "—"}
                         </p>
                       </div>
-                      <p className="text-sm font-semibold">₹{c.value?.toLocaleString("en-IN")}</p>
+                      <p className="text-sm font-semibold">{formatINR(c.value)}</p>
                     </div>
                   ))}
                 </div>
@@ -677,7 +678,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                           </div>
                           <div className="flex items-center gap-3">
                             <Badge variant={s.variant} className="text-xs">{s.label}</Badge>
-                            <p className="text-sm font-semibold">₹{inv.total?.toLocaleString("en-IN")}</p>
+                            <p className="text-sm font-semibold">{formatINR(inv.total)}</p>
                           </div>
                         </div>
                       );

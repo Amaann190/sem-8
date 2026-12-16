@@ -26,6 +26,9 @@
     },
     {
       "path": "../../lib/api-zod"
+    },
+    {
+      "path": "../../lib/money"
     }
   ],
   "files": []

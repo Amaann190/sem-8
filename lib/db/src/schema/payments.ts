@@ -1,13 +1,14 @@
-import { pgTable, text, real, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { invoicesTable } from "./invoices";
+import { money } from "./_money";
 
 export const paymentsTable = pgTable("payments", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
-  invoiceId: text("invoice_id").notNull().references(() => invoicesTable.id, { onDelete: "cascade" }),
-  amount: real("amount").notNull(),
-  tdsAmount: real("tds_amount").default(0),
+  invoiceId: text("invoice_id").notNull().references(() => invoicesTable.id, { onDelete: "restrict" }),
+  amount: money("amount").notNull(),
+  tdsAmount: money("tds_amount").default(0),
   paymentDate: timestamp("payment_date").defaultNow().notNull(),
   paymentMethod: text("payment_method"), // e.g. "BANK_TRANSFER", "UPI", "CASH", "CARD"
   referenceNumber: text("reference_number"), // txn ID or check number
@@ -20,6 +21,7 @@ export const paymentsTable = pgTable("payments", {
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
   deletedAt: timestamp("deleted_at"),
+  deletedBy: text("deleted_by"),
 }, (table) => [
   index("payments_invoice_id_idx").on(table.invoiceId),
 ]);

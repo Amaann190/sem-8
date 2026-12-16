@@ -1,7 +1,8 @@
-import { pgTable, text, real, timestamp, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, jsonb, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { clientsTable } from "./clients";
+import { money, qty } from "./_money";
 
 export const proposalsTable = pgTable("proposals", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
@@ -9,7 +10,7 @@ export const proposalsTable = pgTable("proposals", {
   clientId: text("client_id").references(() => clientsTable.id, { onDelete: "set null" }),
   status: text("status").default("DRAFT"),
   template: text("template"),
-  value: real("value"),
+  value: money("value"),
   validUntil: text("valid_until"),
   scope: text("scope"),
   deliverables: text("deliverables"),
@@ -38,9 +39,9 @@ export const proposalItemsTable = pgTable("proposal_items", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   proposalId: text("proposal_id").notNull().references(() => proposalsTable.id, { onDelete: "cascade" }),
   description: text("description").notNull(),
-  qty: real("qty").notNull(),
-  unitPrice: real("unit_price").notNull(),
-  totalPrice: real("total_price").notNull(),
+  qty: qty("qty").notNull(),
+  unitPrice: money("unit_price").notNull(),
+  totalPrice: money("total_price").notNull(),
   
   // Audit fields
   createdAt: timestamp("created_at").defaultNow().notNull(),

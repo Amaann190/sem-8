@@ -1,6 +1,8 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import type { CompanySettings } from "./companySettings";
+import { buildInvoiceRenderModel, COMPANY_GSTIN_WARNING } from "./invoiceRenderModel";
 
 const currentDir = typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
 
@@ -93,76 +95,46 @@ function amountToWordsIndian(num: number): string {
   return result + " Only.";
 }
 
-export function generateInvoiceMasterHtml(inv: any): string {
+export function generateInvoiceMasterHtml(inv: any, company: CompanySettings): string {
   const bannerBase64 = getTemplateImageBase64("image1.png");
   let stampBase64 = getTemplateImageBase64("image3.png");
   if (!stampBase64) {
     stampBase64 = getTemplateImageBase64("image2.png");
   }
 
-  const invNumber = inv.number || inv.invoiceNumber || "0003";
-  const formattedDate = formatMasterDate(inv.invoiceDate);
-  const clientName = inv.clientName || "(name)";
-  const clientAddress = [
-    inv.billingAddress || inv.clientAddress,
-    inv.clientCity,
-    inv.clientState,
-    inv.clientPostalCode,
-  ].filter(Boolean).map(esc).join(", ") || "[address]";
-
-  const placeOfSupply = inv.clientState || inv.placeOfSupply || "Maharashtra";
-  const clientGstin = inv.clientGstin || "27AHQPB7460C1ZE";
-  const isIGST =
-    inv.gstType === "IGST" ||
-    (!clientGstin.startsWith("27") &&
-      !placeOfSupply.toLowerCase().includes("maharashtra") &&
-      !placeOfSupply.toLowerCase().includes("mh"));
-
-  const isProforma = inv.invoiceType === "PROFORMA";
+  // Everything below comes from the shared model: per-line tax, discount before tax, stored/recomputed totals,
+  // issuer and bank details from the company settings only (no placeholders, no fallback client GSTIN).
+  const model = buildInvoiceRenderModel(inv, company);
+  const invNumber = model.number;
+  const formattedDate = formatMasterDate(model.invoiceDate);
+  const clientName = model.clientName || "";
+  const clientAddress = esc(model.clientAddress);
+  const placeOfSupply = model.placeOfSupply;
+  const clientGstin = model.clientGstin || "Unregistered";
+  const isIGST = model.gstType === "IGST";
+  const isProforma = model.invoiceType === "PROFORMA";
   const bannerTitle = isProforma ? "PROFORMA INVOICE" : "TAX INVOICE";
+  const t = model.totals;
+  const co = model.company;
+  const companyAddress = [co.address, co.city, co.state, co.pincode].filter(Boolean).map(esc).join(", ");
+  const companyGstLine = co.gstin
+    ? `GSTIN/UIN: ${esc(co.gstin)}`
+    : `<span style="color:#b91c1c;font-weight:700;">${esc(COMPANY_GSTIN_WARNING)}</span>`;
+  const currencySymbol = model.currency === "INR" ? "&#8377;" : esc(model.currency) + " ";
+  const words = model.currency === "INR" ? amountToWordsIndian(model.grossRounded) : "";
 
-  let rawItems = inv.lineItems;
-  if (typeof rawItems === "string") {
-    try { rawItems = JSON.parse(rawItems); } catch {}
-  }
-  const items = Array.isArray(rawItems) && rawItems.length > 0
-    ? rawItems
-    : [
-        {
-          description: "Digital Marketing & Social Media Management Services",
-          hsnSac: "998361",
-          taxPercent: 18,
-          amount: inv.subtotal || inv.total || 0,
-        },
-      ];
-
-  const subtotal = items.reduce(
-    (s: number, it: any) =>
-      s + Number(it.amount != null ? it.amount : Number(it.qty || 1) * Number(it.unitPrice || 0)),
-    0
-  );
-  const taxRate = items[0]?.taxPercent || 18;
-  const taxAmount = (subtotal * taxRate) / 100;
-  const cgst = isIGST ? 0 : Number((taxAmount / 2).toFixed(2));
-  const sgst = isIGST ? 0 : Number((taxAmount / 2).toFixed(2));
-  const igst = isIGST ? Number(taxAmount.toFixed(2)) : 0;
-  const grossAmount = Math.round(subtotal + taxAmount);
-  const roundOff = Number((grossAmount - (subtotal + taxAmount)).toFixed(2));
-  const words = amountToWordsIndian(grossAmount);
-
-  // Generate 18 item rows exactly matching Excel rows 22-39
-  const TOTAL_SLOTS = 18;
+  // One row per line item (the old 18-row cap hid lines that were still counted in the totals); at least 18 rows keep the layout.
+  const TOTAL_SLOTS = Math.max(18, t.lines.length);
   const renderedRowsHtml = Array.from({ length: TOTAL_SLOTS }, (_, idx) => {
-    const item: any = items[idx];
+    const item = t.lines[idx];
     if (item) {
-      const itemAmt = item.amount != null ? Number(item.amount) : (Number(item.qty || 1) * Number(item.unitPrice || 0));
       return `
         <tr>
           <td style="text-align:center;font-weight:bold;">${idx + 1}</td>
-          <td style="text-align:left;">${esc(item.description || "")}</td>
-          <td style="text-align:center;">${esc(item.hsnSac || "998361")}</td>
-          <td style="text-align:center;">${(item.taxPercent || 18).toFixed(2)}</td>
-          <td style="text-align:right;">${itemAmt.toFixed(2)}</td>
+          <td style="text-align:left;">${esc(item.description || "")}${item.lineDiscount > 0 ? `<div style="font-size:5.4pt;color:#555;">Discount: -${fmt(item.lineDiscount)}</div>` : ""}</td>
+          <td style="text-align:center;">${esc(item.hsnSac || "")}</td>
+          <td style="text-align:center;">${item.taxPercent.toFixed(2)}</td>
+          <td style="text-align:right;">${fmt(item.amount)}</td>
         </tr>
       `;
     }
@@ -181,13 +153,12 @@ export function generateInvoiceMasterHtml(inv: any): string {
     return `
       <div class="invoice-half">
         <div class="half-tag">${copyTitle}</div>
-        ${bannerBase64 ? `<img src="${bannerBase64}" class="banner-img" alt="AGENCY OS Header" />` : ""}
+        ${bannerBase64 ? `<img src="${bannerBase64}" class="banner-img" alt="Header" />` : ""}
 
         <div class="co-header">
-          <div class="co-name">AGENCY OS</div>
-          <div class="co-sub">Digital Marketing Agency</div>
-          <div class="co-addr">123 Agency Street, Business District, City, City, State, 000000</div>
-          <div class="co-gst">GSTIN/UIN: 00XXXXX0000X0Z0</div>
+          <div class="co-name">${esc(co.legalName)}</div>
+          <div class="co-addr">${companyAddress}</div>
+          <div class="co-gst">${companyGstLine}</div>
         </div>
 
         <div class="tax-invoice-bar">${bannerTitle}</div>
@@ -211,7 +182,7 @@ export function generateInvoiceMasterHtml(inv: any): string {
             <td style="width: 50%;">
               <div class="party-title">Ship To,</div>
               <div class="party-name">${esc(clientName)}</div>
-              <div class="party-text">${clientAddress}</div>
+              <div class="party-text">${esc(inv.shippingAddress || model.clientAddress)}</div>
             </td>
           </tr>
         </table>
@@ -236,19 +207,24 @@ export function generateInvoiceMasterHtml(inv: any): string {
             <td style="width: 52%; vertical-align: top; padding: 3px;">
               <div style="font-weight: 800; font-size: 6.5pt; color: #1a1a54; margin-bottom: 2px;">Bank Details</div>
               <div style="font-size: 5.6pt; line-height: 1.35; color: #1a1a54;">
-                <div>Bank Name: <strong>Your Bank Name</strong></div>
-                <div>Account No:- <strong>00000000000000</strong></div>
-                <div>IFSC Code:- <strong>BANK0000000</strong></div>
+                ${co.bankName ? `<div>Bank Name: <strong>${esc(co.bankName)}</strong></div>` : ""}
+                ${co.bankAccountName ? `<div>Account Name: <strong>${esc(co.bankAccountName)}</strong></div>` : ""}
+                ${co.bankAccountNumber ? `<div>Account No:- <strong>${esc(co.bankAccountNumber)}</strong></div>` : ""}
+                ${co.ifsc ? `<div>IFSC Code:- <strong>${esc(co.ifsc)}</strong></div>` : ""}
+                ${co.upiId ? `<div>UPI: <strong>${esc(co.upiId)}</strong></div>` : ""}
+                ${!co.bankName && !co.bankAccountNumber && !co.ifsc && !co.upiId ? `<div style="color:#b91c1c;">Bank details not set: Settings > Company</div>` : ""}
               </div>
             </td>
             <td style="width: 48%; padding: 0; vertical-align: top;">
               <table class="totals-table">
-                <tr><td>Taxable</td><td style="text-align:right;">${fmt(subtotal)}</td></tr>
-                <tr><td>CGST</td><td style="text-align:right;">${fmt(cgst)}</td></tr>
-                <tr><td>SGST</td><td style="text-align:right;">${fmt(sgst)}</td></tr>
-                <tr><td>IGST</td><td style="text-align:right;">${fmt(igst)}</td></tr>
-                <tr><td>Round Off.</td><td style="text-align:right;">${roundOff !== 0 ? fmt(roundOff) : "0.00"}</td></tr>
-                <tr class="gross-row"><td>Gross Amount</td><td style="text-align:right;">₹${fmt(grossAmount)}</td></tr>
+                <tr><td>Amount</td><td style="text-align:right;">${fmt(t.subtotal)}</td></tr>
+                ${t.discountAmount > 0 ? `<tr><td>Discount</td><td style="text-align:right;">-${fmt(t.discountAmount)}</td></tr>` : ""}
+                <tr><td>Taxable</td><td style="text-align:right;">${fmt(t.taxable)}</td></tr>
+                <tr><td>CGST</td><td style="text-align:right;">${fmt(t.cgst)}</td></tr>
+                <tr><td>SGST</td><td style="text-align:right;">${fmt(t.sgst)}</td></tr>
+                <tr><td>IGST</td><td style="text-align:right;">${fmt(t.igst)}</td></tr>
+                <tr><td>Round Off.</td><td style="text-align:right;">${model.roundOff !== 0 ? fmt(model.roundOff) : "0.00"}</td></tr>
+                <tr class="gross-row"><td>Gross Amount</td><td style="text-align:right;">${currencySymbol}${fmt(model.grossRounded)}</td></tr>
               </table>
             </td>
           </tr>
@@ -271,7 +247,7 @@ export function generateInvoiceMasterHtml(inv: any): string {
         </div>
 
         <div class="decl-text">
-          We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.
+          We declare that this invoice shows the actual price of the goods/services described and that all particulars are true and correct.
         </div>
       </div>
     `;

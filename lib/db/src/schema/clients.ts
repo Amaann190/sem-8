@@ -1,7 +1,8 @@
-import { pgTable, text, timestamp, real, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, jsonb, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
+import { money } from "./_money";
 
 export const clientsTable = pgTable("clients", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
@@ -38,7 +39,7 @@ export const clientsTable = pgTable("clients", {
   logoUrl: text("logo_url"),
   onboardingDate: text("onboarding_date"),
   assignedTo: text("assigned_to").references(() => usersTable.id, { onDelete: "set null" }),
-  monthlyRetainer: real("monthly_retainer").default(0),
+  monthlyRetainer: money("monthly_retainer").default(0),
   deliverableQuotas: jsonb("deliverable_quotas").$type<{ type: string; label: string; monthlyQuota: number }[]>().default([]),
   brandKit: jsonb("brand_kit").$type<Record<string, any>>().default({}),
   portalToken: text("portal_token"),
@@ -57,6 +58,7 @@ export const clientsTable = pgTable("clients", {
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
   deletedAt: timestamp("deleted_at"),
+  deletedBy: text("deleted_by"),
 }, (table) => [
   index("clients_company_name_idx").on(table.companyName),
   index("clients_category_idx").on(table.category),

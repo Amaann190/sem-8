@@ -6,6 +6,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { isValidDateString } from "../lib/payroll-calc";
 
 const router = Router();
 
@@ -22,22 +23,41 @@ router.get("/", requirePermission("attendance.view"), asyncHandler(async (_req, 
 router.post("/", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
   const { name, date, type = "COMPANY", isPaid = true } = req.body || {};
 
-  if (!name || typeof name !== "string") {
+  if (!name || typeof name !== "string" || !name.trim()) {
     throw createError("Holiday name is required", 400);
   }
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    throw createError("Valid date in YYYY-MM-DD format is required", 400);
+  if (name.trim().length > 120) {
+    throw createError("Holiday name is too long (max 120 characters)", 400);
+  }
+  if (!isValidDateString(date)) {
+    throw createError("Valid date in YYYY-MM-DD format is required (a real calendar date)", 400);
   }
 
-  const [row] = await db
-    .insert(holidaysTable)
-    .values({
-      name: name.trim(),
-      date,
-      type: ["NATIONAL", "FESTIVAL", "COMPANY"].includes(type) ? type : "COMPANY",
-      isPaid: Boolean(isPaid),
-    })
-    .returning();
+  const [existing] = await db.select({ id: holidaysTable.id, name: holidaysTable.name }).from(holidaysTable).where(eq(holidaysTable.date, date)).limit(1);
+  if (existing) {
+    throw createError(`${date} is already a holiday (${existing.name})`, 409, "DUPLICATE_HOLIDAY", "date");
+  }
+
+  // Payroll note: holidays are never deducted. A saved payroll month is a snapshot and does not change
+  // when holidays are added or removed later.
+  let row;
+  try {
+    [row] = await db
+      .insert(holidaysTable)
+      .values({
+        name: name.trim(),
+        date,
+        type: ["NATIONAL", "FESTIVAL", "COMPANY"].includes(type) ? type : "COMPANY",
+        isPaid: Boolean(isPaid),
+      })
+      .returning();
+  } catch (err: any) {
+    // Unique index on date: a concurrent request won the race.
+    if (err?.code === "23505" || /holidays_date_unique_idx/.test(String(err?.message))) {
+      throw createError(`${date} is already a holiday`, 409, "DUPLICATE_HOLIDAY", "date");
+    }
+    throw err;
+  }
 
   return res.status(201).json(row);
 }));

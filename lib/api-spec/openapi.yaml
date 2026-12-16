@@ -1925,8 +1925,15 @@ components:
     FinancialSummary:
       type: object
       properties:
+        totalBilled:
+          type: ["number", "null"]
+          description: Sum of the totals of issued, non-cancelled tax invoices.
+        totalCollected:
+          type: ["number", "null"]
+          description: Money received (payments plus TDS) against those invoices.
         totalRevenue:
           type: ["number", "null"]
+          description: Same as totalCollected (kept for existing readers).
         outstanding:
           type: ["number", "null"]
         overdue:

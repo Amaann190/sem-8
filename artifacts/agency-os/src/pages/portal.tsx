@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatINR } from "@/lib/money";
 import {
   useListContentPosts,
   useGetClient,
@@ -238,7 +239,7 @@ export default function ClientPortalPage({ clientId }: { clientId: string }) {
                         <div className="text-right space-y-1">
                           <Badge className={cn("text-xs border", is.className)}>{is.label}</Badge>
                           <p className="text-base font-bold text-foreground block">
-                            ₹{(inv.total ?? 0).toLocaleString("en-IN")}
+                            {formatINR((inv.total ?? 0))}
                           </p>
                         </div>
                       </div>
@@ -278,7 +279,7 @@ export default function ClientPortalPage({ clientId }: { clientId: string }) {
                             <Badge className={cn("text-xs border", ps.className)}>{ps.label}</Badge>
                             {prop.total && (
                               <p className="text-base font-bold text-foreground block">
-                                ₹{(prop.total ?? 0).toLocaleString("en-IN")}
+                                {formatINR((prop.total ?? 0))}
                               </p>
                             )}
                           </div>

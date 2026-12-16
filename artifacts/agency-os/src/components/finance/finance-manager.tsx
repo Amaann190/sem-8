@@ -19,6 +19,8 @@ import { InvoiceForm } from "./invoice-form";
 import { FinanceAiCopilotDialog } from "./finance-ai-copilot-dialog";
 import { FinanceAgreementDialog } from "./finance-agreement-dialog";
 import { printInvoice } from "./finance-print-utils";
+import { useQueryClient } from "@tanstack/react-query";
+import { ensureCompanySettings } from "@/hooks/use-company-settings";
 
 export function FinanceManager({
   proposals,
@@ -33,6 +35,7 @@ export function FinanceManager({
   clients: { id: string; companyName: string }[];
   canManage: boolean;
 }) {
+  const qc = useQueryClient();
   const [propOpen, setPropOpen] = useState(false);
   const [invOpen, setInvOpen] = useState(false);
   const [selectedAgreement, setSelectedAgreement] = useState<typeof agreements[0] | null>(null);
@@ -270,7 +273,7 @@ export function FinanceManager({
                 <div><p className="font-medium">{inv.number}</p><p className="text-sm text-muted-foreground">{inv.client.companyName}</p></div>
                 <div className="flex items-center gap-2">
                   <Badge>{inv.status}</Badge><span>₹{inv.total.toLocaleString("en-IN")}</span>
-                  <Button size="sm" variant="outline" className="h-9 scale-hover btn-micro-anim" onClick={() => printInvoice(inv)}>
+                  <Button size="sm" variant="outline" className="h-9 scale-hover btn-micro-anim" onClick={async () => printInvoice(inv, await ensureCompanySettings(qc))}>
                     <Download className="h-4 w-4 mr-1.5" /> PDF Print
                   </Button>
                   {canManage && inv.status !== "PAID" && (

@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, pgEnum, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, pgEnum, index, integer } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -29,6 +29,10 @@ export const leaveRequestsTable = pgTable("leave_requests", {
   reviewedBy: text("reviewed_by").references(() => usersTable.id, {
     onDelete: "set null",
   }),
+  rejectReason: text("reject_reason"),
+  reviewedAt: timestamp("reviewed_at"),
+  /** Working days charged to the balance when approved (null until approved). */
+  daysCharged: integer("days_charged"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => [
   index("leave_requests_user_id_idx").on(table.userId),

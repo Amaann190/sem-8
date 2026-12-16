@@ -4,7 +4,8 @@ import {
   clientsTable, projectsTable, tasksTable, invoicesTable,
   leaveRequestsTable, usersTable,
 } from "@workspace/db/schema";
-import { eq, gte, sql, and } from "drizzle-orm";
+import { eq, sql, and, isNull } from "drizzle-orm";
+import { projectClientAlive, taskClientAlive } from "../lib/clientAlive";
 import { asyncHandler } from "../lib/asyncHandler";
 import {
   requirePermission,
@@ -14,6 +15,8 @@ import {
 } from "../middleware/auth";
 import { getDashboardStatsService } from "../services/dashboardService";
 import { getEffectiveModules } from "../middleware/moduleAccess";
+import { logger } from "../lib/logger";
+import { round2, toMoney } from "../lib/money";
 
 const router = Router();
 
@@ -23,8 +26,9 @@ router.get("/stats", requireAuth, asyncHandler(async (req, res) => {
     const result = await getDashboardStatsService(userId);
     return res.json(result);
   } catch (err: any) {
-    console.error("DEBUG DASHBOARD ERROR STACK:", err?.stack || err);
-    return res.status(500).json({ error: err?.message || String(err) });
+    // The detail goes to the server log only; the client gets a generic message.
+    logger.error({ err, userId }, "Dashboard stats failed");
+    return res.status(500).json({ error: "Could not load dashboard statistics" });
   }
 }));
 
@@ -55,18 +59,21 @@ router.get("/revenue-chart", requirePermission("invoices.view"), asyncHandler(as
     months[d.toLocaleString("default", { month: "short", year: "2-digit" })] = 0;
   }
 
-  const startStr = startDate.toISOString().slice(0, 10);
+  const startStr = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, "0")}-01`;
 
-  const invoices = await db
-    .select({ invoiceDate: invoicesTable.invoiceDate, total: invoicesTable.total })
-    .from(invoicesTable)
-    .where(and(eq(invoicesTable.status, "PAID"), gte(invoicesTable.invoiceDate, startStr)));
+  // Revenue is cash collected: successful payments on issued, non-deleted tax invoices, bucketed by payment date.
+  const result = await db.execute(sql`
+    SELECT to_char(p.payment_date, 'YYYY-MM') AS ym, COALESCE(SUM(p.amount + COALESCE(p.tds_amount, 0)), 0) AS amount
+    FROM payments p JOIN invoices i ON i.id = p.invoice_id
+    WHERE p.deleted_at IS NULL AND p.status = 'SUCCESS' AND i.deleted_at IS NULL
+      AND i.status <> 'CANCELLED' AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'
+      AND p.payment_date >= ${startStr}::date
+    GROUP BY 1`);
 
-  for (const inv of invoices) {
-    if (inv.invoiceDate) {
-      const key = new Date(inv.invoiceDate).toLocaleString("default", { month: "short", year: "2-digit" });
-      if (key in months) months[key] += inv.total ?? 0;
-    }
+  for (const row of (result.rows ?? []) as Array<{ ym: string; amount: any }>) {
+    const [y, m] = row.ym.split("-").map(Number);
+    const key = new Date(y, m - 1, 1).toLocaleString("default", { month: "short", year: "2-digit" });
+    if (key in months) months[key] = round2(months[key] + toMoney(row.amount));
   }
   return res.json(Object.entries(months).map(([month, amount]) => ({ month, amount })));
 }));
@@ -93,7 +100,8 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
         dueDate: projectsTable.dueDate,
         createdBy: projectsTable.createdBy,
       })
-      .from(projectsTable);
+      .from(projectsTable)
+      .where(projectClientAlive);
 
     const myProjects = projects.filter((p) => p.createdBy === userId || assignedProjectIds.includes(p.id));
     const myProjectIds = myProjects.map((p) => p.id);
@@ -169,13 +177,15 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
         status: projectsTable.status,
         dueDate: projectsTable.dueDate,
       })
-      .from(projectsTable),
+      .from(projectsTable)
+      .where(projectClientAlive),
     db
       .select({
         projectId: tasksTable.projectId,
         status: tasksTable.status,
       })
-      .from(tasksTable),
+      .from(tasksTable)
+      .where(taskClientAlive),
   ]);
 
   const projectTasksMap: Record<string, { total: number; incomplete: number }> = {};
@@ -286,7 +296,8 @@ router.get("/recent-activity", requirePermission("tasks.view"), asyncHandler(asy
         createdBy: projectsTable.createdBy,
         createdAt: projectsTable.createdAt,
       })
-      .from(projectsTable) : [];
+      .from(projectsTable)
+      .where(projectClientAlive) : [];
 
     const assignedProjectIds = Array.from(new Set(employeeTasks.map((t) => t.projectId).filter(Boolean))) as string[];
     const myProjects = allProjects.filter((p) => p.createdBy === userId || assignedProjectIds.includes(p.id));
@@ -370,9 +381,9 @@ router.get("/recent-activity", requirePermission("tasks.view"), asyncHandler(asy
   }
 
   const [clients, projects, invoices] = await Promise.all([
-    db.select({ id: clientsTable.id, companyName: clientsTable.companyName, createdAt: clientsTable.createdAt }).from(clientsTable).orderBy(sql`created_at desc`).limit(3),
-    db.select({ id: projectsTable.id, name: projectsTable.name, createdAt: projectsTable.createdAt }).from(projectsTable).orderBy(sql`created_at desc`).limit(3),
-    db.select({ id: invoicesTable.id, number: invoicesTable.number, status: invoicesTable.status, createdAt: invoicesTable.createdAt }).from(invoicesTable).orderBy(sql`created_at desc`).limit(3),
+    db.select({ id: clientsTable.id, companyName: clientsTable.companyName, createdAt: clientsTable.createdAt }).from(clientsTable).where(isNull(clientsTable.deletedAt)).orderBy(sql`created_at desc`).limit(3),
+    db.select({ id: projectsTable.id, name: projectsTable.name, createdAt: projectsTable.createdAt }).from(projectsTable).where(projectClientAlive).orderBy(sql`created_at desc`).limit(3),
+    db.select({ id: invoicesTable.id, number: invoicesTable.number, status: invoicesTable.status, createdAt: invoicesTable.createdAt }).from(invoicesTable).where(isNull(invoicesTable.deletedAt)).orderBy(sql`created_at desc`).limit(3),
   ]);
 
   const activity = [

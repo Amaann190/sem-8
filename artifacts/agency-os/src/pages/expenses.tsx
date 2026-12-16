@@ -1,4 +1,5 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
+import { formatINR } from "@/lib/money";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -129,7 +130,7 @@ export default function ExpensesPage() {
       resetForm();
       qc.invalidateQueries({ queryKey: ["expenses"] });
       qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
+      qc.invalidateQueries({ queryKey: ["gst-summary"] });
     } catch (err: any) {
       toast.error(err.message || "Failed to submit expense");
     }
@@ -142,7 +143,7 @@ export default function ExpensesPage() {
       toast.success("Expense approved for accounting & ITC claim");
       qc.invalidateQueries({ queryKey: ["expenses"] });
       qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
+      qc.invalidateQueries({ queryKey: ["gst-summary"] });
     } catch {
       toast.error("Approval failed");
     }
@@ -155,7 +156,7 @@ export default function ExpensesPage() {
       toast.success("Expense marked as reimbursed to employee");
       qc.invalidateQueries({ queryKey: ["expenses"] });
       qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
+      qc.invalidateQueries({ queryKey: ["gst-summary"] });
     } catch {
       toast.error("Reimbursement update failed");
     }
@@ -175,7 +176,7 @@ export default function ExpensesPage() {
       setRejectionReason("");
       qc.invalidateQueries({ queryKey: ["expenses"] });
       qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
+      qc.invalidateQueries({ queryKey: ["gst-summary"] });
     } catch {
       toast.error("Rejection update failed");
     }
@@ -189,7 +190,7 @@ export default function ExpensesPage() {
       toast.success("Expense deleted");
       qc.invalidateQueries({ queryKey: ["expenses"] });
       qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-ledger-summary"] });
+      qc.invalidateQueries({ queryKey: ["gst-summary"] });
     } catch {
       toast.error("Delete failed");
     }
@@ -227,28 +228,28 @@ export default function ExpensesPage() {
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Total Expenses</p>
-                <p className="text-xl font-bold font-mono mt-1">₹{(summary?.totalExpenses ?? 0).toLocaleString("en-IN")}</p>
+                <p className="text-xl font-bold font-mono mt-1">{formatINR((summary?.totalExpenses ?? 0))}</p>
                 <p className="text-[11px] text-muted-foreground mt-0.5">{summary?.count ?? 0} total claims</p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Approved Spends</p>
-                <p className="text-xl font-bold font-mono mt-1 text-emerald-600">₹{(summary?.approvedExpenses ?? 0).toLocaleString("en-IN")}</p>
+                <p className="text-xl font-bold font-mono mt-1 text-emerald-600">{formatINR((summary?.approvedExpenses ?? 0))}</p>
                 <p className="text-[11px] text-muted-foreground mt-0.5">Ready for payroll / audit</p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Pending Approval</p>
-                <p className="text-xl font-bold font-mono mt-1 text-amber-600">₹{(summary?.pendingExpenses ?? 0).toLocaleString("en-IN")}</p>
+                <p className="text-xl font-bold font-mono mt-1 text-amber-600">{formatINR((summary?.pendingExpenses ?? 0))}</p>
                 <p className="text-[11px] text-muted-foreground mt-0.5">Awaiting manager review</p>
               </CardContent>
             </Card>
             <Card className="border-l-4 border-l-primary">
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide">Eligible GST ITC</p>
-                <p className="text-xl font-bold font-mono mt-1 text-primary">₹{(summary?.totalItcClaimable ?? 0).toLocaleString("en-IN")}</p>
+                <p className="text-xl font-bold font-mono mt-1 text-primary">{formatINR((summary?.totalItcClaimable ?? 0))}</p>
                 <p className="text-[11px] text-muted-foreground mt-0.5">Input Tax Credit claimable</p>
               </CardContent>
             </Card>
@@ -338,11 +339,11 @@ export default function ExpensesPage() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-foreground whitespace-nowrap">
-                      ₹{Number(exp.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      {formatINR(Number(exp.amount))}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-xs whitespace-nowrap">
                       <span className={cn(exp.itcEligible ? "text-emerald-600 font-semibold" : "text-muted-foreground")}>
-                        ₹{Number(exp.taxAmount).toFixed(2)}
+                        {formatINR(Number(exp.taxAmount))}
                       </span>
                       {exp.itcEligible && <span className="block text-[10px] text-emerald-600">ITC Claimable</span>}
                     </td>
@@ -457,11 +458,11 @@ export default function ExpensesPage() {
               <div className="p-3 bg-muted/40 rounded-lg text-xs space-y-1 border border-border">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Estimated Base / Taxable Amount:</span>
-                  <span className="font-mono font-medium">₹{estBase.toFixed(2)}</span>
+                  <span className="font-mono font-medium">{formatINR(estBase)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Estimated GST Input Tax Credit (ITC):</span>
-                  <span className="font-mono font-bold text-emerald-600">₹{estTax.toFixed(2)}</span>
+                  <span className="font-mono font-bold text-emerald-600">{formatINR(estTax)}</span>
                 </div>
               </div>
             )}
@@ -474,7 +475,7 @@ export default function ExpensesPage() {
 
               <div className="space-y-1.5">
                 <Label>Vendor GSTIN</Label>
-                <Input placeholder="e.g. 27AAAAA0000A1Z5" value={vendorGstin} onChange={e => setVendorGstin(e.target.value)} />
+                <Input placeholder="15-character GSTIN" value={vendorGstin} onChange={e => setVendorGstin(e.target.value)} />
               </div>
             </div>
 

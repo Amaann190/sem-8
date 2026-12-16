@@ -1,16 +1,22 @@
-import { pgTable, text, real, json, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, text, json, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { clientsTable } from "./clients";
+import { money, rate, qty } from "./_money";
 
 export const quotationsTable = pgTable("quotations", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   number: text("number"),
   isProforma: text("is_proforma").default("false"),
   proformaNumber: text("proforma_number"),
-  clientId: text("client_id").references(() => clientsTable.id, { onDelete: "set null" }),
+  /** Set when the quotation was converted to an invoice / proforma: a second conversion is refused. */
+  convertedInvoiceId: text("converted_invoice_id"),
+  clientId: text("client_id").references(() => clientsTable.id, { onDelete: "restrict" }),
   status: text("status").default("DRAFT"),
   quotationDate: text("quotation_date"),
+  /** Indian financial year of quotation_date (Apr-Mar). Numbers are unique per financial year. */
+  financialYear: text("financial_year"),
   validUntil: text("valid_until"),
   dueDate: text("due_date"),
   currency: text("currency").default("INR"),
@@ -35,11 +41,17 @@ export const quotationsTable = pgTable("quotations", {
   clientPan: text("client_pan"),
   billingAddress: text("billing_address"),
   shippingAddress: text("shipping_address"),
-  subtotal: real("subtotal").default(0),
-  taxAmount: real("tax_amount").default(0),
-  discount: real("discount").default(0),
+  // See invoices.ts for the meaning of each money column.
+  subtotal: money("subtotal").default(0),
+  taxAmount: money("tax_amount").default(0),
+  cgstAmount: money("cgst_amount").default(0),
+  sgstAmount: money("sgst_amount").default(0),
+  igstAmount: money("igst_amount").default(0),
+  gstType: text("gst_type").default("CGST_SGST"),
+  discount: money("discount").default(0),
   discountType: text("discount_type").default("AMOUNT"),
-  total: real("total").default(0),
+  discountAmount: money("discount_amount").default(0),
+  total: money("total").default(0),
   notes: text("notes"),
   termsAndConditions: text("terms_and_conditions"),
   signatureText: text("signature_text"),
@@ -61,10 +73,12 @@ export const quotationsTable = pgTable("quotations", {
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
   deletedAt: timestamp("deleted_at"),
+  deletedBy: text("deleted_by"),
 }, (table) => [
   index("quotations_client_id_idx").on(table.clientId),
   index("quotations_status_idx").on(table.status),
   index("quotations_number_idx").on(table.number),
+  uniqueIndex("quotations_fy_number_unique").on(table.financialYear, table.number).where(sql`${table.number} IS NOT NULL`),
 ]);
 
 export const quotationItemsTable = pgTable("quotation_items", {
@@ -73,9 +87,13 @@ export const quotationItemsTable = pgTable("quotation_items", {
   itemName: text("item_name"),
   description: text("description"),
   hsnSac: text("hsn_sac"),
-  qty: real("qty").notNull(),
-  unitPrice: real("unit_price").notNull(),
-  taxPercent: real("tax_percent").default(18),
+  qty: qty("qty").notNull(),
+  unitPrice: money("unit_price").notNull(),
+  taxPercent: rate("tax_percent").default(18),
+  discount: money("discount").default(0),
+  discountType: text("discount_type").default("AMOUNT"),
+  taxableAmount: money("taxable_amount").default(0),
+  taxAmount: money("tax_amount").default(0),
   
   // Audit fields
   createdAt: timestamp("created_at").defaultNow().notNull(),

@@ -43,6 +43,7 @@ export default defineConfig({
     alias: {
       "@workspace/db/schema": path.resolve(__dirname, "./lib/db/src/schema"),
       "@workspace/db": path.resolve(__dirname, "./lib/db/src"),
+      "@workspace/money": path.resolve(__dirname, "./lib/money/src"),
       "@workspace/api-zod": path.resolve(__dirname, "./lib/api-zod/src"),
       "@workspace/api-client-react": path.resolve(__dirname, "./lib/api-client-react/src"),
       "@": path.resolve(__dirname, "./artifacts/agency-os/src")
