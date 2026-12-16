@@ -1,5 +1,4 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -12,6 +11,17 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Share2, Plus, Link2, Copy, Check, RefreshCw, Power, ExternalLink, Trash2 } from "lucide-react";
 import { buildShareUrl } from "./content-constants";
+import { errorMessage } from "@/lib/api-fetch";
+import { copyText } from "./clipboard";
+import { useShareLinkActions } from "./use-content-api";
+
+export interface ShareRow {
+  id: string;
+  shareToken?: string | null;
+  label?: string | null;
+  isRevoked?: string | boolean | null;
+  expiresAt?: string | null;
+}
 
 interface ContentShareDialogProps {
   open: boolean;
@@ -21,8 +31,8 @@ interface ContentShareDialogProps {
   clients: Array<{ id: string; companyName: string }>;
   clientsLoading: boolean;
   clientName: string;
-  existingShares: any[] | undefined;
-  shareMutation: any;
+  existingShares: ShareRow[] | undefined;
+  shareMutation: { mutate: (vars: { data: { clientId: string; label: string; expiresAt?: string } }) => void; isPending: boolean };
   refetchShares: () => void;
 }
 
@@ -44,10 +54,20 @@ export function ContentShareDialog({
   const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
   const [isRegeneratingShareId, setIsRegeneratingShareId] = useState<string | null>(null);
 
-  const handleGenerateShare = () => {
+  const handleGenerateShare = async () => {
     if (!clientId) {
       toast.error("Choose a client first");
       return;
+    }
+    if (shareMutation.isPending) return;
+    if (existingShares && existingShares.length > 0) {
+      const ok = await confirmAction({
+        title: "Replace the existing share link?",
+        description: "Generating a link rotates this client's secure token, so a link you already sent stops working.",
+        confirmLabel: "Generate new link",
+        destructive: false,
+      });
+      if (!ok) return;
     }
     shareMutation.mutate({
       data: {
@@ -60,27 +80,15 @@ export function ContentShareDialog({
     setShareFormExpiry("");
   };
 
-  const getAuthHeaders = (): Record<string, string> => {
-    const token = typeof window !== "undefined"
-      ? (getAuthToken())
-      : "";
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  };
+  const shareActions = useShareLinkActions(() => refetchShares());
 
   const handleRegenerateShare = async (shareId: string) => {
     setIsRegeneratingShareId(shareId);
     try {
-      const res = await fetch(`/api/content/shares/${shareId}/regenerate`, {
-        method: "POST",
-        headers: {
-          ...getAuthHeaders(),
-        },
-      });
-      if (!res.ok) throw new Error("Failed to regenerate share link");
+      await shareActions.regenerate.mutateAsync(shareId);
       toast.success("New secure link generated! Previous link has been revoked.");
-      refetchShares();
-    } catch (e: any) {
-      toast.error(e.message || "Failed to regenerate share link");
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to regenerate share link"));
     } finally {
       setIsRegeneratingShareId(null);
     }
@@ -88,36 +96,30 @@ export function ContentShareDialog({
 
   const handleToggleRevokeShare = async (shareId: string, currentRevoked: boolean) => {
     try {
-      const res = await fetch(`/api/content/shares/${shareId}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          ...getAuthHeaders(),
-        },
-        body: JSON.stringify({ isRevoked: !currentRevoked }),
-      });
-      if (!res.ok) throw new Error("Failed to update link status");
+      await shareActions.setRevoked.mutateAsync({ id: shareId, isRevoked: !currentRevoked });
       toast.success(currentRevoked ? "Share link reactivated" : "Share link disabled");
-      refetchShares();
-    } catch (e: any) {
-      toast.error(e.message || "Failed to update link");
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to update link"));
     }
   };
 
   const handleDeleteShare = async (shareId: string) => {
     try {
-      const res = await fetch(`/api/content/shares/${shareId}`, {
-        method: "DELETE",
-        headers: {
-          ...getAuthHeaders(),
-        },
-      });
-      if (!res.ok) throw new Error("Failed to delete share link");
+      await shareActions.remove.mutateAsync(shareId);
       toast.success("Share link deleted");
-      refetchShares();
-    } catch (e: any) {
-      toast.error(e.message || "Failed to delete share link");
+    } catch (e) {
+      toast.error(errorMessage(e, "Failed to delete share link"));
     }
+  };
+
+  const handleCopy = async (shareId: string, shareUrl: string) => {
+    if (!(await copyText(shareUrl))) {
+      toast.error("Clipboard access was blocked. Please copy the link manually.");
+      return;
+    }
+    setCopiedShareId(shareId);
+    toast.success("Share link copied!");
+    setTimeout(() => setCopiedShareId(null), 2500);
   };
 
   return (
@@ -208,11 +210,11 @@ export function ContentShareDialog({
             <p className="text-xs text-muted-foreground italic py-2">Choose a client above to view or create its share link.</p>
           ) : existingShares && existingShares.length > 0 ? (
             <div className="space-y-3 max-h-[360px] overflow-y-auto overflow-x-hidden pr-1 w-full">
-              {existingShares.map((share: any) => {
+              {existingShares.map((share) => {
                 // Non-managers do not receive the token; never fall back to the row id.
                 const token: string = share.shareToken || "";
                 const shareUrl = token ? buildShareUrl(token) : "";
-                const isRevoked = share.isRevoked === "true";
+                const isRevoked = share.isRevoked === true || share.isRevoked === "true";
 
                 return (
                   <div
@@ -252,12 +254,7 @@ export function ContentShareDialog({
                         size="sm"
                         variant="outline"
                         disabled={!shareUrl}
-                        onClick={() => {
-                          navigator.clipboard.writeText(shareUrl);
-                          setCopiedShareId(share.id);
-                          toast.success("Share link copied!");
-                          setTimeout(() => setCopiedShareId(null), 2500);
-                        }}
+                        onClick={() => handleCopy(share.id, shareUrl)}
                         className="h-8 px-2.5 text-xs gap-1.5 flex-1 sm:flex-none"
                       >
                         {copiedShareId === share.id ? <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
@@ -268,7 +265,7 @@ export function ContentShareDialog({
                         size="sm"
                         variant="outline"
                         onClick={() => handleRegenerateShare(share.id)}
-                        disabled={isRegeneratingShareId === share.id}
+                        disabled={isRegeneratingShareId === share.id || shareActions.regenerate.isPending}
                         title="Generate a new secure token and revoke old one"
                         className="h-8 px-2.5 text-xs gap-1.5 text-slate-700 dark:text-slate-200 flex-1 sm:flex-none"
                       >
@@ -280,6 +277,7 @@ export function ContentShareDialog({
                         size="sm"
                         variant="ghost"
                         onClick={() => handleToggleRevokeShare(share.id, isRevoked)}
+                        disabled={shareActions.setRevoked.isPending}
                         className={cn("h-8 px-2.5 text-xs gap-1.5 flex-1 sm:flex-none", isRevoked ? "text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" : "text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30")}
                       >
                         <Power className="h-3.5 w-3.5 shrink-0" />
@@ -299,6 +297,7 @@ export function ContentShareDialog({
                       <Button
                         size="sm"
                         variant="ghost"
+                        disabled={shareActions.remove.isPending}
                         onClick={async () => { if (await confirmAction({ title: "Delete this share link?", description: "Anyone using the link will lose access.", confirmLabel: "Delete link" })) handleDeleteShare(share.id); }}
                         className="h-8 px-2 text-xs text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
                         title="Delete Share Link"

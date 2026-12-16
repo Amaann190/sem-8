@@ -1,66 +1,86 @@
-import { getAuthToken } from "@/lib/auth-session";
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getListTasksQueryKey, useListTasks } from "@workspace/api-client-react";
 import { toast } from "sonner";
+import { useAuth } from "@/App";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Users, AlertTriangle, Clock, ArrowRightLeft } from "lucide-react";
+import { Users, AlertTriangle, AlertCircle, Clock, ArrowRightLeft } from "lucide-react";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { canManageTaskWorkspaceForUser } from "@/lib/permissions";
+import { isCompletedTask } from "@/components/tasks/task-constants";
+import { approvedTasks } from "@/components/tasks/task-filters";
+import type { TaskRow } from "@/components/tasks/task-types";
 
-function authHeaders(): Record<string, string> {
-  const token = getAuthToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+interface WorkloadEmployee {
+  userId: string;
+  name: string;
+  department?: string | null;
+  role?: string | null;
+  activeAssignments: number;
+  pendingTasks: number;
+  overdueTasks: number;
+  estimatedHours: number;
+  actualHours: number;
+  utilizationPct: number;
+  loadStatus: "OVERLOADED" | "UNDERUTILIZED" | "BALANCED" | string;
 }
 
+interface WorkloadSummary {
+  employees: WorkloadEmployee[];
+  overloadedCount: number;
+  underutilizedCount: number;
+}
+
+const SUMMARY_KEY = ["/api/workload/summary"] as const;
+
 export default function WorkloadPage() {
+  const { user } = useAuth();
   const qc = useQueryClient();
+  // Only managers can reassign (the server answers 403 to everyone else), so only they see the form.
+  const canReassign = canManageTaskWorkspaceForUser(user);
   const [reassignTaskId, setReassignTaskId] = useState("");
   const [newAssigneeId, setNewAssigneeId] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const { data, isLoading } = useQuery<any>({
-    queryKey: ["/api/workload/summary"],
-    queryFn: async () => {
-      const res = await fetch("/api/workload/summary", { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to load workload summary");
-      return res.json();
-    },
+  const { data, isLoading, isError, error, refetch } = useQuery<WorkloadSummary>({
+    queryKey: SUMMARY_KEY,
+    queryFn: () => apiJson<WorkloadSummary>("/api/workload/summary"),
   });
 
-  const { data: tasks = [] } = useQuery<any[]>({
-    queryKey: ["/api/tasks"],
-    queryFn: async () => {
-      const res = await fetch("/api/tasks", { headers: authHeaders() });
-      if (!res.ok) return [];
-      return res.json();
-    },
-  });
+  const { data: taskData, isError: tasksFailed } = useListTasks({ query: { queryKey: getListTasksQueryKey(), enabled: canReassign } });
+  // Only approved, unfinished tasks can be reassigned (pending and rejected requests are not real work yet).
+  const reassignable = useMemo(
+    () => approvedTasks((taskData ?? []) as TaskRow[]).filter((t) => !isCompletedTask(t.status) && t.status !== "CANCELLED"),
+    [taskData],
+  );
 
   const employees = data?.employees ?? [];
 
   async function handleReassign() {
+    if (busy) return;
     if (!reassignTaskId || !newAssigneeId || !reason.trim()) {
       toast.error("Select a task, new assignee, and enter a recorded reason");
       return;
     }
     setBusy(true);
     try {
-      const res = await fetch("/api/workload/reassign", {
+      await apiJson("/api/workload/reassign", {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ taskId: reassignTaskId, newAssigneeId, reason }),
+        body: { taskId: reassignTaskId, newAssigneeId, reason: reason.trim() },
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to reassign task");
       toast.success("Task reassigned & logged");
       setReassignTaskId("");
+      setNewAssigneeId("");
       setReason("");
-      qc.invalidateQueries({ queryKey: ["/api/workload/summary"] });
-      qc.invalidateQueries({ queryKey: ["/api/tasks"] });
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to reassign task");
+      qc.invalidateQueries({ queryKey: SUMMARY_KEY });
+      qc.invalidateQueries({ queryKey: getListTasksQueryKey() });
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to reassign task"));
     } finally {
       setBusy(false);
     }
@@ -99,6 +119,7 @@ export default function WorkloadPage() {
       </div>
 
       {/* Reassign Task with Recorded Reason */}
+      {canReassign && (
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm flex items-center gap-2">
@@ -114,7 +135,7 @@ export default function WorkloadPage() {
               className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
             >
               <option value="">Select active task…</option>
-              {tasks.filter((t) => !["DONE", "COMPLETED", "CANCELLED"].includes(t.status)).map((t) => (
+              {reassignable.map((t) => (
                 <option key={t.id} value={t.id}>{t.title}</option>
               ))}
             </select>
@@ -127,7 +148,7 @@ export default function WorkloadPage() {
               className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
             >
               <option value="">Select team member…</option>
-              {employees.map((e: any) => (
+              {employees.map((e) => (
                 <option key={e.userId} value={e.userId}>
                   {e.name} ({e.utilizationPct}% load)
                 </option>
@@ -146,8 +167,14 @@ export default function WorkloadPage() {
           <Button size="sm" className="h-8 text-xs" disabled={busy} onClick={handleReassign}>
             Reassign Task
           </Button>
+          {tasksFailed && (
+            <p className="sm:col-span-4 text-xs text-destructive flex items-center gap-1.5">
+              <AlertCircle className="h-3.5 w-3.5" /> The task list could not be loaded, so no tasks can be picked.
+            </p>
+          )}
         </CardContent>
       </Card>
+      )}
 
       {/* Team Capacity Table */}
       <Card>
@@ -160,6 +187,13 @@ export default function WorkloadPage() {
         <CardContent>
           {isLoading ? (
             <div className="py-8 text-center text-xs text-muted-foreground">Calculating workload…</div>
+          ) : isError ? (
+            <div role="alert" className="py-8 flex flex-col items-center gap-2 text-center">
+              <AlertCircle className="h-6 w-6 text-destructive" />
+              <p className="text-xs font-semibold">Could not load the workload summary</p>
+              <p className="text-xs text-muted-foreground">{errorMessage(error, "Please try again.")}</p>
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void refetch()}>Try again</Button>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
@@ -176,7 +210,7 @@ export default function WorkloadPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {employees.map((e: any, idx: number) => {
+                  {employees.map((e, idx) => {
                     const isUnassigned = e.activeAssignments === 0 && e.actualHours === 0;
                     const prevHasWork =
                       idx > 0 && (employees[idx - 1].activeAssignments > 0 || employees[idx - 1].actualHours > 0);

@@ -4,6 +4,7 @@ import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { useListClients, getListInvoicesQueryKey, getGetFinancialSummaryQueryKey, getListClientsQueryKey } from "@workspace/api-client-react";
+import type { Client } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,27 +15,24 @@ import { Textarea } from "@/components/ui/textarea";
 import { WriteWithAI } from "@/components/common/WriteWithAI";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Plus, Trash2, Receipt, ArrowLeft, IndianRupee, User, FileText, Download, Sheet,
+  Plus, Receipt, ArrowLeft, User, FileText, Download, Sheet,
 } from "lucide-react";
 import { exportInvoiceToExcel, exportInvoiceToCsv, exportInvoiceToPdf } from "@/lib/invoice-excel-export";
-import { computeTotals, resolveInterState, formatINR, formatNumber, amountInWords, currencySymbol, toNumber, hasCompanyState } from "@/lib/money";
+import { computeTotals, resolveInterState, formatINR, currencySymbol, toNumber, hasCompanyState } from "@/lib/money";
 import {
   COMPANY_GSTIN_WARNING, EMPTY_COMPANY, companyAddressLine, ensureCompanySettings, useCompanySettings,
 } from "@/hooks/use-company-settings";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { authHeaders, LineItem, BuilderForm } from "./invoice-helpers";
+import { LineItem, BuilderForm } from "./invoice-helpers";
+import { LineItemsCard, blankLine } from "./invoice-line-items-card";
+import { QuickAddClient } from "./quick-add-client";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { currentMonthIST, todayIST } from "@/lib/ist";
+import { monthLabel } from "@/lib/month-labels";
+import { CURRENCIES, currencyOptionLabel } from "@/lib/currencies";
+import type { InvoiceData } from "@/lib/pdf-print";
 
-const GST_RATE_PRESETS = [0, 5, 12, 18, 28];
-
-function blankLine(): LineItem {
-  return { description: "", hsnSac: "998361", taxPercent: 18, qty: 1, unitPrice: 0 };
-}
-
-/** Read the server's error message from a failed response. */
-async function responseError(res: Response, fallback: string): Promise<string> {
-  const body = await res.json().catch(() => null);
-  return (body && typeof body.error === "string" && body.error) || fallback;
-}
+interface SavedInvoiceResponse { number?: string; warnings?: Array<{ message?: string }> }
 
 export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editData?: Record<string, unknown> | null }) {
   const { user } = useAuth();
@@ -43,24 +41,12 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
   const canViewClients = canManageModule(user, "clients") || canManageModule(user, "invoices") || canManageModule(user, "finance");
   const canCreateClients = canManageModule(user, "clients") || user?.systemRole === "SUPER_ADMIN";
   const { data: clients } = useListClients(undefined, {
-    query: { enabled: canViewClients } as any,
+    query: { enabled: canViewClients } as never,
   });
   const { data: companyData } = useCompanySettings();
   const company = companyData ?? EMPTY_COMPANY;
   const [saving, setSaving] = useState(false);
   const [showNewClient, setShowNewClient] = useState(false);
-  const [creatingClient, setCreatingClient] = useState(false);
-  const [newClient, setNewClient] = useState({
-    companyName: "",
-    gstin: "",
-    billingAddress: "",
-    city: "",
-    state: "",
-    postalCode: "",
-    phone: "",
-    email: "",
-    panNumber: "",
-  });
   const [invoiceType, setInvoiceType] = useState<"TAX_INVOICE" | "PROFORMA">(
     ((editData?.invoiceType as string) === "PROFORMA" ? "PROFORMA" : "TAX_INVOICE")
   );
@@ -76,7 +62,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
     : [];
   const defaults: BuilderForm = {
     invoiceNumber: (editData?.number as string) ?? "",
-    invoiceDate: (editData?.invoiceDate as string) ?? new Date().toISOString().split("T")[0],
+    invoiceDate: (editData?.invoiceDate as string) ?? todayIST(),
     dueDate: (editData?.dueDate as string) ?? "",
     currency: (editData?.currency as string) ?? "INR",
     gstType: (editData?.gstType as string) ?? "CGST_SGST",
@@ -107,17 +93,10 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
     let isCancelled = false;
     async function fetchNextNumber() {
       try {
-        const res = await fetch(`/api/invoices/next-number?type=${invoiceType}`, {
-          headers: authHeaders(),
-        });
-        if (res.ok && !isCancelled) {
-          const data = await res.json();
-          if (data.nextNumber) {
-            setValue("invoiceNumber", data.nextNumber);
-          }
-        }
-      } catch (err) {
-        console.error("Failed to fetch next invoice number", err);
+        const data = await apiJson<{ nextNumber?: string }>(`/api/invoices/next-number?type=${invoiceType}`);
+        if (!isCancelled && data?.nextNumber) setValue("invoiceNumber", data.nextNumber);
+      } catch {
+        // just a suggestion: the server allocates the real number on save
       }
     }
     fetchNextNumber();
@@ -160,16 +139,16 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
   };
 
   /** The invoice as the print and export code expects it (no id, so totals are computed live). */
-  function currentInvoiceData(): any {
-    const activeClient: any = (clients ?? []).find(c => c.id === watched.clientId);
+  function currentInvoiceData(): InvoiceData {
+    const activeClient = (clients ?? []).find(c => c.id === watched.clientId);
     return {
-      number: watched.invoiceNumber || (editData as any)?.number || undefined,
+      number: watched.invoiceNumber || (editData?.number as string | undefined) || undefined,
       invoiceType,
       invoiceDate: watched.invoiceDate,
       dueDate: watched.dueDate,
       currency,
       gstType: interState ? "IGST" : "CGST_SGST",
-      clientName: activeClient?.companyName || (editData as any)?.clientName,
+      clientName: activeClient?.companyName || (editData?.clientName as string | undefined),
       billingAddress: watched.clientAddress || activeClient?.billingAddress,
       clientCity: watched.clientCity || activeClient?.city,
       clientState: watched.clientState || activeClient?.state,
@@ -209,6 +188,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
   }
 
   async function onSubmit(data: BuilderForm, intent: "draft" | "issue" = "issue") {
+    if (saving) return;
     const problems = validate(data);
     if (problems.length > 0) {
       toast.error(problems[0], { description: problems.length > 1 ? `${problems.length - 1} more to fix.` : undefined });
@@ -243,11 +223,9 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
     if (intent === "draft") payload.status = "DRAFT";
     else if (!editData) payload.status = "SENT";
     try {
-      const url = editData ? `/api/invoices/${(editData as Record<string, string>).id}` : "/api/invoices";
+      const url = editData ? `/api/invoices/${encodeURIComponent(String(editData.id))}` : "/api/invoices";
       const method = editData ? "PATCH" : "POST";
-      const res = await fetch(url, { method, headers: authHeaders(true), body: JSON.stringify(payload) });
-      if (!res.ok) throw new Error(await responseError(res, "Failed to save invoice"));
-      const saved = await res.json().catch(() => null);
+      const saved = await apiJson<SavedInvoiceResponse | undefined>(url, { method, body: payload });
       if (saved?.number && data.invoiceNumber && saved.number !== data.invoiceNumber) {
         toast.info(`Invoice number ${data.invoiceNumber} was already taken: saved as ${saved.number}.`);
       }
@@ -262,19 +240,46 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
       qc.invalidateQueries({ queryKey: getGetFinancialSummaryQueryKey() });
       qc.invalidateQueries({ queryKey: getListClientsQueryKey() });
       onBack();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to save invoice");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to save invoice"));
     } finally { setSaving(false); }
   }
 
   /** Run an export, wait for it, and only then report success (or the real error). */
-  async function runExport(label: string, fn: (inv: any, c: typeof company) => Promise<void>) {
+  async function runExport(label: string, fn: (inv: InvoiceData, c: typeof company) => Promise<unknown>) {
     try {
       const c = await ensureCompanySettings(qc);
-      await fn(currentInvoiceData(), c);
+      // `false` = the browser blocked the print window (a toast already says so)
+      if ((await fn(currentInvoiceData(), c)) === false) return;
       toast.success(`${label} ready`);
-    } catch (err: any) {
-      toast.error(err?.message || `Could not create the ${label}`);
+    } catch (err) {
+      toast.error(errorMessage(err, `Could not create the ${label}`));
+    }
+  }
+
+  /** Copy a directory client's billing details into the form (and, for retainer clients, the retainer line). */
+  function applyClient(selected: Client, announce = false) {
+    setValue("clientPhone", selected.phone || "");
+    setValue("clientEmail", selected.email || "");
+    setValue("clientGstin", selected.gstin || "");
+    setValue("clientAddress", selected.billingAddress || "");
+    setValue("clientCity", selected.city || "");
+    setValue("clientState", selected.state || "");
+    setValue("clientPostalCode", selected.postalCode || "");
+    setValue("clientPan", selected.panNumber || "");
+    if (!announce) return;
+    const ret = Number(selected.monthlyRetainer);
+    if (ret > 0) {
+      setValue("lineItems", [{
+        description: `Digital Marketing & Social Media Retainer - ${monthLabel(currentMonthIST())}`,
+        hsnSac: "998361",
+        taxPercent: 18,
+        qty: 1,
+        unitPrice: ret,
+      }]);
+      toast.success(`Auto-filled ${selected.companyName} retainer (${formatINR(ret)}) with SAC 998361!`);
+    } else {
+      toast.success(`Auto-filled ${selected.companyName} billing details!`);
     }
   }
 
@@ -335,11 +340,11 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
         <WriteWithAI
           context="invoice"
           onFill={(fields) => {
-            if (fields.currency) setValue("currency", fields.currency, { shouldDirty: true });
-            if (fields.notes) setValue("notes", fields.notes, { shouldDirty: true });
-            if (fields.termsAndConditions) setValue("termsAndConditions", fields.termsAndConditions, { shouldDirty: true });
+            if (typeof fields.currency === "string" && fields.currency) setValue("currency", fields.currency, { shouldDirty: true });
+            if (typeof fields.notes === "string" && fields.notes) setValue("notes", fields.notes, { shouldDirty: true });
+            if (typeof fields.termsAndConditions === "string" && fields.termsAndConditions) setValue("termsAndConditions", fields.termsAndConditions, { shouldDirty: true });
             if (Array.isArray(fields.lineItems) && fields.lineItems.length > 0) {
-              setValue("lineItems", fields.lineItems.map((l: any) => ({
+              setValue("lineItems", (fields.lineItems as Array<Record<string, unknown>>).map((l) => ({
                 description: String(l.description ?? ""),
                 hsnSac: String(l.hsnSac ?? ""),
                 qty: toNumber(l.qty, 1),
@@ -406,10 +411,11 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                   <Select value={field.value} onValueChange={field.onChange}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="INR">INR — ₹ Indian Rupee</SelectItem>
-                      <SelectItem value="USD">USD — $ US Dollar</SelectItem>
-                      <SelectItem value="EUR">EUR — € Euro</SelectItem>
-                      <SelectItem value="GBP">GBP — £ British Pound</SelectItem>
+                      {CURRENCIES.map((c) => (
+
+                        <SelectItem key={c.code} value={c.code}>{currencyOptionLabel(c)}</SelectItem>
+
+                      ))}
                     </SelectContent>
                   </Select>
                 )} />
@@ -509,115 +515,14 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                       )}
                     </div>
                     {showNewClient && (
-                      <div className="p-3.5 rounded-lg border border-primary/30 bg-primary/5 space-y-2.5 my-2">
-                        <div className="text-xs font-semibold text-primary">Quick Add Client (Auto-fills & Saves to Directory)</div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <Input
-                            placeholder="Company / Client Name *"
-                            value={newClient.companyName}
-                            onChange={(e) => setNewClient((p) => ({ ...p, companyName: e.target.value }))}
-                            className="text-xs h-8"
-                          />
-                          <Input
-                            placeholder="Client GSTIN (if registered)"
-                            value={newClient.gstin}
-                            onChange={(e) => setNewClient((p) => ({ ...p, gstin: e.target.value }))}
-                            className="text-xs h-8 font-mono"
-                          />
-                          <Input
-                            placeholder="Billing Address"
-                            value={newClient.billingAddress}
-                            onChange={(e) => setNewClient((p) => ({ ...p, billingAddress: e.target.value }))}
-                            className="text-xs h-8 sm:col-span-2"
-                          />
-                          <Input
-                            placeholder="City"
-                            value={newClient.city}
-                            onChange={(e) => setNewClient((p) => ({ ...p, city: e.target.value }))}
-                            className="text-xs h-8"
-                          />
-                          <Input
-                            placeholder="State (as on GST registration)"
-                            value={newClient.state}
-                            onChange={(e) => setNewClient((p) => ({ ...p, state: e.target.value }))}
-                            className="text-xs h-8"
-                          />
-                          <Input
-                            placeholder="PIN Code"
-                            value={newClient.postalCode}
-                            onChange={(e) => setNewClient((p) => ({ ...p, postalCode: e.target.value }))}
-                            className="text-xs h-8"
-                          />
-                          <Input
-                            placeholder="Phone"
-                            value={newClient.phone}
-                            onChange={(e) => setNewClient((p) => ({ ...p, phone: e.target.value }))}
-                            className="text-xs h-8"
-                          />
-                          <Input
-                            placeholder="Email"
-                            value={newClient.email}
-                            onChange={(e) => setNewClient((p) => ({ ...p, email: e.target.value }))}
-                            className="text-xs h-8"
-                          />
-                          <Input
-                            placeholder="PAN (Optional)"
-                            value={newClient.panNumber}
-                            onChange={(e) => setNewClient((p) => ({ ...p, panNumber: e.target.value }))}
-                            className="text-xs h-8 font-mono"
-                          />
-                        </div>
-                        <div className="flex justify-end gap-2">
-                          <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setShowNewClient(false)}>
-                            Cancel
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            className="h-7 text-xs"
-                            disabled={creatingClient || !newClient.companyName.trim()}
-                            onClick={async () => {
-                              setCreatingClient(true);
-                              try {
-                                const res = await fetch("/api/clients", {
-                                  method: "POST",
-                                  headers: { "Content-Type": "application/json", ...authHeaders() },
-                                  body: JSON.stringify({
-                                    ...newClient,
-                                    companyName: newClient.companyName.trim(),
-                                    status: "ACTIVE",
-                                    category: "ONE_TIME",
-                                  }),
-                                });
-                                if (!res.ok) {
-                                  const err = await res.json().catch(() => ({}));
-                                  throw new Error(err.error || "Failed to add client");
-                                }
-                                const created = await res.json();
-                                await qc.invalidateQueries({ queryKey: getListClientsQueryKey() });
-                                setValue("clientId", created.id);
-                                setValue("clientPhone", created.phone || "");
-                                setValue("clientEmail", created.email || "");
-                                setValue("clientGstin", created.gstin || "");
-                                setValue("clientAddress", created.billingAddress || "");
-                                setValue("clientCity", created.city || "");
-                                setValue("clientState", created.state || "");
-                                setValue("clientPostalCode", created.postalCode || "");
-                                setValue("clientPan", created.panNumber || "");
-                                setShowNewClient(false);
-                                setNewClient({ companyName: "", gstin: "", billingAddress: "", city: "", state: "", postalCode: "", phone: "", email: "", panNumber: "" });
-                                toast.success(`✨ Client "${created.companyName}" saved & auto-filled!`);
-                              } catch (err: any) {
-                                toast.error(err?.message || "Failed to create client");
-                              } finally {
-                                setCreatingClient(false);
-                              }
-                            }}
-                          >
-                            {creatingClient ? "Saving…" : "Save & Select Client"}
-                          </Button>
-                        </div>
-                      </div>
+                      <QuickAddClient
+                        onClose={() => setShowNewClient(false)}
+                        onCreated={(created) => {
+                          applyClient(created);
+                          setValue("clientId", created.id);
+                          setShowNewClient(false);
+                        }}
+                      />
                     )}
                     <Controller control={control} name="clientId" render={({ field }) => (
                       <Select
@@ -625,32 +530,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                         onValueChange={(val) => {
                           field.onChange(val);
                           const selected = (clients ?? []).find(c => c.id === val);
-                          if (selected) {
-                            setValue("clientPhone", selected.phone || "");
-                            setValue("clientEmail", selected.email || "");
-                            setValue("clientGstin", (selected as any).gstin || "");
-                            setValue("clientAddress", (selected as any).billingAddress || (selected as any).address || "");
-                            setValue("clientCity", (selected as any).city || "");
-                            setValue("clientState", (selected as any).state || "");
-                            setValue("clientPostalCode", (selected as any).postalCode || "");
-                            setValue("clientPan", (selected as any).panNumber || "");
-
-                            if ((selected as any).monthlyRetainer) {
-                              const ret = Number((selected as any).monthlyRetainer);
-                              if (ret > 0) {
-                                setValue("lineItems", [{
-                                  description: `Digital Marketing & Social Media Retainer - ${new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })}`,
-                                  hsnSac: "998361",
-                                  taxPercent: 18,
-                                  qty: 1,
-                                  unitPrice: ret,
-                                }]);
-                                toast.success(`✨ Auto-filled ${selected.companyName} retainer (${formatINR(ret)}) with SAC 998361!`);
-                              }
-                            } else {
-                              toast.success(`✨ Auto-filled ${selected.companyName} billing details!`);
-                            }
-                          }
+                          if (selected) applyClient(selected, true);
                         }}
                       >
                         <SelectTrigger className="font-medium text-sm h-10"><SelectValue placeholder="Choose a client from directory…" /></SelectTrigger>
@@ -720,231 +600,19 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
             </div>
           </CardContent>
         </Card>
-        {/* Line Items: every line is saved, previewed, printed and exported (no row limit) */}
-        <Card>
-          <CardContent className="p-5">
-            {linesLocked && (
-              <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                This invoice is issued, so its lines, discount and tax cannot be edited. To change them, cancel it (with a reason) and issue a new invoice.
-              </div>
-            )}
-            <fieldset disabled={linesLocked} className="m-0 min-w-0 border-0 p-0">
-            <div className="flex items-center justify-between mb-4 pb-2 border-b border-border">
-              <div className="flex items-center gap-2">
-                <span className="text-primary"><IndianRupee className="h-4 w-4" /></span>
-                <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Line Items (Services)</h3>
-              </div>
-              <span className="text-xs text-muted-foreground">
-                {fields.length} {fields.length === 1 ? "line" : "lines"} • Tax is calculated per line on the value after discount
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-xs text-muted-foreground font-semibold">
-                    <th className="text-left py-2 pr-2 w-8">#</th>
-                    <th className="text-left py-2 pr-2 min-w-[220px]">Description *</th>
-                    <th className="text-left py-2 pr-2 w-28">HSN / SAC</th>
-                    <th className="text-right py-2 pr-2 w-20">Qty *</th>
-                    <th className="text-right py-2 pr-2 w-28">Rate ({s}) *</th>
-                    <th className="text-right py-2 pr-2 w-20">Tax % *</th>
-                    <th className="text-right py-2 pr-2 w-28">Amount ({s})</th>
-                    {isIGST ? (
-                      <th className="text-right py-2 pr-2 w-24">IGST</th>
-                    ) : (
-                      <>
-                        <th className="text-right py-2 pr-2 w-24">CGST</th>
-                        <th className="text-right py-2 pr-2 w-24">SGST</th>
-                      </>
-                    )}
-                    <th className="text-right py-2 pr-2 w-28">Total ({s})</th>
-                    <th className="w-8" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {fields.map((field, idx) => {
-                    const calc = totals.lines[idx];
-                    return (
-                      <tr key={field.id} className="align-middle">
-                        <td className="py-2.5 pr-2 text-muted-foreground text-xs font-semibold">{idx + 1}</td>
-                        <td className="py-2.5 pr-2">
-                          <Input
-                            {...register(`lineItems.${idx}.description`)}
-                            placeholder="e.g. Social media management, May"
-                            className="text-xs h-9 min-w-[200px]"
-                          />
-                        </td>
-                        <td className="py-2.5 pr-2">
-                          <Input
-                            {...register(`lineItems.${idx}.hsnSac`)}
-                            placeholder="998361"
-                            className="text-xs h-9 font-mono"
-                          />
-                        </td>
-                        <td className="py-2.5 pr-2">
-                          <Input
-                            type="number"
-                            step="any"
-                            min={0}
-                            {...register(`lineItems.${idx}.qty`, { valueAsNumber: true })}
-                            className="text-xs h-9 font-mono text-right"
-                          />
-                        </td>
-                        <td className="py-2.5 pr-2">
-                          <Input
-                            type="number"
-                            step="any"
-                            min={0}
-                            placeholder="0.00"
-                            {...register(`lineItems.${idx}.unitPrice`, { valueAsNumber: true })}
-                            className="text-xs h-9 font-mono text-right font-medium"
-                          />
-                        </td>
-                        <td className="py-2.5 pr-2">
-                          <Input
-                            type="number"
-                            step="any"
-                            min={0}
-                            max={100}
-                            list="gst-rate-presets"
-                            {...register(`lineItems.${idx}.taxPercent`, { valueAsNumber: true })}
-                            className="text-xs h-9 font-mono text-right"
-                          />
-                        </td>
-                        <td className="py-2.5 pr-2 text-right text-xs font-mono">
-                          {formatNumber(calc?.lineSubtotal ?? 0)}
-                        </td>
-                        {isIGST ? (
-                          <td className="py-2.5 pr-2 text-right text-xs font-mono text-blue-600 font-medium">
-                            {formatNumber(calc?.igst ?? 0)}
-                          </td>
-                        ) : (
-                          <>
-                            <td className="py-2.5 pr-2 text-right text-xs font-mono text-emerald-600 font-medium">
-                              {formatNumber(calc?.cgst ?? 0)}
-                            </td>
-                            <td className="py-2.5 pr-2 text-right text-xs font-mono text-emerald-600 font-medium">
-                              {formatNumber(calc?.sgst ?? 0)}
-                            </td>
-                          </>
-                        )}
-                        <td className="py-2.5 pr-2 text-right text-xs font-bold font-mono">
-                          {formatNumber(calc?.total ?? 0)}
-                        </td>
-                        <td className="py-2.5">
-                          {fields.length > 1 && (
-                            <button
-                              type="button"
-                              className="text-muted-foreground hover:text-destructive p-1 rounded transition-colors"
-                              onClick={() => remove(idx)}
-                              title="Remove item"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <datalist id="gst-rate-presets">
-                {GST_RATE_PRESETS.map((r) => <option key={r} value={r} />)}
-              </datalist>
-            </div>
-
-            <div className="mt-4 flex items-center justify-between flex-wrap gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="gap-1.5 text-xs font-medium"
-                onClick={() => append(blankLine())}
-              >
-                <Plus className="h-3.5 w-3.5" /> Add Another Service Item
-              </Button>
-
-              <div className="flex items-center gap-2">
-                <Label className="text-xs text-muted-foreground shrink-0">Discount (Optional):</Label>
-                <Input
-                  {...register("discount", { valueAsNumber: true })}
-                  type="number"
-                  step="any"
-                  min={0}
-                  placeholder="0"
-                  className="w-24 text-xs h-8"
-                />
-                <Controller
-                  control={control}
-                  name="discountType"
-                  render={({ field }) => (
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <SelectTrigger className="w-28 h-8 text-xs"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="FIXED">Fixed ({s})</SelectItem>
-                        <SelectItem value="PERCENT">Percent (%)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-              </div>
-            </div>
-
-            {/* Live preview. The server recalculates and stores the final totals on save. */}
-            <div className="mt-6 pt-4 border-t border-border flex justify-end">
-              <div className="w-full max-w-sm space-y-2 text-sm bg-muted/20 p-4 rounded-xl border border-border">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-muted-foreground">Subtotal</span>
-                  <span className="font-mono font-medium">{formatINR(totals.subtotal, { currency })}</span>
-                </div>
-
-                {discountAmt > 0 && (
-                  <>
-                    <div className="flex justify-between items-center text-xs text-destructive">
-                      <span>Discount (before tax)</span>
-                      <span className="font-mono">- {formatINR(discountAmt, { currency })}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-muted-foreground">Taxable Amount</span>
-                      <span className="font-mono font-medium">{formatINR(totals.taxable, { currency })}</span>
-                    </div>
-                  </>
-                )}
-
-                {isIGST ? (
-                  <div className="flex justify-between items-center text-xs text-blue-600">
-                    <span>Integrated Tax (IGST{rateLabel(false)})</span>
-                    <span className="font-mono font-medium">{formatINR(totals.igst, { currency })}</span>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex justify-between items-center text-xs text-emerald-600">
-                      <span>Central Tax (CGST{rateLabel(true)})</span>
-                      <span className="font-mono font-medium">{formatINR(totals.cgst, { currency })}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-xs text-emerald-600">
-                      <span>State Tax (SGST{rateLabel(true)})</span>
-                      <span className="font-mono font-medium">{formatINR(totals.sgst, { currency })}</span>
-                    </div>
-                  </>
-                )}
-
-                <div className="flex justify-between items-center font-bold border-t border-border pt-2 text-base">
-                  <span className="text-foreground">Total ({currency})</span>
-                  <span className="font-mono text-primary text-lg">{formatINR(grandTotal, { currency })}</span>
-                </div>
-                {grandTotal > 0 && (
-                  <div className="text-xs text-muted-foreground italic pt-2 border-t border-dashed border-border/70">
-                    <span className="font-semibold text-foreground/80 not-italic">In Words: </span>
-                    {amountInWords(grandTotal, currency)}
-                  </div>
-                )}
-              </div>
-            </div>
-            </fieldset>
-          </CardContent>
-        </Card>
+        <LineItemsCard
+          register={register}
+          control={control}
+          fields={fields}
+          append={append}
+          remove={remove}
+          totals={totals}
+          isIGST={isIGST}
+          linesLocked={linesLocked}
+          currency={currency}
+          s={s}
+          rateLabel={rateLabel}
+        />
 
         {/* Notes & Terms (Signature/Stamp is built into 14_Invoice_Format.xlsx) */}
         <Card>
@@ -955,7 +623,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                 <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Notes & Terms</h3>
               </div>
               <span className="text-xs text-muted-foreground">
-                Official AGENCY OS stamp & signature from <code className="font-mono">14_Invoice_Format.xlsx</code> are applied automatically.
+                Printed on the invoice below the line items.
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

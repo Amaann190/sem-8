@@ -17,12 +17,15 @@ import {
   usersTable,
   workflowOutboxTable,
 } from "@workspace/db/schema";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { callLocalAi, getAiSettings } from "./aiProvider";
 import { rankEmployeesForDeliverable } from "./employeeIntelligenceService";
 import { isManagerRole } from "../../middleware/auth";
 import { calculateDailyOpsData } from "../../services/dailyOpsReportService";
 import { NotificationService } from "../../services/notificationService";
+import { createError } from "../../middleware/errorHandler";
+import { logger } from "../../lib/logger";
+import { addDays, istDate, monthIST, todayIST } from "../../lib/ist";
 
 export interface OrchestratorInput {
   channel: "DASHBOARD" | "TELEGRAM" | "WHATSAPP";
@@ -251,10 +254,9 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
     if (!isHumanManager(input.userRole)) {
       replyText = "⛔ Finance metrics are restricted to authorized Management roles.";
     } else {
-      const now = new Date();
-      const monthPrefix = now.toISOString().slice(0, 7);
+      const monthPrefix = monthIST();
       const invs = await db.select().from(invoicesTable).where(isNull(invoicesTable.deletedAt));
-      const monthInvs = invs.filter((i) => String(i.invoiceDate || i.createdAt?.toISOString() || "").startsWith(monthPrefix));
+      const monthInvs = invs.filter((i) => String(i.invoiceDate || (i.createdAt ? istDate(i.createdAt) : "")).startsWith(monthPrefix));
       const total = monthInvs.reduce((s, i) => s + (Number(i.total) || 0), 0);
       replyText = `💰 Billing for ${monthPrefix}: ₹${total.toLocaleString("en-IN")} across ${monthInvs.length} invoice(s).`;
     }
@@ -321,9 +323,7 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
           .returning();
 
         const itemsToInsert: any[] = [];
-        const baseDue = new Date();
-        baseDue.setDate(baseDue.getDate() + 3);
-        const defaultDueStr = baseDue.toISOString().slice(0, 10);
+        const defaultDueStr = addDays(todayIST(), 3);
 
         for (let i = 1; i <= reels; i++) {
           const picked = topReelEditors[(i - 1) % Math.max(1, topReelEditors.length)];
@@ -444,19 +444,19 @@ export async function approveAndExecuteBatch(params: {
 }) {
   const settings = await getAiSettings();
   if (settings.killSwitchEnabled) {
-    throw new Error("AI Kill Switch is active: execution is locked.");
+    throw createError("AI Kill Switch is active: execution is locked.", 423);
   }
   if (!isHumanManager(params.approverRole)) {
-    throw new Error("Forbidden: Only authorized human Managers or Owners can approve AI batches.");
+    throw createError("Forbidden: Only authorized human Managers or Owners can approve AI batches.", 403);
   }
 
   const [batch] = await db
     .select()
     .from(aiActionBatchesTable)
     .where(eq(aiActionBatchesTable.id, params.batchId));
-  if (!batch) throw new Error("AI Action Batch not found");
+  if (!batch) throw createError("AI Action Batch not found", 404);
   if (batch.shadowMode || batch.status === "SHADOW_LOGGED") {
-    throw new Error("Shadow Mode batches are read-only observations and cannot be executed.");
+    throw createError("Shadow Mode batches are read-only observations and cannot be executed.", 409);
   }
   if (batch.status === "EXECUTED") {
     const [existingExec] = await db
@@ -470,7 +470,7 @@ export async function approveAndExecuteBatch(params: {
     };
   }
   if (batch.status !== "PENDING_APPROVAL") {
-    throw new Error(`Batch cannot be approved from status ${batch.status}`);
+    throw createError(`Batch cannot be approved from status ${batch.status}`, 409);
   }
 
   const items = await db
@@ -482,14 +482,33 @@ export async function approveAndExecuteBatch(params: {
   const execKey = `exec-${batch.id}-v${batch.version}`;
 
   const createdTaskIds: string[] = [];
+  // What this call created: its own outbox keys and the real assignees (after overrides), for the notifications.
+  const outboxKeys: string[] = [];
+  const assigned: Array<{ assigneeId: string; title: string }> = [];
+  let replayedInsideTx = false;
 
   await db.transaction(async (tx) => {
+    // Lock the batch and re-read its status: two concurrent approvals serialise here, the second one replays.
+    const [locked] = await tx
+      .select({ status: aiActionBatchesTable.status })
+      .from(aiActionBatchesTable)
+      .where(eq(aiActionBatchesTable.id, batch.id))
+      .for("update");
+    if (!locked || locked.status !== "PENDING_APPROVAL") {
+      if (locked?.status === "EXECUTED") {
+        replayedInsideTx = true;
+        return;
+      }
+      throw createError(`Batch cannot be approved from status ${locked?.status ?? "(missing)"}`, 409);
+    }
+
     // Check idempotency inside transaction
     const [existingExec] = await tx
       .select()
       .from(aiExecutionsTable)
       .where(eq(aiExecutionsTable.idempotencyKey, execKey));
     if (existingExec && existingExec.status === "COMPLETED") {
+      replayedInsideTx = true;
       return;
     }
 
@@ -518,7 +537,7 @@ export async function approveAndExecuteBatch(params: {
       if (finalAssigneeId) {
         const [u] = await tx.select({ id: usersTable.id, isActive: usersTable.isActive }).from(usersTable).where(eq(usersTable.id, finalAssigneeId));
         if (!u || !u.isActive) {
-          throw new Error(`Assignee ${finalAssigneeId} is inactive or missing`);
+          throw createError(`Assignee ${finalAssigneeId} is inactive or missing`, 400);
         }
       }
 
@@ -563,6 +582,9 @@ export async function approveAndExecuteBatch(params: {
         .where(eq(aiActionBatchItemsTable.id, item.id));
 
       if (finalAssigneeId) {
+        const outboxKey = `outbox-${execKey}-${newTask.id}`;
+        outboxKeys.push(outboxKey);
+        assigned.push({ assigneeId: finalAssigneeId, title: item.title });
         await tx.insert(workflowOutboxTable).values({
           id: crypto.randomUUID(),
           eventType: "AI_TASK_ASSIGNED",
@@ -570,7 +592,7 @@ export async function approveAndExecuteBatch(params: {
           entityId: newTask.id,
           payload: { taskId: newTask.id, assigneeId: finalAssigneeId, title: newTask.title, batchCode: batch.batchCode },
           status: "PENDING",
-          idempotencyKey: `outbox-${execKey}-${newTask.id}`,
+          idempotencyKey: outboxKey,
         });
       }
     }
@@ -615,28 +637,39 @@ export async function approveAndExecuteBatch(params: {
     });
   });
 
-  // Best-effort outbox notifications (failure never rolls back executed tasks)
+  if (replayedInsideTx) {
+    const [existingExec] = await db.select().from(aiExecutionsTable).where(eq(aiExecutionsTable.batchId, batch.id));
+    return { batch, createdTaskIds: existingExec?.createdTaskIds || [], idempotentReplay: true };
+  }
+
+  // Best-effort outbox notifications (failure never rolls back executed tasks). Only THIS batch's rows are
+  // marked PROCESSED (review 5.2-13); rows of other batches that are still pending stay untouched.
   try {
-    for (const item of items) {
-      const assignee = item.approvedAssigneeId || item.recommendedAssigneeId;
-      if (assignee) {
-        await NotificationService.createNotification({
-          userId: assignee,
-          title: `🤖 New Production Task Assigned (${batch.batchCode})`,
-          message: item.title,
-          type: "TASK",
-          priority: "MEDIUM",
-          actionUrl: "/tasks",
-          createdBy: params.approverUserId,
-        });
-      }
+    for (const a of assigned) {
+      await NotificationService.createNotification({
+        userId: a.assigneeId,
+        title: `🤖 New Production Task Assigned (${batch.batchCode})`,
+        message: a.title,
+        type: "TASK",
+        priority: "MEDIUM",
+        actionUrl: "/tasks",
+        createdBy: params.approverUserId,
+      });
     }
-    await db
-      .update(workflowOutboxTable)
-      .set({ status: "PROCESSED", processedAt: new Date() })
-      .where(and(eq(workflowOutboxTable.status, "PENDING"), eq(workflowOutboxTable.eventType, "AI_TASK_ASSIGNED")));
-  } catch {
-    // Non-blocking notification
+    if (outboxKeys.length > 0) {
+      await db
+        .update(workflowOutboxTable)
+        .set({ status: "PROCESSED", processedAt: new Date() })
+        .where(
+          and(
+            eq(workflowOutboxTable.status, "PENDING"),
+            eq(workflowOutboxTable.eventType, "AI_TASK_ASSIGNED"),
+            inArray(workflowOutboxTable.idempotencyKey, outboxKeys),
+          ),
+        );
+    }
+  } catch (err) {
+    logger.warn({ err, batchId: batch.id }, "AI batch notifications failed after execution");
   }
 
   return { batchId: batch.id, createdTaskIds, idempotentReplay: false };
@@ -646,19 +679,21 @@ export async function approveAndExecuteBatch(params: {
  * Rollback an executed AI batch cleanly while preserving immutable audit history.
  */
 export async function rollbackBatchExecution(batchId: string, actorId: string, reason: string) {
-  const [batch] = await db
-    .select()
-    .from(aiActionBatchesTable)
-    .where(eq(aiActionBatchesTable.id, batchId));
-  if (!batch) throw new Error("Batch not found");
-  if (batch.status !== "EXECUTED") throw new Error("Only EXECUTED batches can be rolled back");
-
-  const items = await db
-    .select()
-    .from(aiActionBatchItemsTable)
-    .where(eq(aiActionBatchItemsTable.batchId, batchId));
-
   await db.transaction(async (tx) => {
+    // Lock the batch row and check the status inside the transaction (two rollbacks must not both run).
+    const [batch] = await tx.select().from(aiActionBatchesTable).where(eq(aiActionBatchesTable.id, batchId)).for("update");
+    if (!batch) throw createError("Batch not found", 404);
+    if (batch.status !== "EXECUTED") throw createError("Only EXECUTED batches can be rolled back", 409);
+
+    const items = await tx.select().from(aiActionBatchItemsTable).where(eq(aiActionBatchItemsTable.batchId, batchId));
+
+    // The real status of each task right now, so the audit trail does not claim every task was TODO.
+    const taskIds = items.map((it) => it.createdTaskId).filter((id): id is string => Boolean(id));
+    const tasks = taskIds.length
+      ? await tx.select({ id: tasksTable.id, status: tasksTable.status }).from(tasksTable).where(inArray(tasksTable.id, taskIds))
+      : [];
+    const previousStatus = new Map(tasks.map((t) => [t.id, t.status]));
+
     for (const it of items) {
       if (it.createdTaskId) {
         await tx
@@ -670,7 +705,7 @@ export async function rollbackBatchExecution(batchId: string, actorId: string, r
           taskId: it.createdTaskId,
           eventType: "STATUS_CHANGED",
           actorId,
-          fromStatus: "TODO",
+          fromStatus: previousStatus.get(it.createdTaskId) ?? null,
           toStatus: "CANCELLED",
           metadata: { rollbackBatchId: batchId, reason },
         });

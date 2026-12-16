@@ -5,7 +5,7 @@
  * Nothing issuer-related is hard-coded or cached in the browser.
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { getAuthToken } from "../lib/auth-session";
+import { apiJson } from "@/lib/api-fetch";
 
 export interface CompanySettings {
   legalName: string;
@@ -55,32 +55,12 @@ export function normalizeCompany(raw: unknown): CompanySettings {
   return out;
 }
 
-async function readError(res: Response, fallback: string): Promise<Error> {
-  const body = await res.json().catch(() => ({}));
-  return new Error((body && typeof body.error === "string" && body.error) || fallback);
-}
-
-function authInit(extra?: RequestInit): RequestInit {
-  const token = getAuthToken();
-  const headers: Record<string, string> = { ...(extra?.headers as Record<string, string> | undefined) };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return { ...extra, headers };
-}
-
 export async function fetchCompanySettings(): Promise<CompanySettings> {
-  const res = await fetch("/api/settings/company", authInit());
-  if (!res.ok) throw await readError(res, "Could not load company details");
-  return normalizeCompany(await res.json());
+  return normalizeCompany(await apiJson("/api/settings/company"));
 }
 
 export async function saveCompanySettings(values: CompanySettings): Promise<CompanySettings> {
-  const res = await fetch("/api/settings/company", authInit({
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(values),
-  }));
-  if (!res.ok) throw await readError(res, "Could not save company details");
-  return normalizeCompany(await res.json());
+  return normalizeCompany(await apiJson("/api/settings/company", { method: "PUT", body: values }));
 }
 
 export function useCompanySettings(options: { enabled?: boolean } = {}) {

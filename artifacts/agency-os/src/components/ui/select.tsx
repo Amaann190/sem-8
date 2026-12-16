@@ -4,16 +4,18 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "@/lib/utils"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
+// The value type stays `any`: call sites pass handlers typed for their own value (string, number, enum), and
+// `unknown` would reject them under strict function types.
 const Select = function Select({ children, ...props }: SelectPrimitive.Root.Props<any>) {
   const items = React.useMemo(() => {
-    const collected: Array<{ value: any; label: React.ReactNode }> = []
+    const collected: Array<{ value: unknown; label: React.ReactNode }> = []
 
     function traverse(child: React.ReactNode) {
       if (!child) return
 
       if (React.isValidElement(child)) {
-        const props = child.props as any
-        if (props && props.value !== undefined && 'children' in props) {
+        const props = child.props as { value?: unknown; children?: React.ReactNode } | null
+        if (props && props.value !== undefined && "children" in props) {
           collected.push({
             value: props.value,
             label: props.children,

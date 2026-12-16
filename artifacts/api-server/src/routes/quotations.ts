@@ -10,6 +10,8 @@ import { getCompanySettings } from "../lib/companySettings";
 import { allocateDocumentNumber, isUniqueViolation } from "../lib/documentNumbers";
 import { childRows, cleanText, extractItems, normalizeGstin, pickFields, requireIsoDate, runTotals } from "../lib/financeDocs";
 import { gstTypeWarnings, lineItemsJson, resolveGstType, round2, todayIST, toNumber, type DocumentTotals } from "../lib/money";
+import { validateBody } from "../middleware/validate";
+import { CreateQuotationBody, UpdateQuotationBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -164,7 +166,7 @@ router.get("/:id", requirePermission("quotations.view"), asyncHandler(async (req
   return res.json(row);
 }));
 
-router.post("/", requirePermission("quotations.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("quotations.create"), validateBody(CreateQuotationBody), asyncHandler(async (req, res) => {
   const body = req.body ?? {};
   validateLineItems(body, "Quotations");
   const fields = readFields(body);
@@ -201,7 +203,7 @@ router.post("/", requirePermission("quotations.create"), asyncHandler(async (req
   }
 }));
 
-router.patch("/:id", requirePermission("quotations.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("quotations.edit"), validateBody(UpdateQuotationBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid quotation ID format", 400);
   const body = req.body ?? {};

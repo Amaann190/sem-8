@@ -38,7 +38,7 @@ export const agencySettingsTable = pgTable("agency_settings", {
   bankAccountNumber: text("bank_account_number"),
   bankIfsc: text("bank_ifsc"),
   upiId: text("upi_id"),
-  updatedAt: timestamp("updated_at").defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
 });
 
 export const insertAgencySettingsSchema = createInsertSchema(agencySettingsTable);

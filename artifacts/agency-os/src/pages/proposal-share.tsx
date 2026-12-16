@@ -3,9 +3,43 @@ import { useRoute } from "wouter";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle2, IndianRupee, Sparkles, Building2, ShieldCheck, PenTool } from "lucide-react";
+import { CheckCircle2, Sparkles, ShieldCheck, PenTool } from "lucide-react";
+import { apiJson } from "@/lib/api-fetch";
+import { serverMessage } from "@/lib/server-error";
+import { formatINR } from "@/lib/money";
+
+interface PricingTier {
+  id: string;
+  name?: string;
+  description?: string;
+  price?: number | string | null;
+  features?: string[];
+}
+
+interface AddOn {
+  id: string;
+  name?: string;
+  description?: string;
+  price?: number | string | null;
+}
+
+/** What the public proposal endpoint returns (only the fields this page reads). */
+interface PublicProposal {
+  title?: string | null;
+  clientName?: string | null;
+  scope?: string | null;
+  scopeSummary?: string | null;
+  value?: number | string | null;
+  totalAmount?: number | string | null;
+  status?: string | null;
+  signedAt?: string | null;
+  signatureName?: string | null;
+  pricingTiers?: PricingTier[] | null;
+  optionalAddOns?: AddOn[] | null;
+  selectedTierId?: string | null;
+  selectedAddOnIds?: string[] | null;
+}
 
 export default function ProposalSharePage({ params: propParams }: { params?: { token?: string } } = {}) {
   const [, routeParams] = useRoute("/share/proposal/:token");
@@ -15,33 +49,36 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
   const token = propParams?.token || routeParams?.token || queryToken;
 
   const [loading, setLoading] = useState(true);
-  const [proposal, setProposal] = useState<any>(null);
+  const [proposal, setProposal] = useState<PublicProposal | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [selectedTierId, setSelectedTierId] = useState<string>("standard");
+  const [selectedTierId, setSelectedTierId] = useState<string>("");
   const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>([]);
   const [signerName, setSignerName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [signedSuccess, setSignedSuccess] = useState(false);
 
   useEffect(() => {
-    if (!token) return;
-    fetch(`/api/public/proposals/${encodeURIComponent(token)}`)
-      .then(async (res) => {
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Proposal not found or expired");
-        }
-        return res.json();
-      })
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    apiJson<PublicProposal>(`/api/public/proposals/${encodeURIComponent(token)}`)
       .then((data) => {
+        if (cancelled) return;
         setProposal(data);
         if (data.selectedTierId) setSelectedTierId(data.selectedTierId);
-        if (data.selectedAddOnIds) setSelectedAddOnIds(data.selectedAddOnIds);
-        if (data.status === "ACCEPTED" || data.signedAt) setSignedSuccess(true);
+        if (Array.isArray(data.selectedAddOnIds)) setSelectedAddOnIds(data.selectedAddOnIds);
+        if (data.status === "ACCEPTED" || data.status === "APPROVED" || data.signedAt) setSignedSuccess(true);
       })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+      .catch((err: unknown) => {
+        if (!cancelled) setError(serverMessage(err, "Proposal not found or expired"));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
   }, [token]);
 
   if (loading) {
@@ -69,31 +106,24 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
     );
   }
 
-  const tiers = proposal.pricingTiers && proposal.pricingTiers.length > 0
-    ? proposal.pricingTiers
-    : [
-        {
-          id: "standard",
-          name: "Growth Retainer",
-          price: Number(proposal.value ?? proposal.totalAmount) || 0,
-          description: "Full-service social media, monthly shoots & performance ads management.",
-          features: ["12 High-Impact Reels", "8 Carousels & Infographics", "Monthly On-Site Shoot", "Paid Ads Campaign Optimization"],
-        },
-      ];
+  // Only tiers and add-ons that exist on the proposal are offered. When it has no tiers, one summary card shows
+  // the proposal value and no tier id is sent (the server rejects an id it does not know).
+  const serverTiers: PricingTier[] = Array.isArray(proposal.pricingTiers) ? proposal.pricingTiers : [];
+  const hasRealTiers = serverTiers.length > 0;
+  const tiers: PricingTier[] = hasRealTiers
+    ? serverTiers
+    : [{ id: "proposal-value", name: proposal.title || "Proposed engagement", price: Number(proposal.value ?? proposal.totalAmount) || 0 }];
+  const addOns: AddOn[] = Array.isArray(proposal.optionalAddOns) ? proposal.optionalAddOns : [];
 
-  const addOns = proposal.optionalAddOns || [
-    { id: "influencer", name: "Influencer Whitelisting Rights", price: 15000, description: "Run ads directly through creator handles for 2x CTR" },
-    { id: "landing-page", name: "Conversion Landing Page Redesign", price: 25000, description: "High-speed mobile funnel design & copy" },
-  ];
-
-  const activeTier = tiers.find((t: any) => t.id === selectedTierId) || tiers[0];
+  const activeTier = tiers.find((t) => t.id === selectedTierId) || tiers[0];
   const tierPrice = activeTier ? Number(activeTier.price) || 0 : 0;
   const addOnsTotal = addOns
-    .filter((a: any) => selectedAddOnIds.includes(a.id))
-    .reduce((sum: number, a: any) => sum + (Number(a.price) || 0), 0);
+    .filter((a) => selectedAddOnIds.includes(a.id))
+    .reduce((sum, a) => sum + (Number(a.price) || 0), 0);
   const totalInvestment = tierPrice + addOnsTotal;
 
   const handleAccept = async () => {
+    if (submitting) return;
     if (!signerName.trim()) {
       toast.error("Please enter your legal full name to sign this agreement");
       return;
@@ -101,25 +131,19 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
 
     try {
       setSubmitting(true);
-      const res = await fetch(`/api/public/proposals/${encodeURIComponent(token ?? "")}/accept`, {
+      await apiJson(`/api/public/proposals/${encodeURIComponent(token ?? "")}/accept`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          selectedTierId,
+        body: {
+          ...(hasRealTiers && activeTier ? { selectedTierId: activeTier.id } : {}),
           selectedAddOnIds,
           signatureName: signerName.trim(),
-        }),
+        },
       });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to sign proposal");
-      }
 
       setSignedSuccess(true);
       toast.success("Proposal successfully signed and verified!");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to accept proposal");
+    } catch (err: unknown) {
+      toast.error(serverMessage(err, "Failed to accept proposal"));
     } finally {
       setSubmitting(false);
     }
@@ -163,12 +187,16 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
             <Sparkles className="h-4 w-4 text-primary" /> Select Retainer Tier
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {tiers.map((tier: any) => {
-              const isSelected = selectedTierId === tier.id;
+            {tiers.map((tier) => {
+              const isSelected = activeTier?.id === tier.id;
               return (
                 <div
                   key={tier.id}
+                  role="button"
+                  tabIndex={signedSuccess ? -1 : 0}
+                  aria-pressed={isSelected}
                   onClick={() => !signedSuccess && setSelectedTierId(tier.id)}
+                  onKeyDown={(e) => { if (!signedSuccess && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSelectedTierId(tier.id); } }}
                   className={`p-5 rounded-2xl border-2 transition-all cursor-pointer ${
                     isSelected
                       ? "border-primary bg-primary/[0.03] shadow-md ring-2 ring-primary/20"
@@ -186,14 +214,13 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
                   </div>
                   <div className="mt-4 pt-3 border-t border-border flex items-baseline gap-1">
                     <span className="text-2xl font-black font-heading flex items-center">
-                      <IndianRupee className="h-5 w-5" />
-                      {(Number(tier.price) || 0).toLocaleString("en-IN")}
+                      {formatINR(Number(tier.price) || 0, { decimals: 0 })}
                     </span>
                     <span className="text-xs text-muted-foreground">/ month</span>
                   </div>
-                  {tier.features && (
+                  {Array.isArray(tier.features) && tier.features.length > 0 && (
                     <ul className="mt-3 space-y-1.5 text-xs text-muted-foreground">
-                      {tier.features.map((f: string, i: number) => (
+                      {tier.features.map((f, i) => (
                         <li key={i} className="flex items-center gap-2">
                           <span className="text-primary font-bold">✓</span> {f}
                         </li>
@@ -211,11 +238,20 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
           <div className="space-y-4">
             <h2 className="text-lg font-bold">Optional Accelerators & Add-Ons</h2>
             <div className="space-y-3">
-              {addOns.map((addon: any) => {
+              {addOns.map((addon) => {
                 const isChecked = selectedAddOnIds.includes(addon.id);
                 return (
                   <div
                     key={addon.id}
+                    role="checkbox"
+                    aria-checked={isChecked}
+                    tabIndex={signedSuccess ? -1 : 0}
+                    onKeyDown={(e) => {
+                      if (!signedSuccess && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        setSelectedAddOnIds((ids) => (ids.includes(addon.id) ? ids.filter((id) => id !== addon.id) : [...ids, addon.id]));
+                      }
+                    }}
                     onClick={() => {
                       if (signedSuccess) return;
                       if (isChecked) {
@@ -233,6 +269,8 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
                         type="checkbox"
                         checked={isChecked}
                         readOnly
+                        tabIndex={-1}
+                        aria-hidden="true"
                         className="h-4 w-4 rounded text-primary focus:ring-primary"
                       />
                       <div>
@@ -241,8 +279,7 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
                       </div>
                     </div>
                     <span className="font-bold text-sm text-foreground shrink-0 flex items-center">
-                      +<IndianRupee className="h-3.5 w-3.5" />
-                      {(Number(addon.price) || 0).toLocaleString("en-IN")}
+                      +{formatINR(Number(addon.price) || 0, { decimals: 0 })}
                     </span>
                   </div>
                 );
@@ -257,9 +294,8 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
             <div>
               <p className="text-xs uppercase font-bold text-muted-foreground tracking-wider">Total Monthly Investment</p>
               <p className="text-3xl font-extrabold font-heading text-primary flex items-center mt-1">
-                <IndianRupee className="h-7 w-7" />
-                {totalInvestment.toLocaleString("en-IN")}
-                <span className="text-xs font-normal text-muted-foreground ml-2">+ 18% GST</span>
+                {formatINR(totalInvestment, { decimals: 0 })}
+                <span className="text-xs font-normal text-muted-foreground ml-2">+ applicable GST</span>
               </p>
             </div>
             <ShieldCheck className="h-8 w-8 text-emerald-500" />
@@ -282,6 +318,7 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
                   <PenTool className="h-3.5 w-3.5" /> Sign Proposal Digitally
                 </label>
                 <Input
+                  aria-label="Your legal full name"
                   placeholder="Type your legal full name (e.g. John Doe, CEO)"
                   value={signerName}
                   onChange={(e) => setSignerName(e.target.value)}

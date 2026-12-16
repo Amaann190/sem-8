@@ -67,7 +67,7 @@ export async function syncUserEmployeeAndRole(user: {
   email?: string | null;
   role?: string | null;
   systemRole?: string | null;
-}): Promise<void> {
+}, opts: { previousSystemRole?: string | null } = {}): Promise<void> {
   if (!user || !user.id) return;
 
   const roleName = user.systemRole || user.role || "EMPLOYEE";
@@ -90,20 +90,24 @@ export async function syncUserEmployeeAndRole(user: {
     }
   }
 
-  // 2. Sync user_roles table
+  // 2. Sync user_roles table. ADD the user's system role when it is missing and never touch the other rows: a user can
+  // hold several roles (assigned through /roles), and rewriting the set on every boot / PATCH wiped them (5.2-2).
   if (roleId) {
-    const [existingUserRole] = await db
-      .select({ userId: userRolesTable.userId })
-      .from(userRolesTable)
-      .where(and(eq(userRolesTable.userId, user.id), eq(userRolesTable.roleId, roleId)));
+    await db
+      .insert(userRolesTable)
+      .values({ userId: user.id, roleId })
+      .onConflictDoNothing();
 
-    if (!existingUserRole) {
-      // Remove stale user_roles if any, then insert new mapping
-      await db.delete(userRolesTable).where(eq(userRolesTable.userId, user.id));
-      await db.insert(userRolesTable).values({
-        userId: user.id,
-        roleId: roleId,
-      });
+    // Optional: a caller that knows the system role just CHANGED can name the old one, and only that one row is
+    // dropped, so a demoted user does not keep the old role's permissions.
+    const previous = opts.previousSystemRole;
+    if (previous && previous !== roleName) {
+      const prevRoleId = roleMap.get(previous);
+      if (prevRoleId && prevRoleId !== roleId) {
+        await db
+          .delete(userRolesTable)
+          .where(and(eq(userRolesTable.userId, user.id), eq(userRolesTable.roleId, prevRoleId)));
+      }
     }
   }
 

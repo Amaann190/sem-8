@@ -1,6 +1,8 @@
 import { openAuthenticatedHtml } from "@/lib/secure-open";
 import { formatINR } from "@/lib/money";
-import { apiJson } from "@/lib/api-json";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { currentMonthIST } from "@/lib/ist";
+import { firstDayOfNextMonthLabel, monthLabel } from "@/lib/month-labels";
 import { useAuth } from "@/App";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +18,7 @@ import { OvertimePanel } from "@/components/attendance/overtime-panel";
 import {
   Wallet, Calendar, UserCheck, AlertCircle, Printer, Lock, LockOpen, ShieldCheck,
 } from "lucide-react";
-import { addMonths, format } from "date-fns";
+import { format } from "date-fns";
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -31,6 +33,43 @@ interface RunInfo {
   reopenReason?: string | null;
 }
 
+/** One row of GET /api/payroll/summary (live) or the saved snapshot (finalized). */
+interface PayrollEmployee {
+  userId: string;
+  name?: string | null;
+  userName?: string | null;
+  email?: string | null;
+  designation?: string | null;
+  role?: string | null;
+  monthlySalary?: number | null;
+  baseSalary?: number | null;
+  workingDays?: number | null;
+  absentDays?: number | null;
+  halfDays?: number | null;
+  paidLeaveDays?: number | null;
+  unpaidLeaveDays?: number | null;
+  lopDays?: number | null;
+  lopAmount?: number | null;
+  overtimeHours?: number | null;
+  pendingOvertimeHours?: number | null;
+  overtimePay?: number | null;
+  gross?: number | null;
+  net?: number | null;
+  netSalary?: number | null;
+  bankAccountNo?: string | null;
+  bankIfsc?: string | null;
+}
+
+interface PayrollSummary {
+  employees?: PayrollEmployee[];
+  totalOutflow?: number;
+  totalGrossPayout?: number;
+  totalDaysInMonth?: number;
+  workingDaysInMonth?: number;
+  finalized?: boolean;
+  finalizedAt?: string | null;
+}
+
 const num = (v: unknown) => Number(v) || 0;
 const days = (v: unknown) => {
   const n = num(v);
@@ -43,7 +82,7 @@ export default function PayrollPage() {
   const { user } = useAuth();
   const confirmAction = useConfirm();
   const promptText = usePromptText();
-  const [selectedMonth, setSelectedMonth] = useState(format(new Date(), "yyyy-MM"));
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthIST);
   // The month input can be cleared (empty string); only a real YYYY-MM is sent to the server.
   const monthIsValid = MONTH_RE.test(selectedMonth);
   const isRoot = String(user?.systemRole ?? user?.role ?? "").toUpperCase() === "SUPER_ADMIN";
@@ -51,7 +90,7 @@ export default function PayrollPage() {
   const { data: summary, isLoading, error } = useQuery({
     queryKey: ["payroll-summary", selectedMonth],
     enabled: monthIsValid,
-    queryFn: () => apiJson(`/api/payroll/summary?month=${encodeURIComponent(selectedMonth)}`),
+    queryFn: ({ signal }) => apiJson<PayrollSummary>(`/api/payroll/summary?month=${encodeURIComponent(selectedMonth)}`, { signal }),
   });
 
   // Run status is payroll-manager only: a 403 means "not a payroll manager", not an error to show.
@@ -59,25 +98,23 @@ export default function PayrollPage() {
     queryKey: ["payroll-run", selectedMonth],
     enabled: monthIsValid,
     retry: false,
-    queryFn: () => apiJson<RunInfo>(`/api/payroll/runs?month=${encodeURIComponent(selectedMonth)}`),
+    queryFn: ({ signal }) => apiJson<RunInfo>(`/api/payroll/runs?month=${encodeURIComponent(selectedMonth)}`, { signal }),
   });
-  const { data: usersList } = useListUsers({ query: { enabled: isPayrollManager } as any });
+  const { data: usersList } = useListUsers({ query: { enabled: isPayrollManager } as never });
   const nameOf = (id?: string | null) => {
     if (!id) return "a payroll manager";
-    const u = (usersList ?? []).find((x: any) => x.id === id);
-    return (u as any)?.name ?? "a payroll manager";
+    return (usersList ?? []).find((x) => x.id === id)?.name ?? "a payroll manager";
   };
 
   const finalized = Boolean(summary?.finalized ?? run?.finalized);
 
-  const employees: any[] = summary?.employees || [];
+  const employees: PayrollEmployee[] = summary?.employees || [];
   const totalOutflow = summary?.totalOutflow ?? summary?.totalGrossPayout ?? 0;
   const totalDaysInMonth = summary?.totalDaysInMonth ?? 30;
 
   // A month can be finalized once it has ended (the server enforces the same rule).
-  const currentMonth = format(new Date(), "yyyy-MM");
-  const monthEnded = monthIsValid && selectedMonth < currentMonth;
-  const availableFrom = monthIsValid ? format(addMonths(new Date(`${selectedMonth}-01T00:00:00`), 1), "d MMM yyyy") : "";
+  const monthEnded = monthIsValid && selectedMonth < currentMonthIST();
+  const availableFrom = monthIsValid ? firstDayOfNextMonthLabel(selectedMonth) : "";
   const finalizeBlockedReason = monthEnded ? null : `This month has not ended yet. It can be finalized from ${availableFrom}.`;
 
   const refresh = () => {
@@ -88,18 +125,18 @@ export default function PayrollPage() {
   const finalizeMutation = useMutation({
     mutationFn: () => apiJson(`/api/payroll/runs/${selectedMonth}/finalize`, { method: "POST", body: {} }),
     onSuccess: () => { toast.success(`Payroll for ${selectedMonth} finalized`); refresh(); },
-    onError: (err: Error) => toast.error(err.message || "Could not finalize payroll"),
+    onError: (err: unknown) => toast.error(errorMessage(err, "Could not finalize payroll")),
   });
   const reopenMutation = useMutation({
     mutationFn: (reason: string) => apiJson(`/api/payroll/runs/${selectedMonth}/reopen`, { method: "POST", body: { reason } }),
     onSuccess: () => { toast.success(`Payroll for ${selectedMonth} reopened`); refresh(); },
-    onError: (err: Error) => toast.error(err.message || "Could not reopen payroll"),
+    onError: (err: unknown) => toast.error(errorMessage(err, "Could not reopen payroll")),
   });
 
   const handleFinalize = async () => {
-    const pending = num(summary?.employees?.reduce?.((a: number, e: any) => a + num(e.pendingOvertimeHours), 0));
+    const pending = employees.reduce((a, e) => a + num(e.pendingOvertimeHours), 0);
     const ok = await confirmAction({
-      title: `Finalize payroll for ${format(new Date(`${selectedMonth}-01T00:00:00`), "MMMM yyyy")}?`,
+      title: `Finalize payroll for ${monthLabel(selectedMonth)}?`,
       description: (
         <>
           This saves every payslip for the month as it is today and locks it. Later changes to salaries, holidays,
@@ -130,7 +167,7 @@ export default function PayrollPage() {
     if (reason !== null) reopenMutation.mutate(reason);
   };
 
-  const sum = (pick: (e: any) => number) => employees.reduce((a, e) => a + pick(e), 0);
+  const sum = (pick: (e: PayrollEmployee) => number) => employees.reduce((a, e) => a + pick(e), 0);
 
   const register = (
     <div className="bg-card border border-border rounded-xl overflow-hidden shadow-xs">
@@ -149,7 +186,7 @@ export default function PayrollPage() {
         <div className="p-8 text-center text-muted-foreground text-sm">Loading payroll summary...</div>
       ) : error ? (
         <div className="p-8 text-center text-destructive text-sm flex items-center justify-center gap-2">
-          <AlertCircle className="h-4 w-4" /> {(error as Error).message}
+          <AlertCircle className="h-4 w-4" /> {errorMessage(error, "Could not load the payroll summary")}
         </div>
       ) : employees.length === 0 ? (
         <div className="p-12 text-center text-muted-foreground text-sm">
@@ -179,7 +216,7 @@ export default function PayrollPage() {
           <TableBody>
             {employees.map((emp) => {
               const empName = emp.name || emp.userName || emp.email || "Employee";
-              const initials = empName.split(" ").map((n: string) => n[0]).slice(0, 2).join("").toUpperCase() || "EM";
+              const initials = empName.split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase() || "EM";
               const pendingOt = num(emp.pendingOvertimeHours);
               return (
                 <TableRow key={emp.userId}>
@@ -376,7 +413,7 @@ export default function PayrollPage() {
             <div>
               <p className="text-xs font-semibold text-muted-foreground uppercase">Pay Period</p>
               <p className="text-lg font-bold font-heading mt-1 text-blue-600 dark:text-blue-400">
-                {monthIsValid ? format(new Date(`${selectedMonth}-01T00:00:00`), "MMMM yyyy") : "-"} ({summary?.workingDaysInMonth ?? "-"} working of {totalDaysInMonth} days)
+                {monthIsValid ? monthLabel(selectedMonth) : "-"} ({summary?.workingDaysInMonth ?? "-"} working of {totalDaysInMonth} days)
               </p>
             </div>
             <div className="h-10 w-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-600">

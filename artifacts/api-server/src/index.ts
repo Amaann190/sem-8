@@ -27,7 +27,9 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { assertJwtConfigured } from "./lib/jwt";
 import { bootstrapDatabase } from "./lib/bootstrap";
+import { runMigrations } from "@workspace/db/migrate";
 import { startDailyOpsScheduler } from "./services/dailyOpsScheduler";
+import { startAttendanceScheduler } from "./services/attendanceScheduler";
 import { startTelegramAiPolling } from "./modules/ai/telegramAiAdapter";
 
 // Refuse to start without a signing secret (only development/test may omit JWT_SECRET).
@@ -36,6 +38,20 @@ try {
 } catch (err: any) {
   logger.error(`FATAL: ${err?.message || err}`);
   process.exit(1);
+}
+
+// Schema migrations run BEFORE the server listens, under a Postgres advisory lock (one instance at a time). If a
+// migration fails the process exits with code 1: serving traffic on a half-migrated schema is worse than not starting.
+// `node dist/index.mjs --migrate` applies the migrations and exits (release step), without starting the server.
+try {
+  await runMigrations({ log: (message) => logger.info(message) });
+} catch (err: any) {
+  console.error(`FATAL: database migration failed; refusing to start. ${err?.message || err}`);
+  logger.error({ err }, "FATAL: database migration failed; refusing to start.");
+  process.exit(1);
+}
+if (process.argv.includes("--migrate")) {
+  process.exit(0);
 }
 
 const port = parseInt(initialPort || process.env["PORT"] || "3000", 10);
@@ -49,9 +65,11 @@ server.on("error", (err) => {
   process.exit(1);
 });
 
+// Data seeding only (default admin, holidays, user/role sync). The schema is already migrated above.
 bootstrapDatabase()
   .then(() => {
     startDailyOpsScheduler();
+    startAttendanceScheduler();
     startTelegramAiPolling();
   })
   .catch((err) => {
@@ -61,5 +79,6 @@ bootstrapDatabase()
     }
     logger.error({ err }, "Database bootstrap encountered an error, running server anyway...");
     startDailyOpsScheduler();
+    startAttendanceScheduler();
     startTelegramAiPolling();
   });

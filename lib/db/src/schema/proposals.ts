@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, jsonb, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { clientsTable } from "./clients";
@@ -22,17 +23,19 @@ export const proposalsTable = pgTable("proposals", {
   selectedTierId: text("selected_tier_id"),
   selectedAddOnIds: jsonb("selected_add_on_ids").$type<string[]>().default([]),
   signatureName: text("signature_name"),
-  signedAt: timestamp("signed_at"),
+  signedAt: timestamp("signed_at", { withTimezone: true }),
 
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("proposals_client_id_idx").on(table.clientId),
   index("proposals_status_idx").on(table.status),
+  // Public proposal links are looked up by this token alone.
+  uniqueIndex("proposals_share_token_unique").on(table.shareToken).where(sql`${table.shareToken} IS NOT NULL`),
 ]);
 
 export const proposalItemsTable = pgTable("proposal_items", {
@@ -44,11 +47,11 @@ export const proposalItemsTable = pgTable("proposal_items", {
   totalPrice: money("total_price").notNull(),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("proposal_items_proposal_id_idx").on(table.proposalId),
 ]);

@@ -3,11 +3,18 @@ import {
   aiEmployeeProfilesTable,
   contentPostsTable,
   leaveRequestsTable,
+  taskEventsTable,
   tasksTable,
   usersTable,
 } from "@workspace/db/schema";
-import { and, eq, gte, isNull, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { getAiSettings } from "./aiProvider";
+import { logger } from "../../lib/logger";
+import { todayIST } from "../../lib/ist";
+
+/** Smallest evidence before a score is shown: below this the profile says "insufficient data" (review 5.2-27). */
+const MIN_APPROVED_SAMPLES = 1;
+const MIN_DEADLINE_SAMPLES = 1;
 
 export interface CandidateMatch {
   userId: string;
@@ -18,8 +25,12 @@ export interface CandidateMatch {
   onLeave: boolean;
   activeAssignments: number;
   utilizationPct: number;
-  qualityScore: number;
-  deadlineReliabilityPct: number;
+  /** null when there is not enough evidence (no approved work yet). */
+  qualityScore: number | null;
+  /** null when no finished task with a due date and a recorded completion exists. */
+  deadlineReliabilityPct: number | null;
+  /** false when quality and reliability both lack evidence (the score then rests on workload and fit only). */
+  hasData: boolean;
   reasons: string[];
   evidence: {
     approvedSamplesCount: number;
@@ -28,29 +39,69 @@ export interface CandidateMatch {
   };
 }
 
+/** What a stored profile actually has evidence for. Old rows (before the flags existed) fall back to the counts. */
+export function profileEvidence(prof: {
+  approvedSamplesCount?: number | null;
+  qualityScore?: number | null;
+  deadlineReliabilityPct?: number | null;
+  evidenceSummary?: unknown;
+} | null | undefined): { hasQualityData: boolean; hasReliabilityData: boolean } {
+  if (!prof) return { hasQualityData: false, hasReliabilityData: false };
+  const ev = (prof.evidenceSummary ?? {}) as { hasQualityData?: boolean; hasReliabilityData?: boolean };
+  return {
+    hasQualityData: typeof ev.hasQualityData === "boolean" ? ev.hasQualityData : Number(prof.approvedSamplesCount || 0) >= MIN_APPROVED_SAMPLES,
+    hasReliabilityData: typeof ev.hasReliabilityData === "boolean" ? ev.hasReliabilityData : Number(prof.deadlineReliabilityPct || 0) > 0,
+  };
+}
+
 /**
  * Recompute evidence-backed Creative Intelligence Profiles from real approved work,
- * revision flags, and deadline reliability. Never invents arbitrary scores.
+ * revision flags, and deadline reliability. Never invents scores: with no evidence the stored number is 0 and the
+ * evidence summary says `hasQualityData` / `hasReliabilityData: false`, so readers show "insufficient data".
+ * Accepts one user id, a list of ids, or nothing (every active user).
  */
-export async function recomputeEmployeeIntelligenceProfiles(targetUserId?: string) {
-  const [users, tasks, posts] = await Promise.all([
-    db.select().from(usersTable).where(eq(usersTable.isActive, true)),
-    db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
-    db.select().from(contentPostsTable),
+export async function recomputeEmployeeIntelligenceProfiles(target?: string | string[]) {
+  const targetIds = target === undefined ? null : Array.isArray(target) ? target : [target];
+  if (targetIds && targetIds.length === 0) return [];
+
+  const targetUsers = (
+    await db
+      .select()
+      .from(usersTable)
+      .where(targetIds ? and(eq(usersTable.isActive, true), inArray(usersTable.id, targetIds)) : eq(usersTable.isActive, true))
+  ).filter((u) => String(u.systemRole || "").toUpperCase() !== "CLIENT");
+  if (targetUsers.length === 0) return [];
+  const ids = targetUsers.map((u) => u.id);
+
+  const [tasks, posts] = await Promise.all([
+    db.select().from(tasksTable).where(and(isNull(tasksTable.deletedAt), inArray(tasksTable.assigneeId, ids))),
+    db
+      .select()
+      .from(contentPostsTable)
+      .where(or(inArray(contentPostsTable.assigneeId, ids), inArray(contentPostsTable.editorId, ids), inArray(contentPostsTable.videographerId, ids))),
   ]);
 
-  const targetUsers = targetUserId ? users.filter((u) => u.id === targetUserId) : users;
+  // The moment a task was really finished comes from its status events, not from `updatedAt` (which moves on any edit).
+  const finishedIds = tasks.filter((t) => ["DONE", "COMPLETED"].includes(String(t.status || "")) && t.dueDate).map((t) => t.id);
+  const completedAt = new Map<string, number>();
+  if (finishedIds.length > 0) {
+    const events = await db
+      .select({ taskId: taskEventsTable.taskId, at: sql<Date>`max(${taskEventsTable.occurredAt})` })
+      .from(taskEventsTable)
+      .where(and(inArray(taskEventsTable.taskId, finishedIds), inArray(taskEventsTable.toStatus, ["DONE", "COMPLETED"])))
+      .groupBy(taskEventsTable.taskId);
+    for (const e of events) completedAt.set(e.taskId, new Date(e.at).getTime());
+  }
+
   const profiles = [];
 
   for (const u of targetUsers) {
-    if (String(u.systemRole || "").toUpperCase() === "CLIENT") continue;
-
     const myTasks = tasks.filter((t) => t.assigneeId === u.id && t.status !== "CANCELLED");
     const completedTasks = myTasks.filter((t) => ["DONE", "COMPLETED"].includes(String(t.status || "")));
-    const tasksWithDue = completedTasks.filter((t) => t.dueDate && t.updatedAt);
-    const onTimeTasks = tasksWithDue.filter((t) => new Date(t.updatedAt!).getTime() <= new Date(t.dueDate!).getTime());
-    const deadlineReliabilityPct =
-      tasksWithDue.length > 0 ? Math.round((onTimeTasks.length / tasksWithDue.length) * 100) : 75;
+    const tasksWithDue = completedTasks.filter((t) => t.dueDate && completedAt.has(t.id));
+    const onTimeTasks = tasksWithDue.filter((t) => completedAt.get(t.id)! <= new Date(t.dueDate!).getTime());
+    const hasReliabilityData = tasksWithDue.length >= MIN_DEADLINE_SAMPLES;
+    const deadlineReliabilityPct = hasReliabilityData ? Math.round((onTimeTasks.length / tasksWithDue.length) * 100) : 0;
 
     const myPosts = posts.filter(
       (p) => p.assigneeId === u.id || p.editorId === u.id || p.videographerId === u.id
@@ -64,9 +115,11 @@ export async function recomputeEmployeeIntelligenceProfiles(targetUserId?: strin
     const revisionRatePct =
       myPosts.length > 0 ? Math.round((revisedPosts.length / myPosts.length) * 100) : 0;
 
-    // Evidence-backed quality score (from manager-approved work minus revision drag)
-    const baseQuality = approvedPosts.length > 0 ? Math.min(98, 72 + approvedPosts.length * 3) : 65;
-    const qualityScore = Math.max(40, Math.round(baseQuality - revisionRatePct * 0.25));
+    // Evidence-backed quality score (from manager-approved work minus revision drag). No approved work: no score.
+    const hasQualityData = approvedPosts.length >= MIN_APPROVED_SAMPLES;
+    const qualityScore = hasQualityData
+      ? Math.max(40, Math.round(Math.min(98, 72 + approvedPosts.length * 3) - revisionRatePct * 0.25))
+      : 0;
 
     const specializations = new Set<string>();
     const roleUpper = String(u.role || u.systemRole || "").toUpperCase();
@@ -85,6 +138,10 @@ export async function recomputeEmployeeIntelligenceProfiles(targetUserId?: strin
       totalPostsHandled: myPosts.length,
       approvedPostsCount: approvedPosts.length,
       revisedPostsCount: revisedPosts.length,
+      deadlineSamples: tasksWithDue.length,
+      hasQualityData,
+      hasReliabilityData,
+      hasData: hasQualityData || hasReliabilityData,
       clientIdsWorked,
     };
 
@@ -120,8 +177,9 @@ export async function recomputeEmployeeIntelligenceProfiles(targetUserId?: strin
         .returning();
 
       if (saved) profiles.push(saved);
-    } catch {
-      // Ignore if user was concurrently deleted during parallel test cleanup
+    } catch (err) {
+      // A user deleted while the job runs (the FK fails) is skipped; the rest of the run continues.
+      logger.warn({ err, userId: u.id }, "employee intelligence profile upsert failed");
     }
   }
 
@@ -138,12 +196,21 @@ export async function rankEmployeesForDeliverable(params: {
   dueDate?: string | null;
 }): Promise<CandidateMatch[]> {
   const settings = await getAiSettings();
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const checkDate = params.dueDate || todayStr;
+  const checkDate = params.dueDate || todayIST();
 
-  const [users, tasks, profiles, approvedLeaves] = await Promise.all([
+  const [users, tasks, profileRows, approvedLeaves] = await Promise.all([
     db.select().from(usersTable).where(eq(usersTable.isActive, true)),
-    db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
+    // Only open work counts towards workload: never the whole task table.
+    db
+      .select()
+      .from(tasksTable)
+      .where(
+        and(
+          isNull(tasksTable.deletedAt),
+          isNotNull(tasksTable.assigneeId),
+          notInArray(sql`coalesce(${tasksTable.status}, 'TODO')`, ["DONE", "COMPLETED", "CANCELLED"]),
+        ),
+      ),
     db.select().from(aiEmployeeProfilesTable),
     db
       .select()
@@ -157,7 +224,14 @@ export async function rankEmployeesForDeliverable(params: {
       ),
   ]);
 
-  const profileMap = new Map(profiles.map((p) => [p.userId, p]));
+  const profileMap = new Map(profileRows.map((p) => [p.userId, p]));
+  // Users without a profile yet get theirs computed in one batch (not one query round per user).
+  const missing = users
+    .filter((u) => String(u.systemRole || "").toUpperCase() !== "CLIENT" && !profileMap.has(u.id))
+    .map((u) => u.id);
+  if (missing.length > 0) {
+    for (const created of await recomputeEmployeeIntelligenceProfiles(missing)) profileMap.set(created.userId, created);
+  }
   const onLeaveIds = new Set(approvedLeaves.map((l) => l.userId));
 
   const candidates: CandidateMatch[] = [];
@@ -166,12 +240,8 @@ export async function rankEmployeesForDeliverable(params: {
     const sysRole = String(u.systemRole || "").toUpperCase();
     if (sysRole === "CLIENT") continue;
 
-    // Ensure profile exists on the fly if missing
-    let prof = profileMap.get(u.id);
-    if (!prof) {
-      const [created] = await recomputeEmployeeIntelligenceProfiles(u.id);
-      prof = created;
-    }
+    const prof = profileMap.get(u.id);
+    const { hasQualityData, hasReliabilityData } = profileEvidence(prof);
 
     const activeTasks = tasks.filter(
       (t) =>
@@ -205,30 +275,28 @@ export async function rankEmployeesForDeliverable(params: {
     // 2. Workload & Capacity Score (0-100)
     const workloadScore = onLeave ? 0 : Math.max(5, Math.min(100, 100 - utilizationPct));
 
-    // 3. Historical Quality Score (0-100)
-    const qualityScore = Number(prof?.qualityScore || 65);
+    // 3. Historical Quality Score (0-100): only when there is approved work behind it.
+    const qualityScore = hasQualityData ? Number(prof?.qualityScore) : null;
 
-    // 4. Deadline Reliability Score (0-100)
-    const reliabilityScore = Number(prof?.deadlineReliabilityPct || 75);
+    // 4. Deadline Reliability Score (0-100): only when finished tasks with a due date exist.
+    const reliabilityScore = hasReliabilityData ? Number(prof?.deadlineReliabilityPct) : null;
 
-    // 5. Client Familiarity Score (0-100)
+    // 5. Client Familiarity Score (0-100): only meaningful when a client is given.
     const clientIdsWorked: string[] = (prof?.evidenceSummary as any)?.clientIdsWorked || [];
-    const familiarityScore = params.clientId && clientIdsWorked.includes(params.clientId) ? 100 : 50;
+    const familiarityScore = params.clientId ? (clientIdsWorked.includes(params.clientId) ? 100 : 0) : null;
 
-    const totalWeight =
-      settings.weightStyle +
-      settings.weightWorkload +
-      settings.weightQuality +
-      settings.weightReliability +
-      settings.weightFamiliarity || 100;
-
-    let weightedScore =
-      (styleScore * settings.weightStyle +
-        workloadScore * settings.weightWorkload +
-        qualityScore * settings.weightQuality +
-        reliabilityScore * settings.weightReliability +
-        familiarityScore * settings.weightFamiliarity) /
-      totalWeight;
+    // A component with no evidence is left out and the remaining weights are renormalised: nobody is scored on
+    // an invented default (review 5.2-27).
+    const parts: Array<[number | null, number]> = [
+      [styleScore, settings.weightStyle],
+      [workloadScore, settings.weightWorkload],
+      [qualityScore, settings.weightQuality],
+      [reliabilityScore, settings.weightReliability],
+      [familiarityScore, settings.weightFamiliarity],
+    ];
+    const usable = parts.filter((p): p is [number, number] => p[0] !== null && Number(p[1]) > 0);
+    const totalWeight = usable.reduce((sum, [, w]) => sum + Number(w), 0) || 1;
+    let weightedScore = usable.reduce((sum, [v, w]) => sum + v * Number(w), 0) / totalWeight;
 
     if (onLeave) weightedScore = Math.min(weightedScore, 10);
 
@@ -238,6 +306,7 @@ export async function rankEmployeesForDeliverable(params: {
     if (onLeave) reasons.push("Currently on approved leave");
     if ((prof?.approvedSamplesCount || 0) > 0) reasons.push(`${prof?.approvedSamplesCount} approved deliverables`);
     if (familiarityScore === 100) reasons.push("Prior experience with this client");
+    if (!hasQualityData && !hasReliabilityData) reasons.push("Insufficient history: ranked on fit and workload only");
 
     candidates.push({
       userId: u.id,
@@ -250,6 +319,7 @@ export async function rankEmployeesForDeliverable(params: {
       utilizationPct,
       qualityScore,
       deadlineReliabilityPct: reliabilityScore,
+      hasData: hasQualityData || hasReliabilityData,
       reasons,
       evidence: {
         approvedSamplesCount: prof?.approvedSamplesCount || 0,

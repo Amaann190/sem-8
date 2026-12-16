@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { useListClients, useListProjects } from "@workspace/api-client-react";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
+import { getListProjectsQueryKey, useListClients, useListProjects } from "@workspace/api-client-react";
+import type { Client, Project } from "@workspace/api-client-react";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
 import { Link } from "wouter";
@@ -11,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { SearchBar } from "@/components/common/SearchBar";
 import { Building2, Phone, Mail, FileText, Eye } from "lucide-react";
 import { cn, extractClientFields } from "@/lib/utils";
+
+type ClientRow = Client & { assignedTo?: string | null; accountManagerId?: string | null };
 
 const HEALTH_MAP: Record<string, { label: string; className: string }> = {
   GREEN: { label: "Healthy", className: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300" },
@@ -28,23 +32,23 @@ const CATEGORY_MAP: Record<string, string> = {
 export default function EmployeeClientsPage() {
   const { user } = useAuth();
   const [search, setSearch] = useState("");
-  const [selectedClient, setSelectedClient] = useState<any | null>(null);
+  const [selectedClient, setSelectedClient] = useState<ClientRow | null>(null);
 
-  const { data: clients, isLoading } = useListClients({
+  const { data: clients, isLoading, isError, error: loadError, refetch } = useListClients({
     search: search || undefined,
   });
   const { data: projects } = useListProjects({
-    query: { enabled: canManageModule(user, "projects") } as any,
+    query: { queryKey: getListProjectsQueryKey(), enabled: canManageModule(user, "projects") },
   });
 
   // Find projects assigned to this employee to get assigned client IDs
   const myAssignedProjectClientIds = (projects ?? [])
-    .filter((p: any) => p.assignedTo === user?.id || p.assignedTo === user?.name)
-    .map((p: any) => p.clientId)
+    .filter((p: Project) => p.assignedTo === user?.id || p.assignedTo === user?.name)
+    .map((p: Project) => p.clientId)
     .filter(Boolean);
 
   // Filter clients assigned to the employee
-  const myClients = (clients ?? []).filter((c: any) => {
+  const myClients = ((clients ?? []) as ClientRow[]).filter((c) => {
     const isDirectlyAssigned =
       c.assignedTo === user?.id ||
       c.assignedTo === user?.name ||
@@ -60,7 +64,7 @@ export default function EmployeeClientsPage() {
   // Display clients list (if privileged / canManageClients, show all workspace clients; otherwise show strictly assigned clients)
   const displayClients = canManageClients ? (clients ?? []) : myClients;
 
-  const openDetails = (client: any) => {
+  const openDetails = (client: ClientRow) => {
     setSelectedClient(client);
   };
 
@@ -92,6 +96,8 @@ export default function EmployeeClientsPage() {
             <Card key={i}><CardContent className="p-5"><Skeleton className="h-28" /></CardContent></Card>
           ))}
         </div>
+      ) : isError ? (
+        <LoadErrorState title="Could not load clients" error={loadError} onRetry={() => refetch()} />
       ) : displayClients.length === 0 ? (
         <div className="text-center py-16 bg-card border border-border rounded-2xl p-8">
           <div className="inline-flex p-4 rounded-2xl bg-muted/60 mb-4">
@@ -104,7 +110,7 @@ export default function EmployeeClientsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {displayClients.map((c: any) => {
+          {displayClients.map((c) => {
             const healthInfo = HEALTH_MAP[c.health ?? "GREEN"] ?? HEALTH_MAP.GREEN;
             return (
               <Card
@@ -148,7 +154,7 @@ export default function EmployeeClientsPage() {
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] pt-1 text-muted-foreground">
-                    <span className="bg-muted px-2 py-0.5 rounded font-medium">{CATEGORY_MAP[c.category] || c.category}</span>
+                    <span className="bg-muted px-2 py-0.5 rounded font-medium">{(c.category && CATEGORY_MAP[c.category]) || c.category}</span>
                     <span className="flex items-center gap-1 text-primary font-medium group-hover:underline">
                       <Eye className="h-3.5 w-3.5" /> View Details
                     </span>
@@ -180,7 +186,7 @@ export default function EmployeeClientsPage() {
                   </div>
                   <div>
                     <span className="text-muted-foreground block text-[10px] uppercase font-bold">Billing Category</span>
-                    <span className="font-semibold text-foreground">{CATEGORY_MAP[selectedClient.category] || selectedClient.category}</span>
+                    <span className="font-semibold text-foreground">{(selectedClient.category && CATEGORY_MAP[selectedClient.category]) || selectedClient.category}</span>
                   </div>
                   <div>
                     <span className="text-muted-foreground block text-[10px] uppercase font-bold">Email</span>

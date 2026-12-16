@@ -6,7 +6,6 @@ import { clientsTable, invoicesTable } from "@workspace/db/schema";
 import app from "../../artifacts/api-server/src/app";
 import { getTestAdmin } from "../test-helper";
 import { bearer, createUser } from "../security/helpers";
-import { convertFloatColumnToNumeric } from "../../artifacts/api-server/src/lib/financeSchema";
 
 const COMPANY = {
   legalName: "Finance Test Agency Pvt Ltd",
@@ -487,18 +486,7 @@ describe("purchase orders and quotations", () => {
   });
 });
 
-describe("numeric migration helper", () => {
-  it("converts a float column to numeric(14,2) once and leaves a numeric column alone", async () => {
-    await db.execute(sql`DROP TABLE IF EXISTS fin_migration_scratch`);
-    await db.execute(sql`CREATE TABLE fin_migration_scratch (id serial primary key, amount double precision)`);
-    await db.execute(sql`INSERT INTO fin_migration_scratch (amount) VALUES (1234.5), (0.1), (99999.995), (NULL)`);
-    expect(await convertFloatColumnToNumeric("fin_migration_scratch", "amount")).toBe(true);
-    expect(await convertFloatColumnToNumeric("fin_migration_scratch", "amount")).toBe(false);
-    const rows = await db.execute(sql`SELECT amount::text AS a FROM fin_migration_scratch ORDER BY id`);
-    expect((rows.rows as any[]).map((r) => r.a)).toEqual(["1234.50", "0.10", "100000.00", null]);
-    await db.execute(sql`DROP TABLE fin_migration_scratch`);
-  });
-
+describe("numeric money columns", () => {
   it("the money columns of the live schema are numeric", async () => {
     const res = await db.execute(sql`
       SELECT table_name, column_name, data_type FROM information_schema.columns

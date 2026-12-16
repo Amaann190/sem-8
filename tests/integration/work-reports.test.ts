@@ -2,14 +2,18 @@ import { describe, it, expect, beforeAll } from "vitest";
 import request from "supertest";
 import app from "../../artifacts/api-server/src/app";
 import { getTestAdmin } from "../test-helper";
+import { createUser, bearer } from "../security/helpers";
 
 describe("Work Reports API Integration Tests (/api/work-reports)", () => {
+  // The manager (root) reviews; an ordinary employee owns the report (nobody may approve their own report).
   let adminToken: string;
+  let empToken: string;
   let createdReportId: string;
 
   beforeAll(async () => {
     const admin = await getTestAdmin();
     adminToken = admin.token;
+    empToken = (await createUser({ systemRole: "EDITOR", name: "WR Employee" })).token;
   });
 
   it("GET /api/work-reports should return HTTP 200 and array", async () => {
@@ -33,7 +37,7 @@ describe("Work Reports API Integration Tests (/api/work-reports)", () => {
   it("POST /api/work-reports should create a new report draft", async () => {
     const res = await request(app)
       .post("/api/work-reports")
-      .set("Authorization", `Bearer ${adminToken}`)
+      .set("Authorization", `Bearer ${empToken}`)
       .send({
         title: "Test Audit Monthly Report",
         period: "Monthly",
@@ -76,7 +80,7 @@ describe("Work Reports API Integration Tests (/api/work-reports)", () => {
   it("PUT /api/work-reports/:id should update draft report", async () => {
     const res = await request(app)
       .put(`/api/work-reports/${createdReportId}`)
-      .set("Authorization", `Bearer ${adminToken}`)
+      .set("Authorization", `Bearer ${empToken}`)
       .send({
         title: "Updated Test Audit Monthly Report",
         summary: "Updated summary text.",
@@ -89,7 +93,7 @@ describe("Work Reports API Integration Tests (/api/work-reports)", () => {
   it("POST /api/work-reports/:id/submit should submit report", async () => {
     const res = await request(app)
       .post(`/api/work-reports/${createdReportId}/submit`)
-      .set("Authorization", `Bearer ${adminToken}`);
+      .set("Authorization", `Bearer ${empToken}`);
 
     if (res.status !== 200) console.error("SUBMIT ERROR:", res.status, res.body);
     expect(res.status).toBe(200);
@@ -120,6 +124,15 @@ describe("Work Reports API Integration Tests (/api/work-reports)", () => {
     expect(res.body.managerFeedback).toBe("Please add more details to self assessment.");
   });
 
+  it("POST /api/work-reports/:id/submit by the owner resubmits a Needs Changes report", async () => {
+    const res = await request(app)
+      .post(`/api/work-reports/${createdReportId}/submit`)
+      .set("Authorization", `Bearer ${empToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("Resubmitted");
+  });
+
   it("POST /api/work-reports/:id/approve should approve report", async () => {
     const res = await request(app)
       .post(`/api/work-reports/${createdReportId}/approve`)
@@ -130,10 +143,28 @@ describe("Work Reports API Integration Tests (/api/work-reports)", () => {
     expect(res.body.approvedAt).toBeDefined();
   });
 
+  it("POST /api/work-reports/:id/archive should archive report", async () => {
+    const res = await request(app)
+      .post(`/api/work-reports/${createdReportId}/archive`)
+      .set("Authorization", `Bearer ${empToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("Archived");
+  });
+
+  it("POST /api/work-reports/:id/restore should restore report", async () => {
+    const res = await request(app)
+      .post(`/api/work-reports/${createdReportId}/restore`)
+      .set("Authorization", `Bearer ${empToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("Approved");
+  });
+
   it("POST /api/work-reports/:id/request-reopen should create reopen request", async () => {
     const res = await request(app)
       .post(`/api/work-reports/${createdReportId}/request-reopen`)
-      .set("Authorization", `Bearer ${adminToken}`)
+      .set("Authorization", `Bearer ${empToken}`)
       .send({
         reason: "Need to update project completion percentage.",
       });
@@ -166,23 +197,6 @@ describe("Work Reports API Integration Tests (/api/work-reports)", () => {
     expect(res.headers["content-type"]).toMatch(/text\/html/);
     expect(res.text).toContain("_Work_Report_");
     expect(res.text).toContain("Updated Test Audit Monthly Report");
-  });
-
-  it("POST /api/work-reports/:id/archive should archive report", async () => {
-    const res = await request(app)
-      .post(`/api/work-reports/${createdReportId}/archive`)
-      .set("Authorization", `Bearer ${adminToken}`);
-
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe("Archived");
-  });
-
-  it("POST /api/work-reports/:id/restore should restore report", async () => {
-    const res = await request(app)
-      .post(`/api/work-reports/${createdReportId}/restore`)
-      .set("Authorization", `Bearer ${adminToken}`);
-
-    expect(res.status).toBe(200);
   });
 
   it("DELETE /api/work-reports/:id should delete report", async () => {

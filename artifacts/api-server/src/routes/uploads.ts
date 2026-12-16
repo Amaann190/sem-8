@@ -18,7 +18,9 @@ try {
   if (!fs.existsSync(UPLOADS_DIR)) {
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   }
-} catch (_) {}
+} catch (err) {
+  logger.error({ err, dir: UPLOADS_DIR }, "Could not create the uploads directory");
+}
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
@@ -85,7 +87,9 @@ export async function serveUploadedFile(req: Request, res: Response) {
     try {
       if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
       fs.writeFileSync(localFilePath, buffer);
-    } catch (_) {}
+    } catch (err) {
+      logger.debug({ err }, "Could not cache an uploaded file locally; serving it from the database copy");
+    }
 
     // Content-Type comes from the (allow-listed) extension, never from the stored client MIME.
     res.setHeader("Content-Type", mimeForExtension(path.extname(filename).replace(/^\./, "")));

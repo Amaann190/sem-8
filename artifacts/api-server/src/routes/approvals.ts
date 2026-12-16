@@ -12,8 +12,29 @@ import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
+import { logger } from "../lib/logger";
+import {
+  KNOWN_APPROVAL_ENTITY_TYPES,
+  assertActiveUser,
+  assertApprovalEntityExists,
+  consumeApprovalOutbox,
+} from "../lib/approvalOutbox";
 
 const router = Router();
+
+/**
+ * A request addressed to a named approver (or delegated to someone) can only be decided by that person; the
+ * root account may always step in. A request with no approver is open to any user holding `approvals.approve`.
+ */
+function assertIsAssignedApprover(
+  row: { approverId: string | null; delegatedToId: string | null },
+  actorId: string,
+  isSuperAdmin: boolean,
+) {
+  const assigned = [row.approverId, row.delegatedToId].filter((v): v is string => Boolean(v));
+  if (assigned.length === 0 || isSuperAdmin || assigned.includes(actorId)) return;
+  throw createError("Forbidden: this request is assigned to another approver", 403, "NOT_ASSIGNED_APPROVER");
+}
 
 // GET /api/approvals — Centralized Approval Centre feed
 router.get("/", requirePermission("approvals.view"), asyncHandler(async (req, res) => {
@@ -103,6 +124,16 @@ router.post("/", requirePermission("approvals.view"), asyncHandler(async (req, r
   if (!entityType || !entityId || !title) {
     throw createError("entityType, entityId, and title are required", 400);
   }
+  if (!(KNOWN_APPROVAL_ENTITY_TYPES as readonly string[]).includes(String(entityType))) {
+    throw createError(`entityType must be one of: ${KNOWN_APPROVAL_ENTITY_TYPES.join(", ")}`, 400, "INVALID_VALUE", "entityType");
+  }
+  if (!isValidUUID(String(entityId))) throw createError("entityId must be a valid ID", 400, "INVALID_VALUE", "entityId");
+  if (String(title).trim().length === 0 || String(title).length > 200) {
+    throw createError("title must be 1 to 200 characters", 400, "INVALID_VALUE", "title");
+  }
+  if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(dueDate))) {
+    throw createError("dueDate must be YYYY-MM-DD", 400, "INVALID_VALUE", "dueDate");
+  }
 
   if (idempotencyKey) {
     const [existing] = await db
@@ -111,6 +142,8 @@ router.post("/", requirePermission("approvals.view"), asyncHandler(async (req, r
       .where(eq(approvalRequestsTable.idempotencyKey, String(idempotencyKey)))
       .limit(1);
     if (existing) {
+      // A key belongs to the request's own requester: another user must not read it back.
+      if (existing.requesterId !== requesterId) throw createError("Idempotency key already used", 409, "IDEMPOTENCY_CONFLICT");
       return res.status(200).json(existing);
     }
   }
@@ -118,8 +151,27 @@ router.post("/", requirePermission("approvals.view"), asyncHandler(async (req, r
   if (approverId && approverId === requesterId) {
     throw createError("Forbidden: Self-approval is not permitted", 403);
   }
+  if (approverId) {
+    if (!isValidUUID(String(approverId))) throw createError("approverId must be a valid ID", 400, "INVALID_VALUE", "approverId");
+    await assertActiveUser(String(approverId), "approverId");
+  }
+  // 404 for a missing entity, 400 for a type that has no consumer here.
+  await assertApprovalEntityExists(String(entityType), String(entityId));
 
   const [created] = await db.transaction(async (tx) => {
+    const [open] = await tx
+      .select({ id: approvalRequestsTable.id })
+      .from(approvalRequestsTable)
+      .where(
+        and(
+          eq(approvalRequestsTable.entityType, String(entityType)),
+          eq(approvalRequestsTable.entityId, String(entityId)),
+          eq(approvalRequestsTable.status, "PENDING"),
+        ),
+      )
+      .limit(1);
+    if (open) throw createError("This item already has a pending approval request", 409, "DUPLICATE_REQUEST");
+
     const [row] = await tx
       .insert(approvalRequestsTable)
       .values({
@@ -139,6 +191,9 @@ router.post("/", requirePermission("approvals.view"), asyncHandler(async (req, r
       entityType: row.entityType,
       entityId: row.entityId,
       payload: { approvalId: row.id, requesterId, approverId: row.approverId },
+      // Informational event: the approver is notified right after this transaction, nothing else consumes it.
+      status: "PROCESSED",
+      processedAt: new Date(),
       idempotencyKey: `approval_req:${row.id}`,
     });
 
@@ -155,7 +210,7 @@ router.post("/", requirePermission("approvals.view"), asyncHandler(async (req, r
       referenceId: created.id,
       referenceType: created.entityType,
       actionUrl: "/approvals",
-    }).catch(() => {});
+    }).catch((err) => logger.warn({ err, approvalId: created.id }, "approval request notification failed"));
   }
 
   return res.status(201).json(created);
@@ -167,6 +222,7 @@ router.post("/:id/decide", requirePermission("approvals.approve"), asyncHandler(
   if (!isValidUUID(approvalId)) throw createError("Invalid approval ID format", 400);
 
   const actorId = (req as any).userId;
+  const isSuperAdmin = String((req as any).userSystemRole || "").toUpperCase() === "SUPER_ADMIN";
   const { decision, comment, expectedVersion, idempotencyKey } = req.body ?? {};
   const validDecisions = ["APPROVED", "REJECTED", "CHANGES_REQUESTED"];
   if (!validDecisions.includes(decision)) {
@@ -203,6 +259,7 @@ router.post("/:id/decide", requirePermission("approvals.approve"), asyncHandler(
     if (existing.status !== "PENDING") {
       throw createError(`Duplicate decision blocked: request is already ${existing.status}`, 409);
     }
+    assertIsAssignedApprover(existing, actorId, isSuperAdmin);
     if (typeof expectedVersion === "number" && existing.version !== expectedVersion) {
       throw createError("Conflict: Approval request was modified by another user. Please refresh.", 409);
     }
@@ -230,7 +287,7 @@ router.post("/:id/decide", requirePermission("approvals.approve"), asyncHandler(
       throw createError("Conflict: Concurrent decision detected. Please refresh.", 409);
     }
 
-    await tx.insert(workflowOutboxTable).values({
+    const [outboxRow] = await tx.insert(workflowOutboxTable).values({
       eventType: `APPROVAL_${decision}`,
       entityType: updated.entityType,
       entityId: updated.entityId,
@@ -238,7 +295,12 @@ router.post("/:id/decide", requirePermission("approvals.approve"), asyncHandler(
       idempotencyKey: idempotencyKey
         ? `approval_decide:${approvalId}:${String(idempotencyKey)}`
         : `approval_decide:${approvalId}:v${updated.version}`,
-    });
+    }).returning();
+
+    // Apply the decision to the entity in the same transaction (review 5.2-7). If the entity cannot take the
+    // decision (an idea that is no longer under review, a task that is not pending) this throws and the whole
+    // decision rolls back, so a request is never APPROVED while its entity stays untouched.
+    await consumeApprovalOutbox(tx, outboxRow.id);
 
     return updated;
   });
@@ -252,7 +314,7 @@ router.post("/:id/decide", requirePermission("approvals.approve"), asyncHandler(
     referenceId: result.id,
     referenceType: result.entityType,
     actionUrl: "/approvals",
-  }).catch(() => {});
+  }).catch((err) => logger.warn({ err, approvalId: result.id }, "approval decision notification failed"));
 
   return res.json(result);
 }));
@@ -277,6 +339,12 @@ router.post("/:id/delegate", requirePermission("approvals.approve"), asyncHandle
   if (existing.status !== "PENDING") {
     throw createError("Cannot delegate a completed approval request", 409);
   }
+  assertIsAssignedApprover(
+    existing,
+    (req as any).userId,
+    String((req as any).userSystemRole || "").toUpperCase() === "SUPER_ADMIN",
+  );
+  await assertActiveUser(String(delegatedToId), "delegatedToId");
 
   const [updated] = await db
     .update(approvalRequestsTable)

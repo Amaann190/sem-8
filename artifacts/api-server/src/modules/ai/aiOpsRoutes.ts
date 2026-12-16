@@ -12,7 +12,8 @@ import {
   auditLogsTable,
   usersTable,
 } from "@workspace/db/schema";
-import { desc, eq, ilike, or } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { logger } from "../../lib/logger";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { createError } from "../../middleware/errorHandler";
 import { isManagerRole } from "../../middleware/auth";
@@ -22,7 +23,7 @@ import {
   processAiConversationMessage,
   rollbackBatchExecution,
 } from "./aiOrchestrator";
-import { recomputeEmployeeIntelligenceProfiles } from "./employeeIntelligenceService";
+import { profileEvidence, recomputeEmployeeIntelligenceProfiles } from "./employeeIntelligenceService";
 import { searchAgencyMemory } from "./aiMemoryService";
 import { getAiBusinessInsights } from "./aiBusinessIntelligence";
 import { evaluateActiveWorkflowRules } from "./aiWorkflowEvaluator";
@@ -109,7 +110,7 @@ router.patch(
       targetUserId: req.userId || "system",
       action: "AI_SETTINGS_UPDATED",
       details: JSON.stringify(updates),
-    }).catch(() => {});
+    }).catch((err) => logger.warn({ err }, "AI settings audit log write failed"));
 
     res.json(updated);
   })
@@ -164,7 +165,10 @@ router.get(
       .from(aiActionBatchesTable)
       .orderBy(desc(aiActionBatchesTable.createdAt))
       .limit(40);
-    const allItems = await db.select().from(aiActionBatchItemsTable);
+    const batchIds = batches.map((b) => b.id);
+    const allItems = batchIds.length
+      ? await db.select().from(aiActionBatchItemsTable).where(inArray(aiActionBatchItemsTable.batchId, batchIds))
+      : [];
     const users = await db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable);
     const userMap = new Map(users.map((u) => [u.id, u.name]));
 
@@ -196,6 +200,8 @@ router.post(
       });
       res.json(result);
     } catch (err: any) {
+      // Errors raised on purpose (404, 409, 423, ...) keep their own status; anything else stays a 400.
+      if (err?.statusCode) throw err;
       const msg = err?.message || "Failed to execute batch";
       const code = msg.includes("Kill Switch") ? 423 : msg.includes("Forbidden") ? 403 : 400;
       throw createError(msg, code);
@@ -208,12 +214,28 @@ router.post(
   asyncHandler(async (req: any, res) => {
     assertAiManager(req);
     const reason = String(req.body?.reason || "Rejected by manager");
+    const batchId = String(req.params.id);
+    // Only a batch still waiting for approval can be rejected; an EXECUTED batch must be rolled back instead.
     const [updated] = await db
       .update(aiActionBatchesTable)
       .set({ status: "REJECTED", rejectedReason: reason, updatedAt: new Date() })
-      .where(eq(aiActionBatchesTable.id, String(req.params.id)))
+      .where(and(eq(aiActionBatchesTable.id, batchId), eq(aiActionBatchesTable.status, "PENDING_APPROVAL")))
       .returning();
-    if (!updated) throw createError("Batch not found", 404);
+    if (!updated) {
+      const [current] = await db
+        .select({ status: aiActionBatchesTable.status })
+        .from(aiActionBatchesTable)
+        .where(eq(aiActionBatchesTable.id, batchId));
+      if (!current) throw createError("Batch not found", 404);
+      throw createError(
+        current.status === "EXECUTED"
+          ? "An executed batch cannot be rejected; roll it back instead"
+          : `Batch cannot be rejected from status ${current.status}`,
+        409,
+        "INVALID_TRANSITION",
+        "status",
+      );
+    }
     res.json(updated);
   })
 );
@@ -238,6 +260,11 @@ router.get(
     res.json(
       profiles.map((p) => ({
         ...p,
+        // Added fields (review 5.2-27): the numbers stay, these say whether they rest on real evidence.
+        ...(() => {
+          const e = profileEvidence(p);
+          return { hasQualityData: e.hasQualityData, hasReliabilityData: e.hasReliabilityData, hasData: e.hasQualityData || e.hasReliabilityData };
+        })(),
         userName: userMap.get(p.userId)?.name || "Unknown",
         userRole: userMap.get(p.userId)?.role || "Team",
         department: userMap.get(p.userId)?.department || "General",

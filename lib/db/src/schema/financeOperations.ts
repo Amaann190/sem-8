@@ -28,7 +28,7 @@ type FinanceLineItem = {
 export const financeSequencesTable = pgTable("finance_sequences", {
   id: text("id").primaryKey(),
   lastValue: integer("last_value").notNull().default(0),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const proformaInvoicesTable = pgTable("proforma_invoices", {
@@ -58,8 +58,8 @@ export const proformaInvoicesTable = pgTable("proforma_invoices", {
   termsAndConditions: text("terms_and_conditions"),
   bankDetails: json("bank_details").$type<{ bankName?: string; accountNumber?: string; ifsc?: string; accountName?: string }>(),
   convertedInvoiceId: text("converted_invoice_id").references(() => invoicesTable.id, { onDelete: "set null" }),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by").references(() => usersTable.id, { onDelete: "set null" }),
   updatedBy: text("updated_by").references(() => usersTable.id, { onDelete: "set null" }),
 }, (table) => [
@@ -67,6 +67,9 @@ export const proformaInvoicesTable = pgTable("proforma_invoices", {
   index("proforma_invoices_client_id_idx").on(table.clientId),
   index("proforma_invoices_status_idx").on(table.status),
   index("proforma_invoices_date_idx").on(table.invoiceDate),
+  index("proforma_invoices_converted_invoice_id_idx").on(table.convertedInvoiceId),
+  index("proforma_invoices_created_by_idx").on(table.createdBy),
+  index("proforma_invoices_updated_by_idx").on(table.updatedBy),
 ]);
 
 export const supplierBillsTable = pgTable("supplier_bills", {
@@ -95,15 +98,18 @@ export const supplierBillsTable = pgTable("supplier_bills", {
   lineItems: json("line_items").$type<FinanceLineItem[]>().notNull().default([]),
   notes: text("notes"),
   approvedBy: text("approved_by").references(() => usersTable.id, { onDelete: "set null" }),
-  approvedAt: timestamp("approved_at"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by").references(() => usersTable.id, { onDelete: "set null" }),
 }, (table) => [
   uniqueIndex("supplier_bills_vendor_invoice_unique").on(table.vendorId, table.vendorInvoiceNumber),
   index("supplier_bills_vendor_id_idx").on(table.vendorId),
   index("supplier_bills_status_idx").on(table.status),
   index("supplier_bills_date_idx").on(table.billDate),
+  index("supplier_bills_purchase_order_id_idx").on(table.purchaseOrderId),
+  index("supplier_bills_approved_by_idx").on(table.approvedBy),
+  index("supplier_bills_created_by_idx").on(table.createdBy),
 ]);
 
 export const supplierBillPaymentsTable = pgTable("supplier_bill_payments", {
@@ -115,10 +121,11 @@ export const supplierBillPaymentsTable = pgTable("supplier_bill_payments", {
   referenceNumber: text("reference_number"),
   status: text("status").notNull().default("SUCCESS"),
   notes: text("notes"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by").references(() => usersTable.id, { onDelete: "set null" }),
 }, (table) => [
   index("supplier_bill_payments_bill_id_idx").on(table.supplierBillId),
+  index("supplier_bill_payments_created_by_idx").on(table.createdBy),
 ]);
 
 export const employeeExpensesTable = pgTable("employee_expenses", {
@@ -143,18 +150,22 @@ export const employeeExpensesTable = pgTable("employee_expenses", {
   status: text("status").notNull().default("SUBMITTED"),
   rejectionReason: text("rejection_reason"),
   approvedBy: text("approved_by").references(() => usersTable.id, { onDelete: "set null" }),
-  approvedAt: timestamp("approved_at"),
-  reimbursedAt: timestamp("reimbursed_at"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  reimbursedAt: timestamp("reimbursed_at", { withTimezone: true }),
   notes: text("notes"),
-  submittedAt: timestamp("submitted_at").defaultNow().notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-  deletedAt: timestamp("deleted_at"),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   deletedBy: text("deleted_by"),
 }, (table) => [
   index("employee_expenses_user_id_idx").on(table.userId),
   index("employee_expenses_status_idx").on(table.status),
   index("employee_expenses_spend_date_idx").on(table.spendDate),
+  index("employee_expenses_vendor_id_idx").on(table.vendorId),
+  index("employee_expenses_client_id_idx").on(table.clientId),
+  index("employee_expenses_project_id_idx").on(table.projectId),
+  index("employee_expenses_approved_by_idx").on(table.approvedBy),
 ]);
 
 export const clientLifecycleEventsTable = pgTable("client_lifecycle_events", {
@@ -164,9 +175,10 @@ export const clientLifecycleEventsTable = pgTable("client_lifecycle_events", {
   toStatus: text("to_status").notNull(),
   effectiveDate: text("effective_date").notNull(),
   reason: text("reason"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by").references(() => usersTable.id, { onDelete: "set null" }),
 }, (table) => [
   index("client_lifecycle_events_client_id_idx").on(table.clientId),
   index("client_lifecycle_events_effective_date_idx").on(table.effectiveDate),
+  index("client_lifecycle_events_created_by_idx").on(table.createdBy),
 ]);

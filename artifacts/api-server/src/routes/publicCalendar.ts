@@ -21,6 +21,7 @@ import { getCompanySettings } from "../lib/companySettings";
 import { allocateDocumentNumber } from "../lib/documentNumbers";
 import { childRows, runTotals } from "../lib/financeDocs";
 import { lineItemsJson, resolveGstType, round2, todayIST, toNumber } from "../lib/money";
+import { priceProposalSelection, ProposalSelectionError, type PricedProposal } from "../lib/proposalPricing";
 
 const router = Router();
 
@@ -147,7 +148,7 @@ router.get(["/calendar/:shareToken", "/content/:shareToken", "/content-calendar/
       posts,
     });
   } catch (err) {
-    console.error("[publicCalendar] Error fetching calendar:", err);
+    logger.error({ err }, "[publicCalendar] Error fetching calendar");
     return res.status(500).json({ error: "Internal server error" });
   }
 });
@@ -663,9 +664,12 @@ router.get(["/proposals/:token", "/proposal/:token"], async (req, res) => {
       client = c || null;
     }
 
+    const [taxRow] = await db.select({ taxPercent: agencySettings.taxPercent }).from(agencySettings).where(eq(agencySettings.id, "default"));
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Cache-Control", "no-store");
     return res.json({
+      // GST rate the accepted quotation will use (Settings > Tax), so the page never has to guess one
+      taxPercent: taxRow?.taxPercent != null ? toNumber(taxRow.taxPercent, 18) : 18,
       id: proposal.id,
       title: proposal.title,
       status: proposal.status,
@@ -707,21 +711,22 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
       return res.status(409).json({ error: "This proposal has already been signed or is no longer open for signature" });
     }
 
-    // The chosen tier / add-ons must exist on this proposal.
-    const tiers = Array.isArray(proposal.pricingTiers) ? proposal.pricingTiers : [];
-    const addOns = Array.isArray(proposal.optionalAddOns) ? proposal.optionalAddOns : [];
-    if (selectedTierId && !tiers.some((t) => t.id === selectedTierId)) {
-      return res.status(400).json({ error: "Unknown pricing tier" });
+    // The chosen tier and add-ons must exist on this proposal, and the accepted price comes from the proposal's
+    // own tiers and add-ons (tier price + add-ons, or the proposal value when it has no tiers), never from the request.
+    let priced: PricedProposal;
+    try {
+      priced = priceProposalSelection(proposal, selectedTierId, selectedAddOnIds);
+    } catch (err) {
+      if (err instanceof ProposalSelectionError) return res.status(400).json({ error: err.message });
+      throw err;
     }
-    const addOnIds = (Array.isArray(selectedAddOnIds) ? selectedAddOnIds : []).filter(
-      (id: unknown): id is string => typeof id === "string" && addOns.some((a) => a.id === id),
-    );
+    const addOnIds = priced.addOnIds;
 
     const now = new Date();
 
     // One transaction: only one request can move the proposal from open to signed, and the quotation it
-    // produces (once, only when the proposal carries a real value) is created or rolled back with it.
-    const totalAmount = round2(toNumber(proposal.value, 0));
+    // produces (once, only when the accepted selection has a real price) is created or rolled back with it.
+    const totalAmount = priced.subtotal;
     const updated = await db.transaction(async (tx) => {
       const [signed] = await tx
         .update(proposalsTable)
@@ -729,8 +734,10 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
           status: "APPROVED",
           signatureName: signer,
           signedAt: now,
-          selectedTierId: selectedTierId || proposal.selectedTierId,
+          selectedTierId: priced.tierId ?? proposal.selectedTierId,
           selectedAddOnIds: addOnIds,
+          // the value the client actually accepted (pre-tax)
+          value: totalAmount > 0 ? totalAmount : proposal.value,
           updatedAt: now,
         })
         .where(and(eq(proposalsTable.id, proposal.id), isNull(proposalsTable.signedAt), inArray(proposalsTable.status, SIGNABLE_PROPOSAL_STATUSES)))
@@ -747,7 +754,7 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
         const taxRate = settingsRow?.taxPercent != null ? toNumber(settingsRow.taxPercent, 18) : 18;
         const company = await getCompanySettings();
         const totals = runTotals({
-          items: [{ description: proposal.title, qty: 1, unitPrice: totalAmount, taxPercent: taxRate }],
+          items: priced.items.map((i) => ({ description: i.description, qty: i.qty, unitPrice: i.unitPrice, taxPercent: taxRate })),
           discount: 0,
           discountType: "FIXED",
           gstType: resolveGstType({ companyState: company.state, companyStateCode: company.stateCode, companyGstin: company.gstin, placeOfSupply: null, clientGstin: null }),
@@ -771,7 +778,7 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
           discountAmount: totals.discountAmount,
           total: totals.total,
           lineItems: lineItemsJson(totals) as any,
-          notes: `Auto-generated quotation from approved interactive proposal "${proposal.title}" signed by ${signer} (IP ${req.ip || "unknown"}, ${now.toISOString()}).`,
+          notes: `Auto-generated quotation from approved interactive proposal "${proposal.title}" (accepted selection: ${priced.items.map((i) => i.description).join("; ")}) signed by ${signer} (IP ${req.ip || "unknown"}, ${now.toISOString()}).`,
         } as any).returning();
         if (totals.lines.length > 0) await tx.insert(quotationItemsTable).values(childRows(totals, "quotationId", quotation.id) as any);
       } else {

@@ -37,7 +37,7 @@ describe("Phase 5: Task Dependencies, Circular Detection, Override & Workload", 
       .set("Authorization", `Bearer ${admin.token}`)
       .send({ dependsOnTaskId: t2.id });
     expect(circRes.status).toBe(400);
-    expect(circRes.body.error).toMatch(/circular/i);
+    expect(circRes.body.error.message).toMatch(/circular/i);
 
     // 3. Completing t2 while t1 is IN_PROGRESS is blocked with 400
     const blockedDone = await request(app)
@@ -45,7 +45,7 @@ describe("Phase 5: Task Dependencies, Circular Detection, Override & Workload", 
       .set("Authorization", `Bearer ${admin.token}`)
       .send({ status: "DONE" });
     expect(blockedDone.status).toBe(400);
-    expect(blockedDone.body.error).toMatch(/predecessor/i);
+    expect(blockedDone.body.error.message).toMatch(/predecessor/i);
 
     // 4. Manager overrides dependency with recorded reason
     const overrideRes = await request(app)

@@ -10,10 +10,12 @@ import {
   shootsTable,
   dailyOpsReportsTable,
   dailyOpsSettingsTable,
+  leaveRequestsTable,
 } from "@workspace/db/schema";
 import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import OpenAI from "openai";
 import { logger } from "../lib/logger";
+import { addDays } from "../lib/ist";
 
 const DONE_STATUSES = new Set(["DONE", "COMPLETED"]);
 const IN_PROGRESS_STATUSES = new Set(["IN_PROGRESS", "DOING", "ACTIVE"]);
@@ -412,9 +414,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
   });
 
   // ── Short, Plain-English Management & Telegram Brief ─────────────────────────
-  const tomorrowDateObj = new Date(`${reportingDate}T00:00:00Z`);
-  tomorrowDateObj.setUTCDate(tomorrowDateObj.getUTCDate() + 1);
-  const tomorrowDate = tomorrowDateObj.toISOString().slice(0, 10);
+  const tomorrowDate = addDays(reportingDate, 1);
 
   // 1. Attendance snapshot (exclude SUPER_ADMIN / CLIENT / inactive users)
   const staffUsers = allUsers.filter((u) => {
@@ -427,6 +427,20 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
   const shootList: string[] = [];
   const wfhList: string[] = [];
   const absentList: string[] = [];
+  const onLeaveList: string[] = [];
+
+  // Anyone with an approved leave covering the day is on leave, even before an ON_LEAVE attendance row exists.
+  const approvedLeaves = await db
+    .select({ userId: leaveRequestsTable.userId })
+    .from(leaveRequestsTable)
+    .where(
+      and(
+        eq(leaveRequestsTable.status, "APPROVED"),
+        lte(leaveRequestsTable.startDate, reportingDate),
+        gte(leaveRequestsTable.endDate, reportingDate),
+      ),
+    );
+  const onLeaveUserIds = new Set(approvedLeaves.map((l) => l.userId));
 
   const shootCrewSet = new Set<string>();
   const shootCrewNameSet = new Set<string>();
@@ -434,11 +448,15 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     if (String(s.status || "").toUpperCase() === "CANCELLED") continue;
     if (Array.isArray(s.crewAssignees)) {
       for (const c of s.crewAssignees) {
-        const val = String(c);
+        // Crew entries are objects `{ userId, userName, role }` (older rows may hold a bare user id string).
+        const val = typeof c === "string" ? c : (c as { userId?: unknown } | null)?.userId;
+        if (typeof val !== "string" || !val) continue;
         shootCrewSet.add(val);
         const uName = userMap.get(val)?.name;
         if (uName) shootCrewNameSet.add(uName);
-        else shootCrewNameSet.add(val);
+        else if (typeof c === "object" && c && typeof (c as { userName?: unknown }).userName === "string") {
+          shootCrewNameSet.add((c as { userName: string }).userName);
+        }
       }
     }
   }
@@ -447,7 +465,10 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     const att = attByUser.get(u.id);
     const st = String(att?.status || "").toUpperCase();
     const wm = String(att?.workMode || "").toUpperCase();
-    if (shootCrewSet.has(u.id) || wm === "CLIENT_SHOOT") {
+    if (st === "ON_LEAVE" || (!att && onLeaveUserIds.has(u.id))) {
+      // On leave is not absence: reported on its own line and kept out of the "not checked in" list.
+      onLeaveList.push(u.name);
+    } else if (shootCrewSet.has(u.id) || wm === "CLIENT_SHOOT") {
       shootList.push(u.name);
       presentList.push(u.name);
     } else if (att && ["PRESENT", "LATE", "HALF_DAY"].includes(st)) {
@@ -570,10 +591,13 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     if (wfhList.length > 0) attParts.push(`WFH: ${wfhList.join(", ")}`);
     if (shootList.length > 0) attParts.push(`On Shoot: ${shootList.join(", ")}`);
     consolidatedLines.push(`• ${attParts.join(" | ") || "No check-ins yet"}`);
+    if (onLeaveList.length > 0) {
+      consolidatedLines.push(`• On leave: ${onLeaveList.length <= 8 ? onLeaveList.join(", ") : `${onLeaveList.length} staff`}`);
+    }
     if (absentList.length > 0 && absentList.length <= 8) {
-      consolidatedLines.push(`• Not checked in / Leave: ${absentList.join(", ")}`);
+      consolidatedLines.push(`• Not checked in: ${absentList.join(", ")}`);
     } else if (absentList.length > 8) {
-      consolidatedLines.push(`• Not checked in / Leave: ${absentList.length} staff`);
+      consolidatedLines.push(`• Not checked in: ${absentList.length} staff`);
     }
   }
 
@@ -678,6 +702,14 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     consolidatedText: consolidatedLines.join("\n"),
     employeeReports,
     aiSummary,
+    attendanceSnapshot: {
+      staffCount: staffUsers.length,
+      present: presentList,
+      onShoot: shootList,
+      wfh: wfhList,
+      onLeave: onLeaveList,
+      absent: absentList,
+    },
     sourceMetadata: {
       sourceVersion: "1.0",
       totalActiveTasksEvaluated: activeTasks.length,

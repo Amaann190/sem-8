@@ -13,6 +13,21 @@ import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { meetingLogger } from "../lib/logger";
+import { assertOneOf, assertTransition, type TransitionTable } from "../lib/stateMachine";
+
+// Two "shoot" models exist side by side and are deliberately NOT merged here (5.2-25):
+//  1. the `shoots` table (routes/shoots.ts): a dedicated production record with crew/FKs, used by the shoots module;
+//  2. "[SHOOT]" meetings (this file): a meeting whose title starts with "[SHOOT] " and whose description carries a
+//     [[AGENCYOS_SHOOT_V1]] JSON block, used by the Meetings calendar.
+// Both can book the same crew at the same time; findCrewConflicts below only sees meetings.
+const MEETING_STATUSES = ["SCHEDULED", "COMPLETED", "CANCELLED"] as const;
+type MeetingStatus = (typeof MEETING_STATUSES)[number];
+/** Allowed status moves. A finished or cancelled meeting can only be put back to SCHEDULED (reopened). */
+const MEETING_TRANSITIONS: TransitionTable<MeetingStatus> = {
+  SCHEDULED: ["COMPLETED", "CANCELLED"],
+  COMPLETED: ["SCHEDULED"],
+  CANCELLED: ["SCHEDULED"],
+};
 
 const router = Router();
 const SHOOT_TITLE_PREFIX = "[SHOOT] ";
@@ -382,22 +397,6 @@ router.post("/", requirePermission("meetings.create"), asyncHandler(async (req, 
   const durationMinutes = Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000));
 
   const meetingId = crypto.randomUUID();
-  const [newMeeting] = await db.insert(meetings).values({
-    id: meetingId,
-    title: cleanTitle,
-    description: encodeMeetingDescription(description, cleanShootDetails),
-    meetingLink: meetingLink ?? null,
-    startTime: start,
-    endTime: end,
-    durationMinutes,
-    location: location ?? null,
-    organizerId: userId,
-    clientId: clientId || null,
-    projectId: projectId || null,
-    createdBy: userId,
-  }).returning();
-
-  // Insert meeting attendees
   const attendeesToInsert = finalAttendeeIds.map((uId) => {
     const u = activeUsers.find((user) => user.id === uId);
     return {
@@ -410,9 +409,28 @@ router.post("/", requirePermission("meetings.create"), asyncHandler(async (req, 
     };
   });
 
-  if (attendeesToInsert.length > 0) {
-    await db.insert(meetingAttendees).values(attendeesToInsert);
-  }
+  // The meeting and its attendees are written together: a failed attendee insert must not leave a meeting behind.
+  const newMeeting = await db.transaction(async (tx) => {
+    const [created] = await tx.insert(meetings).values({
+      id: meetingId,
+      title: cleanTitle,
+      description: encodeMeetingDescription(description, cleanShootDetails),
+      meetingLink: meetingLink ?? null,
+      startTime: start,
+      endTime: end,
+      durationMinutes,
+      location: location ?? null,
+      organizerId: userId,
+      clientId: clientId || null,
+      projectId: projectId || null,
+      createdBy: userId,
+    }).returning();
+
+    if (attendeesToInsert.length > 0) {
+      await tx.insert(meetingAttendees).values(attendeesToInsert);
+    }
+    return created;
+  });
 
   // Determine notify target user IDs (all invited except creator)
   const notifyUserIds = finalAttendeeIds.filter((id) => id !== userId);
@@ -569,8 +587,9 @@ router.put("/:id", requirePermission("meetings.edit"), asyncHandler(async (req, 
   if (end.getTime() <= start.getTime()) {
     throw createError("End time must be after start time", 400);
   }
-  if (status != null && !["SCHEDULED", "COMPLETED", "CANCELLED"].includes(status)) {
-    throw createError("Invalid meeting status", 400);
+  if (status != null) {
+    assertOneOf(status, MEETING_STATUSES, "status");
+    assertTransition(MEETING_TRANSITIONS, (existing.status ?? "SCHEDULED") as MeetingStatus, status, "meeting");
   }
 
   if (!canViewClients && clientId) {
@@ -666,32 +685,38 @@ router.put("/:id", requirePermission("meetings.edit"), asyncHandler(async (req, 
 
   const durationMinutes = Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000));
 
-  const [updatedMeeting] = await db.update(meetings)
-    .set({
-      title: cleanTitle,
-      description: encodeMeetingDescription(description, cleanShootDetails),
-      meetingLink: meetingLink ?? null,
-      startTime: start,
-      endTime: end,
-      durationMinutes,
-      location: location ?? null,
-      status: status || existing.status,
-      clientId: nextClientId,
-      projectId: nextProjectId,
-      updatedBy: userId,
-      updatedAt: new Date(),
-    })
-    .where(eq(meetings.id, id))
-    .returning();
+  // Meeting row and attendee set change together or not at all.
+  const updatedMeeting = await db.transaction(async (tx) => {
+    const [row] = await tx.update(meetings)
+      .set({
+        title: cleanTitle,
+        description: encodeMeetingDescription(description, cleanShootDetails),
+        meetingLink: meetingLink ?? null,
+        startTime: start,
+        endTime: end,
+        durationMinutes,
+        location: location ?? null,
+        status: status || existing.status,
+        clientId: nextClientId,
+        projectId: nextProjectId,
+        updatedBy: userId,
+        updatedAt: new Date(),
+      })
+      .where(eq(meetings.id, id))
+      .returning();
+
+    if (attendeesToInsert) {
+      await tx.delete(meetingAttendees).where(eq(meetingAttendees.meetingId, id));
+      if (attendeesToInsert.length > 0) await tx.insert(meetingAttendees).values(attendeesToInsert);
+    }
+    return row;
+  });
 
   const [updater] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
   const updaterName = updater?.name || "A user";
 
   // If attendeeUserIds was provided in payload, sync attendees
   if (attendeesToInsert) {
-    await db.delete(meetingAttendees).where(eq(meetingAttendees.meetingId, id));
-    await db.insert(meetingAttendees).values(attendeesToInsert);
-
     const notifyUserIds = attendeesToInsert
       .map((attendee) => attendee.userId)
       .filter((attendeeId) => attendeeId !== userId);
@@ -736,6 +761,7 @@ router.patch("/:id/status", requirePermission("meetings.edit"), asyncHandler(asy
 
   if (!isValidUUID(id)) throw createError("Invalid ID format", 400);
   if (!status) throw createError("Status is required", 400);
+  assertOneOf(status, MEETING_STATUSES, "status");
 
   const [existing] = await db.select().from(meetings).where(eq(meetings.id, id));
   if (!existing) throw createError("Meeting not found", 404);
@@ -744,6 +770,19 @@ router.patch("/:id/status", requirePermission("meetings.edit"), asyncHandler(asy
   if (!isPrivileged && existing.organizerId !== userId && existing.createdBy !== userId) {
     throw createError("Forbidden: You do not have permission to modify this meeting", 403);
   }
+  assertTransition(MEETING_TRANSITIONS, (existing.status ?? "SCHEDULED") as MeetingStatus, status, "meeting");
+
+  // Putting a shoot back on the calendar must not double-book its crew.
+  if (status === "SCHEDULED" && existing.status !== "SCHEDULED" && existing.title.startsWith(SHOOT_TITLE_PREFIX)) {
+    const crew = (await db.select({ userId: meetingAttendees.userId }).from(meetingAttendees).where(eq(meetingAttendees.meetingId, id)))
+      .map((a) => a.userId)
+      .filter(Boolean) as string[];
+    const conflicts = await findCrewConflicts(crew, existing.startTime, existing.endTime, id);
+    if (conflicts.length) {
+      const names = Array.from(new Set(conflicts.map((conflict) => conflict.name || "A team member")));
+      throw createError(`Shoot crew already has a scheduled meeting during this time: ${names.join(", ")}`, 409);
+    }
+  }
 
   const [updated] = await db.update(meetings)
     .set({
@@ -751,8 +790,9 @@ router.patch("/:id/status", requirePermission("meetings.edit"), asyncHandler(asy
       updatedBy: userId,
       updatedAt: new Date(),
     })
-    .where(eq(meetings.id, id))
+    .where(and(eq(meetings.id, id), sql`COALESCE(${meetings.status}, 'SCHEDULED') = ${existing.status ?? "SCHEDULED"}`))
     .returning();
+  if (!updated) throw createError("Meeting status changed meanwhile; reload and try again", 409, "STATUS_CONFLICT", "status");
 
   const [updater] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
   const updaterName = updater?.name || "A user";

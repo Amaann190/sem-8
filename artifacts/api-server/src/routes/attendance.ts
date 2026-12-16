@@ -11,11 +11,14 @@ import { computeOvertimeMinutes, isValidDateString, parseMonth, round2, PAYROLL_
 import { isMonthFinalized, lockPayrollMonth } from "../lib/payroll-service";
 import { NotificationService } from "../services/notificationService";
 import { notificationLogger } from "../lib/logger";
+import { todayIST, istDate } from "../lib/ist";
+import { validateBody } from "../middleware/validate";
+import { ApproveOvertimeBody, RejectOvertimeBody } from "@workspace/api-zod";
 
 const router = Router();
 
 function getTodayDateStr(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  return todayIST();
 }
 
 export function parseAgencyDateTime(dateStr: string, timeStr: string): Date {
@@ -96,7 +99,7 @@ export async function processAutomaticAbsentMarking(targetDateStr?: string) {
     .where(and(eq(users.isActive, true), isNull(users.deletedAt)));
   // Users who joined after the target date cannot have been absent on it.
   const activeUsers = allActiveUsers.filter(
-    (u) => !u.createdAt || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(u.createdAt) <= targetDate,
+    (u) => !u.createdAt || istDate(u.createdAt) <= targetDate,
   );
 
   if (activeUsers.length === 0) {
@@ -228,7 +231,7 @@ router.get("/attendance", requirePermission("attendance.view"), asyncHandler(asy
   })));
 }));
 
-router.post("/attendance/check-in", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+router.post("/attendance/check-in", requirePermission("attendance.record"), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
@@ -318,6 +321,16 @@ router.post("/attendance/check-in", requirePermission("attendance.view"), asyncH
   });
 }));
 
+/**
+ * Marks every active user with no attendance row on `date` (default today, IST) as ABSENT, or ON_LEAVE when an
+ * approved leave covers it. Refuses invalid and future dates, non-working days and company holidays, skips users who
+ * joined after `date`, and is idempotent (`ON CONFLICT DO NOTHING`). Exported so a scheduler can call it directly;
+ * the `POST /attendance/process-absent` route is a thin wrapper around this function.
+ */
+export async function processAbsentForDate(date?: string) {
+  return processAutomaticAbsentMarking(date);
+}
+
 router.post("/attendance/process-absent", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
   const requesterSystemRole = (req as any).userSystemRole;
   const requesterRole = (req as any).userRole;
@@ -328,11 +341,14 @@ router.post("/attendance/process-absent", requirePermission("attendance.manage")
   }
 
   const { date } = req.body || {};
-  const result = await processAutomaticAbsentMarking(date);
+  if (date !== undefined && date !== null && typeof date !== "string") {
+    throw createError("date must be a YYYY-MM-DD string", 400, undefined, "date");
+  }
+  const result = await processAbsentForDate(date || undefined);
   return res.json(result);
 }));
 
-router.post("/attendance/check-out", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+router.post("/attendance/check-out", requirePermission("attendance.record"), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
@@ -416,7 +432,7 @@ router.get("/attendance/today", requirePermission("attendance.view"), asyncHandl
   });
 }));
 
-router.post(["/attendance/start-break", "/attendance/break-start"], requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+router.post(["/attendance/start-break", "/attendance/break-start"], requirePermission("attendance.record"), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
@@ -474,7 +490,7 @@ router.post(["/attendance/start-break", "/attendance/break-start"], requirePermi
   });
 }));
 
-router.post(["/attendance/end-break", "/attendance/break-end"], requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+router.post(["/attendance/end-break", "/attendance/break-end"], requirePermission("attendance.record"), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
@@ -510,7 +526,7 @@ router.post(["/attendance/end-break", "/attendance/break-end"], requirePermissio
   });
 }));
 
-router.post("/attendance/overtime-check-in", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+router.post("/attendance/overtime-check-in", requirePermission("attendance.record"), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
@@ -546,7 +562,7 @@ router.post("/attendance/overtime-check-in", requirePermission("attendance.view"
   });
 }));
 
-router.post("/attendance/overtime-check-out", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+router.post("/attendance/overtime-check-out", requirePermission("attendance.record"), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
@@ -769,12 +785,12 @@ async function reviewOvertime(req: any, res: any, decision: "APPROVED" | "REJECT
 }
 
 // POST /api/attendance/overtime/:id/approve  (a manager, see lib/overtimeAccess.ts; never your own)
-router.post("/attendance/overtime/:id/approve", ...requireOvertimeApprover, asyncHandler(async (req, res) => {
+router.post("/attendance/overtime/:id/approve", ...requireOvertimeApprover, validateBody(ApproveOvertimeBody), asyncHandler(async (req, res) => {
   return reviewOvertime(req, res, "APPROVED");
 }));
 
 // POST /api/attendance/overtime/:id/reject  (a manager, see lib/overtimeAccess.ts; never your own)
-router.post("/attendance/overtime/:id/reject", ...requireOvertimeApprover, asyncHandler(async (req, res) => {
+router.post("/attendance/overtime/:id/reject", ...requireOvertimeApprover, validateBody(RejectOvertimeBody), asyncHandler(async (req, res) => {
   return reviewOvertime(req, res, "REJECTED");
 }));
 

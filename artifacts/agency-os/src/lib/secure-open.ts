@@ -5,6 +5,8 @@
  * app CSP also blocks inline script, so document HTML can never execute code.
  */
 import { toast } from "sonner";
+import { apiFetch, errorFromResponse, errorMessage } from "@/lib/api-fetch";
+import { downloadBlob } from "@/lib/download";
 
 /**
  * The app CSP (`script-src 'self'`) is inherited by blob/srcdoc/about:blank documents, so
@@ -74,18 +76,9 @@ export function openSandboxedHtml(
 }
 
 async function authorizedFetch(url: string): Promise<Response> {
-  // window.fetch attaches the in-memory token, refreshes once on 401 and retries.
-  const res = await fetch(url, { credentials: "same-origin" });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    let message = "";
-    try {
-      message = (JSON.parse(text) as { error?: string }).error ?? "";
-    } catch {
-      message = text.length < 200 ? text : "";
-    }
-    throw new Error(message || `Request failed (${res.status})`);
-  }
+  // apiFetch attaches the in-memory token, refreshes once on 401 and retries.
+  const res = await apiFetch(url, { credentials: "same-origin" });
+  if (!res.ok) throw await errorFromResponse(res);
   return res;
 }
 
@@ -102,9 +95,9 @@ export async function openAuthenticatedHtml(url: string, title = "Document", aut
   try {
     const res = await authorizedFetch(url);
     showWrapper(win, await res.text(), title, autoPrint);
-  } catch (err: any) {
+  } catch (err) {
     win.close();
-    toast.error(err?.message || "Failed to open document");
+    toast.error(errorMessage(err, "Failed to open document"));
   }
 }
 
@@ -113,34 +106,8 @@ export async function downloadAuthenticatedFile(url: string, filename: string): 
   try {
     const res = await authorizedFetch(url);
     const blob = await res.blob();
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    a.download = filename;
-    a.rel = "noopener noreferrer";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 60 * 1000);
-  } catch (err: any) {
-    toast.error(err?.message || "Download failed");
-  }
-}
-
-/** Fetch a same-origin upload with the token and open the blob in a new tab (images, PDFs). */
-export async function openAuthenticatedBlob(url: string): Promise<void> {
-  const win = window.open("", "_blank");
-  if (!win) {
-    toast.error("Popup blocked. Please allow popups for this site.");
-    return;
-  }
-  try {
-    const res = await authorizedFetch(url);
-    const blobUrl = URL.createObjectURL(await res.blob());
-    win.location.href = blobUrl;
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 5 * 60 * 1000);
-  } catch (err: any) {
-    win.close();
-    toast.error(err?.message || "Failed to open file");
+    downloadBlob(blob, filename);
+  } catch (err) {
+    toast.error(errorMessage(err, "Download failed"));
   }
 }

@@ -15,7 +15,7 @@ If something already listens on the host/port of `TEST_DATABASE_URL` (for exampl
 1. Refuses to run unless the URL host is `localhost`, `127.0.0.1` or `::1`. It also refuses if a `.env` file above the working directory defines a database URL, because the app's DB layer would let it override the test URL.
 2. Starts the embedded Postgres if nothing is listening, then waits up to 60 seconds (`TEST_DB_WAIT_MS` to change) for it to accept connections.
 3. Drops and recreates the `public` schema (and `drizzle`). **All data in that database is lost on every run.**
-4. Builds the schema with `drizzle-kit push --force` (`npm run push-force -w @workspace/db`).
+4. Builds the schema by running the real SQL migrations (`runMigrations()` from `lib/db/src/migrate.ts`, the code the API runs at startup), then runs the API bootstrap (data seeding only). `tests/integration/migrations*.test.ts` also replay them on scratch databases and converge a database built by the original upstream code (`tests/fixtures/upstream-fbead47-*.sql`).
 5. Runs the API's own `bootstrapDatabase()`, which creates the extra tables and seeds the SUPER_ADMIN.
 
 `tests/setup/setup-env.ts` runs in each test worker and points `DATABASE_URL`, `NEON_DATABASE_URL` and `SUPABASE_DATABASE_URL` at the test database (the DB layer reads them in that priority order).

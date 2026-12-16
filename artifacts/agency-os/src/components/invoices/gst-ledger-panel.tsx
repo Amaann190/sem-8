@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { apiJson } from "@/lib/api-json";
+import { apiJson } from "@/lib/api-fetch";
 import { formatINR, pluralize } from "@/lib/money";
 import {
   describePeriod, financialQuarterOf, financialYearStart, fyLabel, quarterLabel, quarterParam,

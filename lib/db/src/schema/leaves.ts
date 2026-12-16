@@ -30,13 +30,15 @@ export const leaveRequestsTable = pgTable("leave_requests", {
     onDelete: "set null",
   }),
   rejectReason: text("reject_reason"),
-  reviewedAt: timestamp("reviewed_at"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   /** Working days charged to the balance when approved (null until approved). */
   daysCharged: integer("days_charged"),
-  createdAt: timestamp("created_at").defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
 }, (table) => [
   index("leave_requests_user_id_idx").on(table.userId),
   index("leave_requests_status_idx").on(table.status),
+  index("leave_requests_reviewed_by_idx").on(table.reviewedBy),
+  index("leave_requests_start_date_idx").on(table.startDate),
 ]);
 
 export const insertLeaveRequestSchema = createInsertSchema(leaveRequestsTable).omit({ id: true, createdAt: true });

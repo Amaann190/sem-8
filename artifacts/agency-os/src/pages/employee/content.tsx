@@ -1,10 +1,9 @@
 import { safeHttpUrl } from "@/lib/pdf-utils";
-import { getAuthToken } from "@/lib/auth-session";
 import { useState, useRef, useEffect } from "react";
 import {
-  useListContentPosts, useUpdateContentPost, getListContentPostsQueryKey, useListClients, useListUsers,
+  useListContentPosts, getListContentPostsQueryKey, useListClients, useListUsers,
 } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +24,27 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
-import { STATUS_CONFIG, PLATFORM_ICON, isNeedsRevision } from "@/components/content/content-constants";
+import {
+  PLATFORM_ICON, getPostDateKey, getStatusConfig, isNeedsRevision, type PostRecord,
+} from "@/components/content/content-constants";
+import { matchesSearch } from "@/components/content/page/filter-posts";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+
+type EmployeePost = PostRecord & { authorId?: string | null };
+interface ReferenceLink { title?: string; url?: string; whatToCopy?: string }
+interface FastTrackItem { title: string; url: string; caption: string }
+
+/** Statuses after the shoot: a post that has reached one of these no longer belongs on the shoot board. */
+const PAST_SHOOT_STATUSES = ["IN_REVIEW", "ADMIN_APPROVED", "SCHEDULED", "SCHEDULING", "PUBLISHED", "POSTED", "COMPLETED"];
+const EMPTY_FAST_TRACK_ITEM: FastTrackItem = { title: "", url: "", caption: "" };
+const DEFAULT_QC_CHECKLIST: Record<string, boolean> = {
+  hookChecked: true,
+  brandGuidelinesMatched: true,
+  subtitlesVerified: true,
+  safeZoneChecked: true,
+  audioBalanced: true,
+  ctaIncluded: true,
+};
 
 export default function EmployeeContentPage() {
   const { user } = useAuth();
@@ -35,68 +54,91 @@ export default function EmployeeContentPage() {
 
   // Teleprompter state
   const [showTeleprompter, setShowTeleprompter] = useState(false);
-  const [teleprompterPost, setTeleprompterPost] = useState<any | null>(null);
+  const [teleprompterPost, setTeleprompterPost] = useState<EmployeePost | null>(null);
   const [teleprompterSpeed, setTeleprompterSpeed] = useState(2);
   const [teleprompterPlaying, setTeleprompterPlaying] = useState(false);
   const teleprompterRef = useRef<HTMLDivElement | null>(null);
 
   // Handoff to Editor Modal
-  const [handoffPost, setHandoffPost] = useState<any | null>(null);
+  const [handoffPost, setHandoffPost] = useState<EmployeePost | null>(null);
   const [rawFootageUrl, setRawFootageUrl] = useState("");
   const [videographerNotes, setVideographerNotes] = useState("");
   const [selectedEditorId, setSelectedEditorId] = useState("");
-  const [isHandoffSubmitting, setIsHandoffSubmitting] = useState(false);
 
   // Send for Approval Modal (Editor)
-  const [submitApprovalPost, setSubmitApprovalPost] = useState<any | null>(null);
+  const [submitApprovalPost, setSubmitApprovalPost] = useState<EmployeePost | null>(null);
   const [assetsLink, setAssetsLink] = useState("");
   const [versionNote, setVersionNote] = useState("");
-  const [qcChecklist, setQcChecklist] = useState<Record<string, boolean>>({
-    hookChecked: true,
-    brandGuidelinesMatched: true,
-    subtitlesVerified: true,
-    safeZoneChecked: true,
-    audioBalanced: true,
-    ctaIncluded: true,
-  });
+  const [qcChecklist, setQcChecklist] = useState<Record<string, boolean>>(DEFAULT_QC_CHECKLIST);
 
   // Fast-track state
   const [fastTrackClient, setFastTrackClient] = useState("");
   const [fastTrackPlatform, setFastTrackPlatform] = useState("INSTAGRAM");
   const [fastTrackFormat, setFastTrackFormat] = useState("REEL");
-  const [fastTrackList, setFastTrackList] = useState<Array<{ title: string; url: string; caption: string }>>([
-    { title: "", url: "", caption: "" }
-  ]);
+  const [fastTrackList, setFastTrackList] = useState<FastTrackItem[]>([EMPTY_FAST_TRACK_ITEM]);
 
-  const { data: posts, isLoading } = useListContentPosts();
+  const { data: postsData, isLoading, isError, error: postsError, refetch } = useListContentPosts();
   const { data: clients } = useListClients();
   const { data: users } = useListUsers();
+  const posts = (postsData ?? []) as EmployeePost[];
+
+  // The search box narrows all three queues.
+  const visiblePosts = posts.filter((p) => matchesSearch(p, search.trim()));
 
   // Filter posts where user is actively involved
-  const myQueuePosts = (posts ?? []).filter((p: any) => {
-    return (
-      p.currentOwnerId === user?.id ||
-      p.assigneeId === user?.id ||
-      p.videographerId === user?.id ||
-      p.editorId === user?.id ||
-      p.ideationAssignedTo === user?.id ||
-      p.authorId === user?.id
-    );
-  });
+  const myQueuePosts = visiblePosts.filter((p) => (
+    p.currentOwnerId === user?.id ||
+    p.assigneeId === user?.id ||
+    p.videographerId === user?.id ||
+    p.editorId === user?.id ||
+    p.ideationAssignedTo === user?.id ||
+    p.authorId === user?.id
+  ));
 
   // Shoot posts (for Videographers & Strategists)
-  const shootPosts = (posts ?? []).filter((p: any) =>
-    p.status === "SHOOTING" || (p.shootDate && !["ADMIN_APPROVED", "PUBLISHED"].includes(p.status))
+  const shootPosts = visiblePosts.filter((p) =>
+    p.status === "SHOOTING" || (p.shootDate && !PAST_SHOOT_STATUSES.includes(p.status ?? ""))
   );
 
   // Editing posts (for Video Editors & Designers)
-  const editingPosts = (posts ?? []).filter((p: any) =>
-    ["PRODUCTION", "DESIGNING"].includes(p.status) || (isNeedsRevision(p.needsRevision) && p.editorId === user?.id)
+  const editingPosts = visiblePosts.filter((p) =>
+    ["PRODUCTION", "DESIGNING"].includes(p.status ?? "") || (isNeedsRevision(p.needsRevision) && p.editorId === user?.id)
   );
+
+  const invalidatePosts = () => qc.invalidateQueries({ queryKey: getListContentPostsQueryKey() });
+
+  const handoffMutation = useMutation({
+    mutationFn: ({ id, action, payload }: { id: string; action: "TO_PRODUCTION" | "TO_IN_REVIEW"; payload: Record<string, unknown> }) =>
+      apiJson(`/api/content/${encodeURIComponent(id)}/handoff`, { method: "POST", body: { action, payload } }),
+    onSuccess: invalidatePosts,
+  });
+  const batchUploadMutation = useMutation({
+    mutationFn: (items: Array<Record<string, unknown>>) =>
+      apiJson("/api/content/batch-upload", { method: "POST", body: { posts: items } }),
+    onSuccess: invalidatePosts,
+  });
+
+  const openTeleprompter = (post: EmployeePost) => {
+    setTeleprompterPlaying(false);
+    setTeleprompterPost(post);
+    setShowTeleprompter(true);
+    // The dialog content mounts after this tick; start every script from the top.
+    requestAnimationFrame(() => {
+      if (teleprompterRef.current) teleprompterRef.current.scrollTop = 0;
+    });
+  };
+
+  const closeTeleprompter = (open: boolean) => {
+    setShowTeleprompter(open);
+    if (!open) setTeleprompterPlaying(false);
+  };
+
+  const updateFastTrackItem = (idx: number, patch: Partial<FastTrackItem>) =>
+    setFastTrackList((list) => list.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
 
   // Teleprompter scroll loop
   useEffect(() => {
-    let interval: any;
+    let interval: ReturnType<typeof setInterval> | undefined;
     if (showTeleprompter && teleprompterPlaying && teleprompterRef.current) {
       interval = setInterval(() => {
         if (teleprompterRef.current) {
@@ -109,70 +151,98 @@ export default function EmployeeContentPage() {
 
   // Handoff to Editor submission
   const handleVideographerHandoff = async () => {
-    if (!handoffPost) return;
+    if (!handoffPost || handoffMutation.isPending) return;
     if (!rawFootageUrl.trim()) {
       toast.warning("Please paste the raw footage link (Google Drive, NAS, Dropbox)");
       return;
     }
-    setIsHandoffSubmitting(true);
+    if (!safeHttpUrl(rawFootageUrl.trim())) {
+      toast.warning("The raw footage link must be a valid http(s) URL");
+      return;
+    }
     try {
-      const res = await fetch(`/api/content/${handoffPost.id}/handoff`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
-        body: JSON.stringify({
-          action: "TO_PRODUCTION",
-          payload: {
-            rawFootageUrl,
-            videographerNotes,
-            editorId: selectedEditorId || handoffPost.editorId,
-          },
-        }),
+      await handoffMutation.mutateAsync({
+        id: handoffPost.id,
+        action: "TO_PRODUCTION",
+        payload: {
+          rawFootageUrl: rawFootageUrl.trim(),
+          videographerNotes,
+          editorId: selectedEditorId || handoffPost.editorId,
+        },
       });
-      if (!res.ok) throw new Error("Handoff failed");
       toast.success("Raw footage handed off to Video Editor successfully!");
       setHandoffPost(null);
       setRawFootageUrl("");
       setVideographerNotes("");
-      qc.invalidateQueries({ queryKey: getListContentPostsQueryKey() });
-    } catch (err: any) {
-      toast.error(err.message || "Failed to complete handoff");
-    } finally {
-      setIsHandoffSubmitting(false);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to complete handoff"));
     }
   };
 
   // Editor submit for approval
   const handleEditorSubmitApproval = async () => {
-    if (!submitApprovalPost) return;
+    if (!submitApprovalPost || handoffMutation.isPending) return;
     if (!assetsLink.trim()) {
       toast.warning("Please provide the final deliverable link");
       return;
     }
-    setIsHandoffSubmitting(true);
+    if (!safeHttpUrl(assetsLink.trim())) {
+      toast.warning("The deliverable link must be a valid http(s) URL");
+      return;
+    }
     try {
-      const res = await fetch(`/api/content/${submitApprovalPost.id}/handoff`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
-        body: JSON.stringify({
-          action: "TO_IN_REVIEW",
-          payload: {
-            assetsLink,
-            mediaFiles: [assetsLink],
-            note: versionNote || "Ready for approval",
-            qcChecklist,
-          },
-        }),
+      await handoffMutation.mutateAsync({
+        id: submitApprovalPost.id,
+        action: "TO_IN_REVIEW",
+        payload: {
+          assetsLink: assetsLink.trim(),
+          mediaFiles: [assetsLink.trim()],
+          note: versionNote || "Ready for approval",
+          qcChecklist,
+        },
       });
-      if (!res.ok) throw new Error("Submission failed");
       toast.success("Submitted for PC review and approval!");
       setSubmitApprovalPost(null);
       setAssetsLink("");
       setVersionNote("");
-      qc.invalidateQueries({ queryKey: getListContentPostsQueryKey() });
-    } catch (err: any) {
-      toast.error(err.message || "Failed to submit for approval");
-    } finally {
-      setIsHandoffSubmitting(false);
+      setQcChecklist(DEFAULT_QC_CHECKLIST);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to submit for approval"));
+    }
+  };
+
+  const handleFastTrackUpload = async () => {
+    if (batchUploadMutation.isPending) return;
+    if (!fastTrackClient) {
+      toast.warning("Please select a client");
+      return;
+    }
+    const filled = fastTrackList.filter((f) => f.url.trim() || f.title.trim());
+    if (filled.length === 0) {
+      toast.warning("Please provide a media URL or title");
+      return;
+    }
+    const badUrl = filled.find((f) => f.url.trim() && !safeHttpUrl(f.url.trim()));
+    if (badUrl) {
+      toast.warning(`"${badUrl.title || badUrl.url}" does not have a valid http(s) media link`);
+      return;
+    }
+    const items = filled.map((f) => ({
+      title: f.title || "Ready Deliverable",
+      clientId: fastTrackClient,
+      platform: fastTrackPlatform,
+      format: fastTrackFormat,
+      assetsLink: f.url.trim(),
+      mediaFiles: f.url.trim() ? [f.url.trim()] : [],
+      caption: f.caption,
+    }));
+    try {
+      await batchUploadMutation.mutateAsync(items);
+      toast.success("Uploaded directly to PC Approval Studio!");
+      setFastTrackList([EMPTY_FAST_TRACK_ITEM]);
+      setActiveTab("my_queue");
+    } catch (err) {
+      toast.error(errorMessage(err, "Upload failed"));
     }
   };
 
@@ -223,6 +293,13 @@ export default function EmployeeContentPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-32 rounded-xl" />)}
             </div>
+          ) : isError ? (
+            <div className="text-center py-16 bg-card border border-destructive/30 rounded-2xl p-8 space-y-3">
+              <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
+              <h3 className="text-base font-semibold">Could not load your content queue</h3>
+              <p className="text-xs text-muted-foreground">{errorMessage(postsError, "The server did not respond.")}</p>
+              <Button size="sm" variant="outline" onClick={() => refetch()}>Try again</Button>
+            </div>
           ) : myQueuePosts.length === 0 ? (
             <div className="text-center py-16 bg-card border rounded-2xl p-8">
               <CheckCircle className="h-10 w-10 text-emerald-500/40 mx-auto mb-3" />
@@ -231,8 +308,8 @@ export default function EmployeeContentPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {myQueuePosts.map((p: any) => {
-                const sc = STATUS_CONFIG[p.status || "IDEA"] || STATUS_CONFIG.IDEA;
+              {myQueuePosts.map((p) => {
+                const sc = getStatusConfig(p.status);
                 const isRevision = isNeedsRevision(p.needsRevision) || p.internalApprovalStatus === "CHANGES_REQUESTED";
 
                 // Action badge label
@@ -247,7 +324,7 @@ export default function EmployeeContentPage() {
                 } else if (p.status === "PRODUCTION") {
                   actionBadge = "Edit Raw Footage";
                   actionColor = "bg-purple-500/15 text-purple-700 dark:text-purple-300";
-                } else if (["IDEA", "SCRIPTING"].includes(p.status)) {
+                } else if (["IDEA", "SCRIPTING"].includes(p.status ?? "")) {
                   actionBadge = "Write Script & Shot List";
                   actionColor = "bg-blue-500/15 text-blue-700 dark:text-blue-300";
                 }
@@ -277,7 +354,7 @@ export default function EmployeeContentPage() {
 
                     <div className="pt-3 border-t flex items-center justify-between gap-2">
                       <span className="text-[10px] text-muted-foreground">
-                        {p.scheduledAt ? `Post: ${p.scheduledAt.split("T")[0]}` : p.shootDate ? `Shoot: ${p.shootDate}` : ""}
+                        {p.scheduledAt ? `Post: ${getPostDateKey(p.scheduledAt)}` : p.shootDate ? `Shoot: ${p.shootDate}` : ""}
                       </span>
 
                       {p.status === "SHOOTING" ? (
@@ -306,10 +383,7 @@ export default function EmployeeContentPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => {
-                            setTeleprompterPost(p);
-                            setShowTeleprompter(true);
-                          }}
+                          onClick={() => openTeleprompter(p)}
                           className="h-7 text-xs"
                         >
                           <Eye className="h-3 w-3 mr-1" /> Teleprompter
@@ -326,7 +400,7 @@ export default function EmployeeContentPage() {
         {/* ── TAB 2: Shoot & Reference Hub ── */}
         <TabsContent value="shoots" className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {shootPosts.map((p: any) => (
+            {shootPosts.map((p) => (
               <Card key={p.id} className="border rounded-xl p-5 bg-card space-y-4 shadow-xs">
                 <div className="flex items-center justify-between border-b pb-2">
                   <div>
@@ -361,7 +435,7 @@ export default function EmployeeContentPage() {
                       🎵 Trending Audio <ExternalLink className="h-3 w-3" />
                     </a>
                   )}
-                  {Array.isArray(p.referenceLinks) && p.referenceLinks.map((ref: any, idx: number) => (
+                  {Array.isArray(p.referenceLinks) && p.referenceLinks.map((ref: ReferenceLink, idx) => (
                     <a
                       key={idx}
                       href={safeHttpUrl(ref.url) ?? undefined}
@@ -379,10 +453,7 @@ export default function EmployeeContentPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => {
-                      setTeleprompterPost(p);
-                      setShowTeleprompter(true);
-                    }}
+                    onClick={() => openTeleprompter(p)}
                     className="h-8 text-xs gap-1.5"
                   >
                     <Film className="h-3.5 w-3.5 text-primary" /> Open Teleprompter
@@ -407,7 +478,7 @@ export default function EmployeeContentPage() {
         {/* ── TAB 3: Editing Queue ── */}
         <TabsContent value="editing" className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {editingPosts.map((p: any) => (
+            {editingPosts.map((p) => (
               <Card key={p.id} className="border rounded-xl p-5 bg-card space-y-4 shadow-xs">
                 <div className="flex items-center justify-between border-b pb-2">
                   <div>
@@ -481,7 +552,7 @@ export default function EmployeeContentPage() {
                 <Select value={fastTrackClient} onValueChange={setFastTrackClient}>
                   <SelectTrigger className="text-xs"><SelectValue placeholder="Select Client" /></SelectTrigger>
                   <SelectContent>
-                    {(clients ?? []).map((c: any) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
+                    {(clients ?? []).map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -518,31 +589,19 @@ export default function EmployeeContentPage() {
                   <Input
                     placeholder="Post Title (e.g. 3 Tips for High Retention)"
                     value={item.title}
-                    onChange={(e) => {
-                      const next = [...fastTrackList];
-                      next[idx].title = e.target.value;
-                      setFastTrackList(next);
-                    }}
+                    onChange={(e) => updateFastTrackItem(idx, { title: e.target.value })}
                     className="text-xs h-8"
                   />
                   <Input
                     placeholder="Media Link (MP4 video link or Google Drive file)"
                     value={item.url}
-                    onChange={(e) => {
-                      const next = [...fastTrackList];
-                      next[idx].url = e.target.value;
-                      setFastTrackList(next);
-                    }}
+                    onChange={(e) => updateFastTrackItem(idx, { url: e.target.value })}
                     className="text-xs h-8"
                   />
                   <Textarea
                     placeholder="Caption & hashtags..."
                     value={item.caption}
-                    onChange={(e) => {
-                      const next = [...fastTrackList];
-                      next[idx].caption = e.target.value;
-                      setFastTrackList(next);
-                    }}
+                    onChange={(e) => updateFastTrackItem(idx, { caption: e.target.value })}
                     className="text-xs h-16 resize-none"
                   />
                 </div>
@@ -550,43 +609,11 @@ export default function EmployeeContentPage() {
             </div>
 
             <Button
-              onClick={async () => {
-                if (!fastTrackClient) {
-                  toast.warning("Please select a client");
-                  return;
-                }
-                const valid = fastTrackList.filter(f => f.url.trim() || f.title.trim()).map(f => ({
-                  title: f.title || "Ready Deliverable",
-                  clientId: fastTrackClient,
-                  platform: fastTrackPlatform,
-                  format: fastTrackFormat,
-                  assetsLink: f.url,
-                  mediaFiles: [f.url],
-                  caption: f.caption,
-                }));
-
-                if (valid.length === 0) {
-                  toast.warning("Please provide a media URL or title");
-                  return;
-                }
-
-                try {
-                  const res = await fetch("/api/content/batch-upload", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
-                    body: JSON.stringify({ posts: valid }),
-                  });
-                  if (!res.ok) throw new Error("Upload failed");
-                  toast.success("Uploaded directly to PC Approval Studio!");
-                  setActiveTab("my_queue");
-                  qc.invalidateQueries({ queryKey: getListContentPostsQueryKey() });
-                } catch {
-                  toast.error("Upload failed");
-                }
-              }}
+              onClick={handleFastTrackUpload}
+              disabled={batchUploadMutation.isPending}
               className="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold"
             >
-              <Zap className="h-4 w-4 mr-1.5 fill-current" /> Send Directly to PC Approval
+              <Zap className="h-4 w-4 mr-1.5 fill-current" /> {batchUploadMutation.isPending ? "Uploading..." : "Send Directly to PC Approval"}
             </Button>
           </Card>
         </TabsContent>
@@ -617,7 +644,7 @@ export default function EmployeeContentPage() {
               <Select value={selectedEditorId} onValueChange={setSelectedEditorId}>
                 <SelectTrigger className="text-xs"><SelectValue placeholder="Select Editor" /></SelectTrigger>
                 <SelectContent>
-                  {(users ?? []).map((u: any) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
+                  {(users ?? []).map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -637,10 +664,10 @@ export default function EmployeeContentPage() {
             <Button variant="outline" onClick={() => setHandoffPost(null)}>Cancel</Button>
             <Button
               onClick={handleVideographerHandoff}
-              disabled={isHandoffSubmitting}
+              disabled={handoffMutation.isPending}
               className="bg-orange-600 hover:bg-orange-700 text-white font-bold"
             >
-              <ArrowRight className="h-4 w-4 mr-1" /> Hand Off to Editor
+              <ArrowRight className="h-4 w-4 mr-1" /> {handoffMutation.isPending ? "Handing off..." : "Hand Off to Editor"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -697,17 +724,17 @@ export default function EmployeeContentPage() {
             <Button variant="outline" onClick={() => setSubmitApprovalPost(null)}>Cancel</Button>
             <Button
               onClick={handleEditorSubmitApproval}
-              disabled={isHandoffSubmitting}
+              disabled={handoffMutation.isPending}
               className="bg-purple-600 hover:bg-purple-700 text-white font-bold"
             >
-              <Send className="h-4 w-4 mr-1" /> Send for Approval
+              <Send className="h-4 w-4 mr-1" /> {handoffMutation.isPending ? "Sending..." : "Send for Approval"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* ── Modal: Teleprompter ── */}
-      <Dialog open={showTeleprompter} onOpenChange={setShowTeleprompter}>
+      <Dialog open={showTeleprompter} onOpenChange={closeTeleprompter}>
         <DialogContent className="sm:max-w-4xl max-h-[90vh] bg-black text-white border-slate-800 flex flex-col p-6">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <h3 className="font-bold text-lg text-white font-heading">On-Set Teleprompter</h3>

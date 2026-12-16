@@ -1,3 +1,4 @@
+import { withBase } from "@/lib/api-fetch";
 import { safeHttpUrl } from "@/lib/pdf-utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -41,7 +42,7 @@ export function MeetingDetailsDialog({
         if (!open) {
           onClose();
           if (window.location.search.includes("id=")) {
-            window.history.replaceState({}, "", "/meetings");
+            window.history.replaceState({}, "", withBase("/meetings"));
           }
         }
       }}
@@ -232,7 +233,7 @@ export function MeetingDetailsDialog({
                 onClick={() => {
                   onClose();
                   if (window.location.search.includes("id=")) {
-                    window.history.replaceState({}, "", "/meetings");
+                    window.history.replaceState({}, "", withBase("/meetings"));
                   }
                 }}
                 className="text-xs"

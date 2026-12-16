@@ -27,7 +27,9 @@ export class LocalStorageProvider implements IStorageProvider {
       if (!fs.existsSync(this.uploadsDir)) {
         fs.mkdirSync(this.uploadsDir, { recursive: true });
       }
-    } catch (_) {}
+    } catch (err) {
+      logger.error({ err, dir: this.uploadsDir }, "Could not create the uploads directory");
+    }
   }
 
   async saveFile(buffer: Buffer, originalFilename: string, mimetype: string): Promise<StoredFile> {

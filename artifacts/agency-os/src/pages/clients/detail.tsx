@@ -3,7 +3,11 @@ import { formatINR } from "@/lib/money";
 import { useState, useRef } from "react";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
-import { useGetClient, useGetClientContracts, useListProjects, useListInvoices, useUpdateClient, getGetClientQueryKey } from "@workspace/api-client-react";
+import {
+  useGetClient, useGetClientContracts, useListProjects, useListInvoices, useUpdateClient,
+  getGetClientQueryKey, getGetClientContractsQueryKey, getListProjectsQueryKey, getListInvoicesQueryKey,
+} from "@workspace/api-client-react";
+import type { ClientUpdate } from "@workspace/api-client-react";
 import { useQueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Badge } from "@/components/ui/badge";
@@ -11,20 +15,25 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
+import { DeliverableQuotasCard } from "@/components/clients/deliverable-quotas-card";
+import { EditClientDialog } from "@/components/clients/edit-client-dialog";
+import { clientCategoryLabel } from "@/components/clients/client-labels";
+import { summarizeQuotas, type QuotaPost } from "@/components/clients/deliverable-quotas";
+import { currentMonthIST } from "@/lib/ist";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { ArrowLeft, Phone, Mail, Globe, Instagram, Camera, Loader2, RefreshCw, Plus, MessageSquare, Phone as PhoneIcon, Mail as MailIcon, Calendar, FileText, AlertCircle, Activity, Pencil, Video, Layers, CheckCircle2, Sparkles, ExternalLink } from "lucide-react";
-import { Progress } from "@/components/ui/progress";
+import { ArrowLeft, Globe, Instagram, Camera, Loader2, RefreshCw, Plus, MessageSquare, Phone as PhoneIcon, Mail as MailIcon, Calendar, FileText, AlertCircle, Activity, Pencil } from "lucide-react";
 import { format, formatDistanceToNow } from "date-fns";
 import { toast } from "sonner";
 import { cn, formatDateOnly, extractClientFields } from "@/lib/utils";
 import { ENABLE_PROPOSALS } from "@/lib/constants";
+import { apiJson } from "@/lib/api-fetch";
+import { serverMessage } from "@/lib/server-error";
 
 const STATUS_MAP: Record<string, string> = {
   NOT_STARTED: "Not Started",
@@ -79,7 +88,7 @@ interface ActivityLog {
 
 export default function ClientDetailPage({ id }: { id: string }) {
   const qc = useQueryClient();
-  const { user, token } = useAuth();
+  const { user } = useAuth();
   const isAdmin = canManageModule(user, "clients");
   const canViewProjects = canManageModule(user, "projects");
   const canViewFinance = canManageModule(user, "finance");
@@ -91,85 +100,30 @@ export default function ClientDetailPage({ id }: { id: string }) {
   const [activityDesc, setActivityDesc] = useState("");
 
   const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editCompanyName, setEditCompanyName] = useState("");
-  const [editContactPerson, setEditContactPerson] = useState("");
-  const [editPhone, setEditPhone] = useState("");
-  const [editEmail, setEditEmail] = useState("");
-  const [editCategory, setEditCategory] = useState("RETAINER");
-  const [editHealth, setEditHealth] = useState("GREEN");
-  const [editServiceType, setEditServiceType] = useState("");
-  const [editPlatforms, setEditPlatforms] = useState("");
-  const [editTargetAudience, setEditTargetAudience] = useState("");
-  const [editNotes, setEditNotes] = useState("");
-  const [editWebsiteUrl, setEditWebsiteUrl] = useState("");
-  const [editSocialHandles, setEditSocialHandles] = useState("");
 
   const { data: client, isLoading } = useGetClient(id);
   const { data: contracts } = useGetClientContracts(id, {
-    query: { enabled: canViewFinance } as any,
+    query: { enabled: canViewFinance, queryKey: getGetClientContractsQueryKey(id) },
   });
   const { data: allProjects } = useListProjects({
-    query: { enabled: canViewProjects } as any,
+    query: { enabled: canViewProjects, queryKey: getListProjectsQueryKey() },
   });
-  const { data: allInvoices } = useListInvoices({
-    query: { enabled: canViewFinance } as any,
+  const { data: allInvoices } = useListInvoices(undefined, {
+    query: { enabled: canViewFinance, queryKey: getListInvoicesQueryKey() },
   });
 
   const { data: activityLogs, refetch: refetchActivity } = useQuery<ActivityLog[]>({
     queryKey: ["client-activity", id],
-    queryFn: async () => {
-      const res = await fetch(`/api/clients/${id}/activity`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error("Failed to fetch activity");
-      return res.json();
-    },
+    queryFn: () => apiJson<ActivityLog[]>(`/api/clients/${id}/activity`),
   });
 
-  const { data: contentPosts = [] } = useQuery<any[]>({
+  const { data: contentPosts = [] } = useQuery<QuotaPost[]>({
     queryKey: ["client-content-posts", id],
-    queryFn: async () => {
-      const res = await fetch(`/api/content-posts?clientId=${id}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) return [];
-      return res.json();
-    },
+    queryFn: () => apiJson<QuotaPost[]>(`/api/content-posts?clientId=${encodeURIComponent(id)}`),
   });
 
-  const currentMonthPrefix = new Date().toISOString().slice(0, 7);
-  const thisMonthPosts = (contentPosts || []).filter((p) => {
-    const d = p.scheduledAt || p.shootDate || p.createdAt || "";
-    return d.slice(0, 7) === currentMonthPrefix;
-  });
-
-  const isApproved = (p: any) =>
-    p.status === "ADMIN_APPROVED" ||
-    p.status === "SCHEDULED" ||
-    p.status === "PUBLISHED" ||
-    p.approvalStatus === "APPROVED";
-
-  const reelsPosts = thisMonthPosts.filter(
-    (p) => p.format === "REEL" || p.contentType === "REEL" || p.format === "VIDEO"
-  );
-  const reelsApproved = reelsPosts.filter(isApproved).length;
-  const reelsTarget = Math.max(reelsPosts.length, 12);
-
-  const carouselPosts = thisMonthPosts.filter(
-    (p) => p.format === "CAROUSEL" || p.format === "GRAPHIC" || p.contentType === "CAROUSEL" || p.format === "PHOTO"
-  );
-  const carouselsApproved = carouselPosts.filter(isApproved).length;
-  const carouselsTarget = Math.max(carouselPosts.length, 8);
-
-  const storiesPosts = thisMonthPosts.filter(
-    (p) => p.format === "STORY" || p.contentType === "STORY"
-  );
-  const storiesApproved = storiesPosts.filter(isApproved).length;
-  const storiesTarget = Math.max(storiesPosts.length, 10);
-
-  const totalDelivered = reelsApproved + carouselsApproved + storiesApproved;
-  const totalTarget = reelsTarget + carouselsTarget + storiesTarget;
-  const totalPercentage = totalTarget > 0 ? Math.round((totalDelivered / totalTarget) * 100) : 0;
+  // Targets come from the quotas configured on the client; nothing is assumed when none are set.
+  const quotaSummary = summarizeQuotas(contentPosts ?? [], client?.deliverableQuotas, currentMonthIST());
 
   const updateMutation = useUpdateClient({
     mutation: {
@@ -177,40 +131,26 @@ export default function ClientDetailPage({ id }: { id: string }) {
         qc.invalidateQueries({ queryKey: getGetClientQueryKey(id) });
         toast.success("Client details updated successfully");
       },
-      onError: () => toast.error("Failed to update client details"),
+      onError: (err: unknown) => toast.error(serverMessage(err, "Failed to update client details")),
     },
   });
 
   const recalcHealthMutation = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(`/api/clients/${id}/recalculate-health`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error("Failed");
-      return res.json() as Promise<{ health: string }>;
-    },
+    mutationFn: () => apiJson<{ health: string }>(`/api/clients/${id}/recalculate-health`, { method: "POST" }),
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: getGetClientQueryKey(id) });
       const labels: Record<string, string> = { GREEN: "Healthy", YELLOW: "At Risk", RED: "Critical" };
       toast.success(`Health score updated: ${labels[data.health] ?? data.health}`);
     },
-    onError: () => toast.error("Failed to recalculate health score"),
+    onError: (err: unknown) => toast.error(serverMessage(err, "Failed to recalculate health score")),
   });
 
   const addActivityMutation = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(`/api/clients/${id}/activity`, {
+    mutationFn: () =>
+      apiJson(`/api/clients/${id}/activity`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ type: activityType, title: activityTitle, description: activityDesc }),
-      });
-      if (!res.ok) throw new Error("Failed");
-      return res.json();
-    },
+        body: { type: activityType, title: activityTitle.trim(), description: activityDesc.trim() || undefined },
+      }),
     onSuccess: () => {
       refetchActivity();
       setActivityDialogOpen(false);
@@ -218,52 +158,21 @@ export default function ClientDetailPage({ id }: { id: string }) {
       setActivityDesc("");
       toast.success("Activity logged");
     },
-    onError: () => toast.error("Failed to log activity"),
+    onError: (err: unknown) => toast.error(serverMessage(err, "Failed to log activity")),
   });
 
   const projects = (allProjects ?? []).filter(p => p.clientId === id);
-  const invoices = (allInvoices ?? []).filter(inv => inv.clientId === id);
+  const invoices = (allInvoices ?? [])
+    .filter(inv => inv.clientId === id)
+    // Newest first: the list endpoint's order is not guaranteed to be by date.
+    .sort((a, b) => String(b.invoiceDate ?? "").localeCompare(String(a.invoiceDate ?? "")));
 
-  const openEditClientModal = () => {
-    if (!client) return;
-    const parsed = extractClientFields(client);
-    setEditCompanyName(client.companyName || "");
-    setEditContactPerson(client.contactPerson || "");
-    setEditPhone(client.phone || "");
-    setEditEmail(client.email || "");
-    setEditCategory(client.category || "RETAINER");
-    setEditHealth(client.health || "GREEN");
-    setEditServiceType(parsed.rawServiceType || (client as any).serviceType || "");
-    setEditPlatforms(parsed.rawPlatforms || (client as any).platforms || "");
-    setEditTargetAudience(parsed.rawTargetAudience || (client as any).targetAudience || "");
-    setEditNotes(parsed.notes || "");
-    setEditWebsiteUrl(client.websiteUrl || "");
-    setEditSocialHandles(client.socialHandles || "");
-    setEditDialogOpen(true);
-  };
-
-  const handleSaveClientDetails = async () => {
+  const handleSaveClientDetails = async (data: ClientUpdate) => {
     try {
-      await updateMutation.mutateAsync({
-        id,
-        data: {
-          companyName: editCompanyName,
-          contactPerson: editContactPerson || undefined,
-          phone: editPhone || undefined,
-          email: editEmail || undefined,
-          category: editCategory,
-          health: editHealth,
-          serviceType: editServiceType || undefined,
-          platforms: editPlatforms || undefined,
-          targetAudience: editTargetAudience || undefined,
-          notes: editNotes || undefined,
-          websiteUrl: editWebsiteUrl || undefined,
-          socialHandles: editSocialHandles || undefined,
-        } as any,
-      });
+      await updateMutation.mutateAsync({ id, data });
       setEditDialogOpen(false);
     } catch {
-      // toast error is handled in mutation onError
+      // the mutation's onError already showed the server message
     }
   };
 
@@ -274,16 +183,10 @@ export default function ClientDetailPage({ id }: { id: string }) {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch("/api/uploads", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      });
-      if (!res.ok) throw new Error("Upload failed");
-      const { url } = await res.json();
+      const { url } = await apiJson<{ url: string }>("/api/uploads", { method: "POST", body: formData });
       await updateMutation.mutateAsync({ id, data: { companyName: client!.companyName, logoUrl: url } });
-    } catch {
-      toast.error("Logo upload failed");
+    } catch (err) {
+      toast.error(serverMessage(err, "Logo upload failed"));
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -309,8 +212,8 @@ export default function ClientDetailPage({ id }: { id: string }) {
     );
   }
 
-  if (!isAdmin && (client as any).assignedTo !== user?.id) {
-    const isAssignedToProject = (allProjects ?? []).some(p => p.clientId === id && (p as any).assignedTo === user?.id);
+  if (!isAdmin && client.assignedTo !== user?.id) {
+    const isAssignedToProject = (allProjects ?? []).some(p => p.clientId === id && p.assignedTo === user?.id);
     if (!isAssignedToProject) {
       return (
         <div className="p-12 text-center">
@@ -381,7 +284,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                   size="sm"
                   variant="outline"
                   className="h-8 gap-1.5 text-xs font-semibold"
-                  onClick={openEditClientModal}
+                  onClick={() => setEditDialogOpen(true)}
                   data-testid="edit-client-detail-btn"
                 >
                   <Pencil className="h-3.5 w-3.5" /> Edit Client Details
@@ -390,7 +293,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
             </div>
             <div className="flex flex-wrap items-center gap-2 mt-2">
               <Badge variant="outline" className={healthInfo.className}>{healthInfo.label}</Badge>
-              <Badge variant="secondary">{client.category}</Badge>
+              <Badge variant="secondary">{clientCategoryLabel(client.category)}</Badge>
               {isAdmin && (
                 <Button
                   size="sm"
@@ -430,7 +333,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[10px] uppercase font-bold">Billing Category</span>
-                        <span className="font-semibold text-foreground">{client.category || "RETAINER"}</span>
+                        <span className="font-semibold text-foreground">{clientCategoryLabel(client.category)}</span>
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-[10px] uppercase font-bold">Email</span>
@@ -457,9 +360,13 @@ export default function ClientDetailPage({ id }: { id: string }) {
                     {client.websiteUrl && (
                       <div className="flex items-center gap-2 text-muted-foreground text-xs pt-1">
                         <Globe className="h-4 w-4 shrink-0" />
-                        <a href={safeHttpUrl(client.websiteUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-primary truncate hover:underline">
-                          {client.websiteUrl}
-                        </a>
+                        {safeHttpUrl(client.websiteUrl) ? (
+                          <a href={safeHttpUrl(client.websiteUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-primary truncate hover:underline">
+                            {client.websiteUrl}
+                          </a>
+                        ) : (
+                          <span className="truncate" title="Not a valid web address">{client.websiteUrl}</span>
+                        )}
                       </div>
                     )}
                     {client.socialHandles && (
@@ -468,10 +375,10 @@ export default function ClientDetailPage({ id }: { id: string }) {
                         <span>{client.socialHandles}</span>
                       </div>
                     )}
-                    {(client as any).onboardingDate && (
+                    {client.onboardingDate && (
                       <div className="flex items-center gap-2 text-muted-foreground text-xs">
                         <Calendar className="h-4 w-4 shrink-0 text-primary" />
-                        <span>Onboarded: {formatDateOnly((client as any).onboardingDate)}</span>
+                        <span>Onboarded: {formatDateOnly(client.onboardingDate)}</span>
                       </div>
                     )}
 
@@ -543,75 +450,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
 
         {/* Right: Projects + invoices + contracts */}
         <div className="lg:col-span-2 space-y-5">
-          {/* Monthly Retainer Deliverable Quotas */}
-          <Card className="border-primary/20 bg-gradient-to-br from-card via-card to-primary/[0.03] shadow-xs">
-            <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
-              <div className="space-y-0.5">
-                <CardTitle className="text-base font-bold flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  Monthly Retainer Deliverable Quotas
-                </CardTitle>
-                <p className="text-xs text-muted-foreground">
-                  {format(new Date(), "MMMM yyyy")} Pipeline • {totalDelivered} of {totalTarget} deliverables approved ({totalPercentage}%)
-                </p>
-              </div>
-              <Link href="/content">
-                <Button size="sm" variant="outline" className="h-7 text-xs gap-1 border-primary/30 text-primary hover:bg-primary/10">
-                  <span>Open Studio</span>
-                  <ExternalLink className="h-3 w-3" />
-                </Button>
-              </Link>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold flex items-center gap-1.5 text-foreground">
-                    <Video className="h-3.5 w-3.5 text-rose-500" />
-                    Reels & Short-Form Videos
-                  </span>
-                  <span className="font-bold text-foreground">
-                    <span className="text-emerald-600 dark:text-emerald-400">{reelsApproved}</span> / {reelsTarget}
-                    <span className="text-muted-foreground font-normal ml-1">
-                      ({reelsTarget > 0 ? Math.round((reelsApproved / reelsTarget) * 100) : 0}%)
-                    </span>
-                  </span>
-                </div>
-                <Progress value={reelsTarget > 0 ? Math.min(100, Math.round((reelsApproved / reelsTarget) * 100)) : 0} className="h-2" />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold flex items-center gap-1.5 text-foreground">
-                    <Layers className="h-3.5 w-3.5 text-violet-500" />
-                    Carousels, Graphics & Stills
-                  </span>
-                  <span className="font-bold text-foreground">
-                    <span className="text-emerald-600 dark:text-emerald-400">{carouselsApproved}</span> / {carouselsTarget}
-                    <span className="text-muted-foreground font-normal ml-1">
-                      ({carouselsTarget > 0 ? Math.round((carouselsApproved / carouselsTarget) * 100) : 0}%)
-                    </span>
-                  </span>
-                </div>
-                <Progress value={carouselsTarget > 0 ? Math.min(100, Math.round((carouselsApproved / carouselsTarget) * 100)) : 0} className="h-2" />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold flex items-center gap-1.5 text-foreground">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-amber-500" />
-                    Stories & Daily Snaps
-                  </span>
-                  <span className="font-bold text-foreground">
-                    <span className="text-emerald-600 dark:text-emerald-400">{storiesApproved}</span> / {storiesTarget}
-                    <span className="text-muted-foreground font-normal ml-1">
-                      ({storiesTarget > 0 ? Math.round((storiesApproved / storiesTarget) * 100) : 0}%)
-                    </span>
-                  </span>
-                </div>
-                <Progress value={storiesTarget > 0 ? Math.min(100, Math.round((storiesApproved / storiesTarget) * 100)) : 0} className="h-2" />
-              </div>
-            </CardContent>
-          </Card>
+          <DeliverableQuotasCard summary={quotaSummary} />
           {canViewFinance && contracts && contracts.length > 0 && (
             <Card>
               <CardHeader><CardTitle className="text-base">Content Contracts</CardTitle></CardHeader>
@@ -744,150 +583,13 @@ export default function ClientDetailPage({ id }: { id: string }) {
 
       {/* Edit Client Dialog (Admin & Special Privileges Only) */}
       {isAdmin && (
-        <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 text-lg">
-                <Pencil className="h-4 w-4 text-primary" /> Edit Client Details
-              </DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 py-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-company-name">Company Name *</Label>
-                <Input
-                  id="edit-company-name"
-                  value={editCompanyName}
-                  onChange={(e) => setEditCompanyName(e.target.value)}
-                  placeholder="Company name"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-contact-person">Contact Person</Label>
-                  <Input
-                    id="edit-contact-person"
-                    value={editContactPerson}
-                    onChange={(e) => setEditContactPerson(e.target.value)}
-                    placeholder="Contact name"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-category">Billing Category</Label>
-                  <Select value={editCategory} onValueChange={(v) => setEditCategory(v ?? "RETAINER")}>
-                    <SelectTrigger id="edit-category"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="RETAINER">Retainer</SelectItem>
-                      <SelectItem value="ONE_TIME">One-Time</SelectItem>
-                      <SelectItem value="LEAD">Lead</SelectItem>
-                      <SelectItem value="CHURNED">Churned</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-email">Email</Label>
-                  <Input
-                    id="edit-email"
-                    type="email"
-                    value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    placeholder="email@example.com"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-phone">Phone</Label>
-                  <Input
-                    id="edit-phone"
-                    value={editPhone}
-                    onChange={(e) => setEditPhone(e.target.value)}
-                    placeholder="+91..."
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-service">Service</Label>
-                  <Input
-                    id="edit-service"
-                    value={editServiceType}
-                    onChange={(e) => setEditServiceType(e.target.value)}
-                    placeholder="e.g. Social Media Management"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-platforms">Platforms</Label>
-                  <Input
-                    id="edit-platforms"
-                    value={editPlatforms}
-                    onChange={(e) => setEditPlatforms(e.target.value)}
-                    placeholder="e.g. Instagram, Facebook"
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-target-audience">Target Audience</Label>
-                <Input
-                  id="edit-target-audience"
-                  value={editTargetAudience}
-                  onChange={(e) => setEditTargetAudience(e.target.value)}
-                  placeholder="e.g. Gen Z, B2B Professionals"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-health">Health Status</Label>
-                  <Select value={editHealth} onValueChange={(v) => setEditHealth(v ?? "GREEN")}>
-                    <SelectTrigger id="edit-health"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="GREEN">Healthy</SelectItem>
-                      <SelectItem value="YELLOW">At Risk</SelectItem>
-                      <SelectItem value="RED">Critical</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-website">Website URL</Label>
-                  <Input
-                    id="edit-website"
-                    value={editWebsiteUrl}
-                    onChange={(e) => setEditWebsiteUrl(e.target.value)}
-                    placeholder="https://..."
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-social">Social Handles</Label>
-                <Input
-                  id="edit-social"
-                  value={editSocialHandles}
-                  onChange={(e) => setEditSocialHandles(e.target.value)}
-                  placeholder="@handle"
-                />
-              </div>
-              <div className="space-y-1.5 pt-2 border-t border-border">
-                <Label htmlFor="edit-notes" className="font-semibold text-foreground">Notes & Directives</Label>
-                <Textarea
-                  id="edit-notes"
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Client instructions, brand guidelines, important reminders, internal comments..."
-                  rows={3}
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setEditDialogOpen(false)}>Cancel</Button>
-              <Button
-                onClick={handleSaveClientDetails}
-                disabled={!editCompanyName.trim() || updateMutation.isPending}
-              >
-                {updateMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                Save Changes
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <EditClientDialog
+          open={editDialogOpen}
+          onOpenChange={setEditDialogOpen}
+          client={client}
+          saving={updateMutation.isPending}
+          onSave={handleSaveClientDetails}
+        />
       )}
     </div>
   );

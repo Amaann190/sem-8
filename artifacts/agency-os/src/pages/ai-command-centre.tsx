@@ -1,8 +1,7 @@
 import { toast } from "sonner";
 import { formatINR } from "@/lib/money";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Bot,
   Brain,
@@ -19,35 +18,79 @@ import {
   XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
 
-function getAuthHeaders(): Record<string, string> {
-  const token = getAuthToken();
-  return {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+interface AiSettings {
+  killSwitchEnabled?: boolean;
+  shadowModeEnabled?: boolean;
+  activeModel?: string;
+  paidFallbackEnabled?: boolean;
+}
+interface AiStatus {
+  settings?: AiSettings;
+  ollama?: { available?: boolean };
+  pendingBatchesCount?: number;
+  profilesCount?: number;
+}
+interface BatchItem {
+  id: string;
+  title: string;
+  matchReasons?: { reasons?: string[] } | null;
+  approvedAssigneeId?: string | null;
+  recommendedAssigneeId?: string | null;
+  approvedAssigneeName?: string | null;
+  recommendedAssigneeName?: string | null;
+  matchScore?: number | null;
+  dueDate?: string | null;
+  status?: string | null;
+}
+interface Batch {
+  id: string;
+  batchCode: string;
+  title: string;
+  status: string;
+  summary?: string | null;
+  items?: BatchItem[];
+}
+interface Profile {
+  id: string;
+  userId: string;
+  userName: string;
+  department?: string | null;
+  specializations?: string[] | null;
+  qualityScore: number;
+  deadlineReliabilityPct: number;
+  approvedSamplesCount: number;
+  revisionRatePct: number;
+}
+interface Memory { id: string; title: string; content: string }
+interface ClientHealth { clientId: string; companyName: string; overdueTasks: number; atRiskPosts72h: number; riskLevel: string }
+interface Insights {
+  financials?: { month?: string; billedThisMonth?: number; spentThisMonth?: number };
+  bottleneckCount72h?: number;
+  clientHealth?: ClientHealth[];
+}
+interface Rule { id: string; name: string; triggerEvent: string; conditionText: string; actionText: string; isActive?: boolean }
+interface ChatReply { conversationId?: string; reply: string; providerUsed?: string; modelUsed?: string }
+type Tab = "chat" | "batches" | "profiles" | "insights" | "memory";
+
+/** GET/POST/PATCH under /api/ai-ops. Throws ApiError carrying the server message. */
+function aiApi<T = unknown>(path: string, method = "GET", body?: unknown, signal?: AbortSignal) {
+  return apiJson<T>(`/api/ai-ops${path}`, { method, body, signal });
 }
 
-async function aiApi(path: string, method = "GET", body?: any) {
-  const res = await fetch(`/api/ai-ops${path}`, {
-    method,
-    headers: getAuthHeaders(),
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
-  return data;
-}
+const asArray = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 export default function AiCommandCentrePage() {
   const confirmAction = useConfirm();
-  const [tab, setTab] = useState<"chat" | "batches" | "profiles" | "insights" | "memory">("chat");
-  const [statusData, setStatusData] = useState<any>(null);
-  const [batches, setBatches] = useState<any[]>([]);
-  const [profiles, setProfiles] = useState<any[]>([]);
-  const [memories, setMemories] = useState<any[]>([]);
-  const [insights, setInsights] = useState<any>(null);
-  const [rules, setRules] = useState<any[]>([]);
+  const [tab, setTab] = useState<Tab>("chat");
+  const [statusData, setStatusData] = useState<AiStatus | null>(null);
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [memories, setMemories] = useState<Memory[]>([]);
+  const [insights, setInsights] = useState<Insights | null>(null);
+  const [rules, setRules] = useState<Rule[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [newRule, setNewRule] = useState({ name: "", triggerEvent: "DEADLINE_RISK_48H", conditionText: "", actionText: "" });
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Array<{ role: string; content: string; providerUsed?: string; modelUsed?: string }>>([
@@ -63,30 +106,46 @@ export default function AiCommandCentrePage() {
     Record<string, { assigneeId?: string | null; status?: "APPROVED" | "REJECTED" }>
   >({});
 
-  const loadAll = async () => {
+  const loadAll = useCallback(async () => {
     try {
       const [st, b, p, m, ins, r] = await Promise.all([
-        aiApi("/status"),
-        aiApi("/batches"),
-        aiApi("/employee-intelligence"),
-        aiApi("/memory"),
-        aiApi("/insights"),
-        aiApi("/rules"),
+        aiApi<AiStatus>("/status"),
+        aiApi<Batch[]>("/batches"),
+        aiApi<Profile[]>("/employee-intelligence"),
+        aiApi<Memory[]>("/memory"),
+        aiApi<Insights>("/insights"),
+        aiApi<Rule[]>("/rules"),
       ]);
       setStatusData(st);
-      setBatches(Array.isArray(b) ? b : []);
-      setProfiles(Array.isArray(p) ? p : []);
-      setMemories(Array.isArray(m) ? m : []);
+      setBatches(asArray<Batch>(b));
+      setProfiles(asArray<Profile>(p));
+      setMemories(asArray<Memory>(m));
       setInsights(ins);
-      setRules(Array.isArray(r) ? r : []);
-    } catch {
-      // Non-blocking
+      setRules(asArray<Rule>(r));
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(errorMessage(err, "Could not load the AI Command Centre"));
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadAll();
-  }, []);
+    void loadAll();
+  }, [loadAll]);
+
+  /** One guarded write. Returns true when it succeeded; the failure toast is shown here. */
+  const run = async (fn: () => Promise<void>, failure: string): Promise<boolean> => {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      await fn();
+      return true;
+    } catch (err) {
+      toast.error(errorMessage(err, failure));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,15 +155,15 @@ export default function AiCommandCentrePage() {
     setMessages((prev) => [...prev, { role: "user", content: msg }]);
     setBusy(true);
     try {
-      const res = await aiApi("/chat", "POST", { message: msg, conversationId });
+      const res = await aiApi<ChatReply>("/chat", "POST", { message: msg, conversationId });
       if (res.conversationId) setConversationId(res.conversationId);
       setMessages((prev) => [
         ...prev,
         { role: "assistant", content: res.reply, providerUsed: res.providerUsed, modelUsed: res.modelUsed },
       ]);
       await loadAll();
-    } catch (err: any) {
-      setMessages((prev) => [...prev, { role: "assistant", content: `Error: ${err.message}` }]);
+    } catch (err) {
+      setMessages((prev) => [...prev, { role: "assistant", content: `Error: ${errorMessage(err, "The AI could not answer")}` }]);
     } finally {
       setBusy(false);
     }
@@ -120,18 +179,14 @@ export default function AiCommandCentrePage() {
       confirmLabel: val ? "Turn on" : "Turn off",
       destructive: false,
     }))) return;
-    setBusy(true);
-    try {
+    await run(async () => {
       await aiApi("/settings", "PATCH", { [field]: val });
       await loadAll();
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setBusy(false);
-    }
+      toast.success(`${label} ${val ? "turned on" : "turned off"}`);
+    }, "Could not update the AI setting");
   };
 
-  const handleBatchAction = async (batchId: string, action: "approve" | "reject" | "rollback", itemsList: any[] = []) => {
+  const handleBatchAction = async (batchId: string, action: "approve" | "reject" | "rollback", itemsList: BatchItem[] = []) => {
     const verb = action === "approve" ? "Approve and execute" : action === "reject" ? "Reject" : "Roll back";
     if (!(await confirmAction({
       title: `${verb} this AI batch?`,
@@ -143,8 +198,7 @@ export default function AiCommandCentrePage() {
       confirmLabel: verb,
       destructive: action !== "approve",
     }))) return;
-    setBusy(true);
-    try {
+    await run(async () => {
       const overridesPayload =
         action === "approve"
           ? itemsList
@@ -152,7 +206,7 @@ export default function AiCommandCentrePage() {
               .filter((o) => o.assigneeId !== undefined || o.status !== undefined)
           : undefined;
       await aiApi(
-        `/batches/${batchId}/${action}`,
+        `/batches/${encodeURIComponent(batchId)}/${action}`,
         "POST",
         action === "reject"
           ? { reason: "Rejected by manager" }
@@ -161,14 +215,11 @@ export default function AiCommandCentrePage() {
           : { itemOverrides: overridesPayload }
       );
       await loadAll();
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      setBusy(false);
-    }
+      toast.success(action === "approve" ? "Batch approved and executed" : action === "reject" ? "Batch rejected" : "Batch rolled back");
+    }, `Could not ${action} the batch`);
   };
 
-  const settings = statusData?.settings || {};
+  const settings: AiSettings = statusData?.settings || {};
   const ollama = statusData?.ollama || {};
 
   return (
@@ -233,7 +284,9 @@ export default function AiCommandCentrePage() {
         </div>
         <div className="bg-card p-3.5 rounded-xl border">
           <div className="text-xs text-muted-foreground">Paid Fallback Policy</div>
-          <div className="text-sm font-bold mt-1 text-emerald-600">₹0 Local Only (Disabled)</div>
+          <div className={cn("text-sm font-bold mt-1", settings.paidFallbackEnabled ? "text-amber-600" : "text-emerald-600")}>
+            {statusData ? (settings.paidFallbackEnabled ? "Paid fallback enabled" : "Local only (paid fallback disabled)") : "..."}
+          </div>
         </div>
       </div>
 
@@ -250,7 +303,7 @@ export default function AiCommandCentrePage() {
           return (
             <button
               key={t.id}
-              onClick={() => setTab(t.id as any)}
+              onClick={() => setTab(t.id as Tab)}
               className={cn(
                 "px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5",
                 tab === t.id ? "bg-primary text-primary-foreground" : "hover:bg-accent text-muted-foreground"
@@ -262,6 +315,15 @@ export default function AiCommandCentrePage() {
           );
         })}
       </div>
+
+      {loadError && (
+        <div role="alert" className="p-4 rounded-xl border border-destructive/40 bg-destructive/10 text-destructive text-sm flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button type="button" onClick={() => void loadAll()} className="px-2.5 py-1 rounded border border-destructive/40 text-xs font-medium">
+            Retry
+          </button>
+        </div>
+      )}
 
       {tab === "chat" && (
         <div className="bg-card rounded-xl border p-4 space-y-4">
@@ -352,7 +414,7 @@ export default function AiCommandCentrePage() {
                   </div>
                 </div>
                 <div className="divide-y border rounded-lg">
-                  {(b.items || []).map((it: any) => {
+                  {(b.items || []).map((it) => {
                     const ov = itemOverrides[it.id] || {};
                     const currentAssignee = ov.assigneeId !== undefined ? ov.assigneeId : it.approvedAssigneeId || it.recommendedAssigneeId || "";
                     const isSkipped = ov.status === "REJECTED";
@@ -424,12 +486,13 @@ export default function AiCommandCentrePage() {
           <div className="flex items-center justify-between">
             <h2 className="font-semibold text-sm">Evidence-Based Creative Intelligence Profiles</h2>
             <button
-              onClick={async () => {
-                setBusy(true);
-                await aiApi("/employee-intelligence/recompute", "POST", {});
-                await loadAll();
-                setBusy(false);
-              }}
+              onClick={() =>
+                run(async () => {
+                  await aiApi("/employee-intelligence/recompute", "POST", {});
+                  await loadAll();
+                  toast.success("Profiles recomputed");
+                }, "Could not recompute the profiles")
+              }
               disabled={busy}
               className="px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 hover:bg-accent"
             >
@@ -486,7 +549,7 @@ export default function AiCommandCentrePage() {
               </div>
             </div>
             <div className="space-y-1.5 max-h-72 overflow-y-auto">
-              {(insights?.clientHealth || []).map((c: any) => (
+              {(insights?.clientHealth || []).map((c) => (
                 <div key={c.clientId} className="flex items-center justify-between p-2 rounded border text-xs">
                   <span className="font-medium">{c.companyName}</span>
                   <div className="flex items-center gap-2">
@@ -515,16 +578,13 @@ export default function AiCommandCentrePage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const res = await aiApi("/rules/evaluate", "POST", {});
-                    toast.success(`Evaluated ${res.evaluatedRules} rule(s); ${res.alertsTriggered} alert(s) triggered.`);
+                onClick={() =>
+                  run(async () => {
+                    const res = await aiApi<{ evaluatedRules?: number; alertsTriggered?: number }>("/rules/evaluate", "POST", {});
+                    toast.success(`Evaluated ${res.evaluatedRules ?? 0} rule(s); ${res.alertsTriggered ?? 0} alert(s) triggered.`);
                     await loadAll();
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
+                  }, "Could not run the rules")
+                }
                 className="px-2.5 py-1 rounded border text-xs font-medium hover:bg-accent"
               >
                 Run Rules Now
@@ -533,11 +593,17 @@ export default function AiCommandCentrePage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                setBusy(true);
-                await aiApi("/rules", "POST", newRule);
-                setNewRule({ name: "", triggerEvent: "DEADLINE_RISK_48H", conditionText: "", actionText: "" });
-                await loadAll();
-                setBusy(false);
+                await run(async () => {
+                  await aiApi("/rules", "POST", {
+                    ...newRule,
+                    name: newRule.name.trim(),
+                    conditionText: newRule.conditionText.trim(),
+                    actionText: newRule.actionText.trim(),
+                  });
+                  setNewRule({ name: "", triggerEvent: "DEADLINE_RISK_48H", conditionText: "", actionText: "" });
+                  await loadAll();
+                  toast.success("Rule added");
+                }, "Could not add the rule");
               }}
               className="grid grid-cols-2 gap-2 text-xs"
             >
@@ -586,10 +652,13 @@ export default function AiCommandCentrePage() {
                     <div className="text-muted-foreground">{r.conditionText} → {r.actionText}</div>
                   </div>
                   <button
-                    onClick={async () => {
-                      await aiApi(`/rules/${r.id}`, "PATCH", { isActive: !r.isActive });
-                      await loadAll();
-                    }}
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        await aiApi(`/rules/${encodeURIComponent(r.id)}`, "PATCH", { isActive: !r.isActive });
+                        await loadAll();
+                      }, "Could not update the rule")
+                    }
                     className="px-2 py-1 rounded border text-[11px]"
                   >
                     {r.isActive ? "Active" : "Paused"}

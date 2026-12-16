@@ -1,7 +1,6 @@
 import { safeHttpUrl } from "@/lib/pdf-utils";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useListClients, useListUsers } from "@workspace/api-client-react";
 import { toast } from "sonner";
@@ -24,20 +23,61 @@ import {
   type IdeationExportItem,
   type IdeationExportOverview,
 } from "@/lib/ideation-export";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { currentMonthIST } from "@/lib/ist";
 
 const CONTENT_TYPES = ["REEL", "STATIC_POST", "CAROUSEL", "STORY", "AD", "OTHER"] as const;
 const REF_TYPES = ["URL", "INSTAGRAM", "YOUTUBE", "PINTEREST", "IMAGE", "VIDEO", "COMPETITOR", "BRAND_GUIDELINE", "INTERNAL_NOTE"] as const;
 
-function authHeaders(): Record<string, string> {
-  const token = getAuthToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+/** An idea row as the list endpoint returns it: the export shape plus the ids the edit form needs. */
+type IdeaRow = IdeationExportItem & {
+  clientId?: string | null;
+  requiredAssets?: string | null;
+  complexity?: string | null;
+  assignedIdeatorId?: string | null;
+  reviewerId?: string | null;
+};
+
+interface PlanRow { id: string; clientId: string; month: string; targets: Record<string, number> }
+
+const ZERO_TARGETS: Record<string, number> = { REEL: 0, STATIC_POST: 0, CAROUSEL: 0, STORY: 0, AD: 0, OTHER: 0 };
+
+const EMPTY_FORM = {
+  clientId: "",
+  campaignName: "",
+  month: "",
+  proposedDate: "",
+  contentType: "REEL",
+  contentPillar: "",
+  title: "",
+  mainConcept: "",
+  creativeDirection: "",
+  objective: "",
+  targetAudience: "",
+  hook: "",
+  outline: "",
+  captionDirection: "",
+  cta: "",
+  requiredAssets: "",
+  complexity: "MEDIUM",
+  assignedIdeatorId: "",
+  reviewerId: "",
+};
+type IdeaForm = typeof EMPTY_FORM;
+
+const REVIEW_LABEL: Record<string, string> = {
+  APPROVED: "Approve this idea and send it to production?",
+  REJECTED: "Reject this idea?",
+  CHANGES_REQUESTED: "Send this idea back for changes?",
+  REOPEN: "Reopen this approved idea?",
+};
 
 export default function IdeationPage() {
   const confirmAction = useConfirm();
   const { user } = useAuth();
   const qc = useQueryClient();
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  // The agency works in IST; the UTC date would show the wrong month for the first hours of a month.
+  const currentMonth = currentMonthIST();
 
   const [clientId, setClientId] = useState<string>("ALL");
   const [month, setMonth] = useState<string>(currentMonth);
@@ -46,78 +86,52 @@ export default function IdeationPage() {
   const [ideatorFilter, setIdeatorFilter] = useState<string>("ALL");
 
   const [planOpen, setPlanOpen] = useState(false);
-  const [planTargets, setPlanTargets] = useState<Record<string, number>>({
-    REEL: 8, STATIC_POST: 6, CAROUSEL: 4, STORY: 12, AD: 0, OTHER: 0,
-  });
+  const [planTargets, setPlanTargets] = useState<Record<string, number>>(ZERO_TARGETS);
 
   const [ideaDialogOpen, setIdeaDialogOpen] = useState(false);
-  const [activeIdea, setActiveIdea] = useState<IdeationExportItem | null>(null);
-  const [form, setForm] = useState({
-    clientId: "",
-    campaignName: "",
-    month: currentMonth,
-    proposedDate: "",
-    contentType: "REEL",
-    contentPillar: "",
-    title: "",
-    mainConcept: "",
-    creativeDirection: "",
-    objective: "",
-    targetAudience: "",
-    hook: "",
-    outline: "",
-    captionDirection: "",
-    cta: "",
-    requiredAssets: "",
-    complexity: "MEDIUM",
-    assignedIdeatorId: "",
-    reviewerId: "",
-  });
+  const [activeIdea, setActiveIdea] = useState<IdeaRow | null>(null);
+  const [form, setForm] = useState<IdeaForm>({ ...EMPTY_FORM, month: currentMonth });
 
   const [newRef, setNewRef] = useState({ type: "INSTAGRAM", title: "", url: "", notes: "" });
   const [reviewComment, setReviewComment] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false); // blocks a second click before React re-renders the disabled state
 
   const { data: clients = [] } = useListClients();
   const { data: users = [] } = useListUsers();
 
-  const queryParams = new URLSearchParams();
-  if (clientId !== "ALL") queryParams.set("clientId", clientId);
-  if (month) queryParams.set("month", month);
-  if (contentType !== "ALL") queryParams.set("contentType", contentType);
-  if (statusFilter !== "ALL") queryParams.set("status", statusFilter);
-  if (ideatorFilter !== "ALL") queryParams.set("assignedIdeatorId", ideatorFilter);
-
-  const { data: overview } = useQuery<IdeationExportOverview>({
+  const { data: overview, isError: overviewFailed, error: overviewError } = useQuery<IdeationExportOverview>({
     queryKey: ["/api/ideation/overview", clientId, month],
-    queryFn: async () => {
+    queryFn: ({ signal }) => {
       const p = new URLSearchParams();
       if (clientId !== "ALL") p.set("clientId", clientId);
       if (month) p.set("month", month);
-      const res = await fetch(`/api/ideation/overview?${p.toString()}`, { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to load overview");
-      return res.json();
+      return apiJson<IdeationExportOverview>(`/api/ideation/overview?${p.toString()}`, { signal });
     },
   });
 
-  const { data: plans = [] } = useQuery<Array<{ id: string; clientId: string; month: string; targets: Record<string, number> }>>({
+  const { data: plans = [], isError: plansFailed } = useQuery<PlanRow[]>({
     queryKey: ["/api/ideation/plans", clientId, month],
-    queryFn: async () => {
+    queryFn: ({ signal }) => {
       const p = new URLSearchParams();
       if (clientId !== "ALL") p.set("clientId", clientId);
       if (month) p.set("month", month);
-      const res = await fetch(`/api/ideation/plans?${p.toString()}`, { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to load plans");
-      return res.json();
+      return apiJson<PlanRow[]>(`/api/ideation/plans?${p.toString()}`, { signal });
     },
   });
 
-  const { data: ideas = [], isLoading } = useQuery<IdeationExportItem[]>({
+  const {
+    data: ideas = [], isLoading, isError: ideasFailed, error: ideasError, refetch: refetchIdeas,
+  } = useQuery<IdeaRow[]>({
     queryKey: ["/api/ideation/ideas", clientId, month, contentType, statusFilter, ideatorFilter],
-    queryFn: async () => {
-      const res = await fetch(`/api/ideation/ideas?${queryParams.toString()}`, { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to load ideas");
-      return res.json();
+    queryFn: ({ signal }) => {
+      const p = new URLSearchParams();
+      if (clientId !== "ALL") p.set("clientId", clientId);
+      if (month) p.set("month", month);
+      if (contentType !== "ALL") p.set("contentType", contentType);
+      if (statusFilter !== "ALL") p.set("status", statusFilter);
+      if (ideatorFilter !== "ALL") p.set("assignedIdeatorId", ideatorFilter);
+      return apiJson<IdeaRow[]>(`/api/ideation/ideas?${p.toString()}`, { signal });
     },
   });
 
@@ -127,36 +141,47 @@ export default function IdeationPage() {
     qc.invalidateQueries({ queryKey: ["/api/ideation/plans"] });
   };
 
+  /** Run one write at a time; the ref stops a double click that lands before the button is disabled. */
+  async function runBusy<T>(fn: () => Promise<T>): Promise<T | undefined> {
+    if (busyRef.current) return undefined;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      return await fn();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  function openPlanDialog() {
+    // Start from what is already saved for this client and month (summed, as the page totals them), not invented numbers.
+    const base = { ...ZERO_TARGETS };
+    if (clientId !== "ALL") {
+      for (const plan of plans.filter((p) => p.clientId === clientId)) {
+        for (const [k, v] of Object.entries(plan.targets || {})) base[k] = (base[k] || 0) + (Number(v) || 0);
+      }
+    }
+    setPlanTargets(base);
+    setPlanOpen(true);
+  }
+
   function openNewIdea() {
     setActiveIdea(null);
     setForm({
+      ...EMPTY_FORM,
       clientId: clientId !== "ALL" ? clientId : (clients[0]?.id || ""),
-      campaignName: "",
       month: month || currentMonth,
-      proposedDate: "",
-      contentType: "REEL",
-      contentPillar: "",
-      title: "",
-      mainConcept: "",
-      creativeDirection: "",
-      objective: "",
-      targetAudience: "",
-      hook: "",
-      outline: "",
-      captionDirection: "",
-      cta: "",
-      requiredAssets: "",
-      complexity: "MEDIUM",
       assignedIdeatorId: user?.id || "",
-      reviewerId: "",
     });
+    setReviewComment("");
     setIdeaDialogOpen(true);
   }
 
-  function openEditIdea(idea: IdeationExportItem) {
+  function openEditIdea(idea: IdeaRow) {
     setActiveIdea(idea);
     setForm({
-      clientId: (idea as any).clientId || "",
+      clientId: idea.clientId || "",
       campaignName: idea.campaignName || "",
       month: idea.month || currentMonth,
       proposedDate: idea.proposedDate || "",
@@ -171,10 +196,10 @@ export default function IdeationPage() {
       outline: idea.outline || "",
       captionDirection: idea.captionDirection || "",
       cta: idea.cta || "",
-      requiredAssets: (idea as any).requiredAssets || "",
-      complexity: (idea as any).complexity || "MEDIUM",
-      assignedIdeatorId: (idea as any).assignedIdeatorId || "",
-      reviewerId: (idea as any).reviewerId || "",
+      requiredAssets: idea.requiredAssets || "",
+      complexity: idea.complexity || "MEDIUM",
+      assignedIdeatorId: idea.assignedIdeatorId || "",
+      reviewerId: idea.reviewerId || "",
     });
     setReviewComment("");
     setIdeaDialogOpen(true);
@@ -185,30 +210,21 @@ export default function IdeationPage() {
       toast.error("Client and Idea Title are required");
       return;
     }
-    setBusy(true);
-    try {
-      const url = activeIdea ? `/api/ideation/ideas/${activeIdea.id}` : "/api/ideation/ideas";
-      const method = activeIdea ? "PATCH" : "POST";
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify(form),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to save idea");
+    await runBusy(async () => {
+      try {
+        const saved = await apiJson<IdeaRow>(
+          activeIdea ? `/api/ideation/ideas/${encodeURIComponent(activeIdea.id)}` : "/api/ideation/ideas",
+          { method: activeIdea ? "PATCH" : "POST", body: form },
+        );
+        toast.success(activeIdea ? "Idea updated" : "Idea created — add references before submitting");
+        refreshAll();
+        if (!activeIdea) {
+          setActiveIdea({ ...saved, references: saved.references ?? [], clientName: saved.clientName ?? "", ideatorName: saved.ideatorName ?? "", reviewerName: saved.reviewerName ?? "" });
+        }
+      } catch (err) {
+        toast.error(errorMessage(err, "Failed to save idea"));
       }
-      const saved = await res.json();
-      toast.success(activeIdea ? "Idea updated" : "Idea created — add references before submitting");
-      refreshAll();
-      if (!activeIdea) {
-        setActiveIdea({ ...saved, references: [], clientName: "", ideatorName: "", reviewerName: "" });
-      }
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to save idea");
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function addReference() {
@@ -217,79 +233,76 @@ export default function IdeationPage() {
       toast.error("Enter a reference URL or note");
       return;
     }
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/ideation/ideas/${activeIdea.id}/references`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify(newRef),
-      });
-      if (!res.ok) throw new Error("Failed to add reference");
-      const created = await res.json();
-      setActiveIdea((prev) => prev ? { ...prev, references: [...(prev.references || []), created] } : prev);
-      setNewRef({ type: "INSTAGRAM", title: "", url: "", notes: "" });
-      refreshAll();
-      toast.success("Reference attached to idea");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to attach reference");
-    } finally {
-      setBusy(false);
+    if (newRef.url.trim() && !safeHttpUrl(newRef.url.trim())) {
+      toast.error("The reference URL must be a valid http(s) link");
+      return;
     }
+    await runBusy(async () => {
+      try {
+        const created = await apiJson<IdeaRow["references"][number]>(
+          `/api/ideation/ideas/${encodeURIComponent(activeIdea.id)}/references`,
+          { method: "POST", body: { ...newRef, url: newRef.url.trim() } },
+        );
+        setActiveIdea((prev) => prev ? { ...prev, references: [...(prev.references || []), created] } : prev);
+        setNewRef({ type: "INSTAGRAM", title: "", url: "", notes: "" });
+        refreshAll();
+        toast.success("Reference attached to idea");
+      } catch (err) {
+        toast.error(errorMessage(err, "Failed to attach reference"));
+      }
+    });
   }
 
   async function deleteReference(refId: string) {
     if (!activeIdea) return;
-    await fetch(`/api/ideation/ideas/${activeIdea.id}/references/${refId}`, {
-      method: "DELETE",
-      headers: authHeaders(),
+    await runBusy(async () => {
+      try {
+        await apiJson(`/api/ideation/ideas/${encodeURIComponent(activeIdea.id)}/references/${encodeURIComponent(refId)}`, { method: "DELETE" });
+        setActiveIdea((prev) => prev ? { ...prev, references: prev.references.filter((r) => r.id !== refId) } : prev);
+        refreshAll();
+        toast.success("Reference removed");
+      } catch (err) {
+        toast.error(errorMessage(err, "Failed to remove reference"));
+      }
     });
-    setActiveIdea((prev) => prev ? { ...prev, references: prev.references.filter((r) => r.id !== refId) } : prev);
-    refreshAll();
   }
 
   async function submitForReview() {
     if (!activeIdea) return;
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/ideation/ideas/${activeIdea.id}/submit`, {
-        method: "POST",
-        headers: authHeaders(),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to submit idea");
+    await runBusy(async () => {
+      try {
+        await apiJson(`/api/ideation/ideas/${encodeURIComponent(activeIdea.id)}/submit`, { method: "POST" });
+        toast.success("Idea submitted for review");
+        refreshAll();
+        setIdeaDialogOpen(false);
+      } catch (err) {
+        toast.error(errorMessage(err, "Submission blocked"));
       }
-      toast.success("Idea submitted for review");
-      refreshAll();
-      setIdeaDialogOpen(false);
-    } catch (err: any) {
-      toast.error(err?.message || "Submission blocked");
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function reviewIdea(action: "CHANGES_REQUESTED" | "APPROVED" | "REJECTED" | "REOPEN") {
-    if (!activeIdea) return;
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/ideation/ideas/${activeIdea.id}/review`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ action, comment: reviewComment }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Review action failed");
+    if (!activeIdea || busyRef.current) return;
+    const ok = await confirmAction({
+      title: REVIEW_LABEL[action],
+      description: reviewComment.trim() ? `Your comment will be sent with it: "${reviewComment.trim()}"` : undefined,
+      confirmLabel: action === "APPROVED" ? "Approve" : action === "REJECTED" ? "Reject" : action === "REOPEN" ? "Reopen" : "Request changes",
+      destructive: action === "REJECTED",
+    });
+    if (!ok) return;
+    await runBusy(async () => {
+      try {
+        await apiJson(`/api/ideation/ideas/${encodeURIComponent(activeIdea.id)}/review`, {
+          method: "POST",
+          body: { action, comment: reviewComment },
+        });
+        toast.success(`Idea marked ${action.replace(/_/g, " ")}`);
+        refreshAll();
+        setIdeaDialogOpen(false);
+      } catch (err) {
+        toast.error(errorMessage(err, "Failed to review idea"));
       }
-      toast.success(`Idea marked ${action.replace(/_/g, " ")}`);
-      refreshAll();
-      setIdeaDialogOpen(false);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to review idea");
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function savePlan() {
@@ -297,22 +310,20 @@ export default function IdeationPage() {
       toast.error("Select a specific client first to set their monthly content plan");
       return;
     }
-    setBusy(true);
-    try {
-      const res = await fetch("/api/ideation/plans", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ clientId, month, targets: planTargets }),
-      });
-      if (!res.ok) throw new Error("Failed to save monthly plan");
-      toast.success("Monthly content targets saved");
-      setPlanOpen(false);
-      refreshAll();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to save plan");
-    } finally {
-      setBusy(false);
+    if (!month) {
+      toast.error("Pick a month first");
+      return;
     }
+    await runBusy(async () => {
+      try {
+        await apiJson("/api/ideation/plans", { method: "POST", body: { clientId, month, targets: planTargets } });
+        toast.success("Monthly content targets saved");
+        setPlanOpen(false);
+        refreshAll();
+      } catch (err) {
+        toast.error(errorMessage(err, "Failed to save plan"));
+      }
+    });
   }
 
   const clientLabel = clientId === "ALL"
@@ -344,7 +355,7 @@ export default function IdeationPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={() => setPlanOpen(true)}>
+          <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={openPlanDialog}>
             <Calendar className="h-3.5 w-3.5" /> Monthly Targets
           </Button>
           <Button
@@ -425,6 +436,15 @@ export default function IdeationPage() {
         </CardContent>
       </Card>
 
+      {(overviewFailed || plansFailed) && (
+        <div className="flex items-center gap-2 rounded-md border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          {overviewFailed
+            ? `The monthly overview could not be loaded (${errorMessage(overviewError, "server error")}); the numbers below may be incomplete.`
+            : "The monthly targets could not be loaded; exported targets may be incomplete."}
+        </div>
+      )}
+
       {/* Monthly Overview Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
         {[
@@ -455,6 +475,13 @@ export default function IdeationPage() {
         <CardContent>
           {isLoading ? (
             <div className="py-8 text-center text-xs text-muted-foreground">Loading ideas…</div>
+          ) : ideasFailed ? (
+            <div className="py-10 text-center space-y-2">
+              <AlertTriangle className="h-6 w-6 text-destructive mx-auto" />
+              <p className="text-xs font-medium">Could not load ideas</p>
+              <p className="text-xs text-muted-foreground">{errorMessage(ideasError, "The server did not respond.")}</p>
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => refetchIdeas()}>Try again</Button>
+            </div>
           ) : ideas.length === 0 ? (
             <div className="py-10 text-center text-xs text-muted-foreground">
               No ideas match the current filters. Click <strong>New Idea</strong> to create one.

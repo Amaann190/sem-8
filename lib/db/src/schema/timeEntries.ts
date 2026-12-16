@@ -11,18 +11,18 @@ export const timeEntriesTable = pgTable("time_entries", {
   taskId: text("task_id").references(() => tasksTable.id, { onDelete: "cascade" }),
   projectId: text("project_id").references(() => projectsTable.id, { onDelete: "set null" }),
   userId: text("user_id").references(() => usersTable.id, { onDelete: "cascade" }),
-  startedAt: timestamp("started_at").defaultNow().notNull(),
-  endedAt: timestamp("ended_at"),
+  startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
   durationMin: integer("duration_min"),
   note: text("note"),
   isBillable: boolean("is_billable").default(true),
 
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("time_entries_user_id_idx").on(table.userId),
   index("time_entries_project_id_idx").on(table.projectId),

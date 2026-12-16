@@ -8,7 +8,7 @@ export const activityLogsTable = pgTable("activity_logs", {
   title: text("title").notNull(),
   description: text("description"),
   metadata: text("metadata"),
-  createdAt: timestamp("created_at").defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
 }, (table) => [
   index("activity_logs_client_id_idx").on(table.clientId),
 ]);

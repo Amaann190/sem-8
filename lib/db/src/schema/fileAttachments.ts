@@ -12,11 +12,11 @@ export const fileAttachmentsTable = pgTable("file_attachments", {
   uploadedBy: text("uploaded_by").references(() => usersTable.id, { onDelete: "set null" }),
 
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("file_attachments_entity_idx").on(table.entityType, table.entityId),
   index("file_attachments_uploaded_by_idx").on(table.uploadedBy),

@@ -1,4 +1,5 @@
-import { pgTable, text, boolean, timestamp, jsonb, real, integer, numeric, index } from "drizzle-orm/pg-core";
+import { pgTable, text, boolean, timestamp, jsonb, real, integer, numeric, index, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -42,17 +43,19 @@ export const usersTable = pgTable("users", {
   refreshSessions: jsonb("refresh_sessions").$type<RefreshSessionRecord[]>().default([]),
   // Set at startup when the account still uses a well-known default password.
   mustChangePassword: boolean("must_change_password").notNull().default(false),
-  managerId: text("manager_id"),
+  managerId: text("manager_id").references((): AnyPgColumn => usersTable.id, { onDelete: "set null" }),
   capacityHoursPerWeek: real("capacity_hours_per_week").default(40),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
-  index("users_email_idx").on(table.email),
+  // Login looks users up by lower(email); two accounts differing only by case would make that ambiguous.
+  uniqueIndex("users_email_lower_unique").on(sql`lower(${table.email})`),
+  index("users_manager_id_idx").on(table.managerId),
   index("users_role_idx").on(table.role),
   index("users_is_active_idx").on(table.isActive),
 ]);

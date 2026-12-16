@@ -15,6 +15,7 @@ import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { isRootUser, isElevatedRoleName } from "../lib/userGuards";
+import { PERMISSION_KEYS, RBAC_ACTIONS, RBAC_MODULES } from "@workspace/permissions";
 import {
   ensureRbacSeeded,
   bumpRoleUsersTokenVersion,
@@ -100,7 +101,14 @@ router.get("/matrix", requirePermission("users.view"), asyncHandler(async (_req,
     db.select().from(permissionsTable).where(isNull(permissionsTable.deletedAt)).orderBy(asc(permissionsTable.module), asc(permissionsTable.action)),
     db.select().from(rolePermissionsTable),
   ]);
-  return res.json({ roles, permissions, rolePermissions });
+  // `registry` lists every permission the server checks, so the UI can show them all (the matrix used to
+  // miss meetings, time, attachments, proposals, sales, expenses and payroll).
+  return res.json({
+    roles,
+    permissions,
+    rolePermissions,
+    registry: { modules: RBAC_MODULES, actions: RBAC_ACTIONS, permissions: PERMISSION_KEYS },
+  });
 }));
 
 // PUT /api/roles/:id/permissions — Replace role permissions & scopes atomically + revoke active sessions

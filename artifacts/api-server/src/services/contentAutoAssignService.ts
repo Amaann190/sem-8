@@ -7,28 +7,45 @@ import {
   tasksTable,
   usersTable,
 } from "@workspace/db/schema";
-import { and, eq, ne } from "drizzle-orm";
+import { and, asc, between, eq, inArray, isNull, like, ne, notInArray, or, sql } from "drizzle-orm";
+import { addDays, todayIST } from "../lib/ist";
 
-const GRAPHIC_DESIGNER_NAMES = ["designer 1"];
+type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-const PRIMARY_VIDEO_EDITORS = [
-  "editor 1",
-  "editor 2",
-  "editor 3",
-];
+/**
+ * Roster (review 5.2-11): nobody is picked by a hard-coded display name any more.
+ *
+ * Each pool comes from the database and can be pinned by configuration:
+ *  - graphic designers: active users whose role/system role is DESIGNER or GRAPHIC_DESIGNER, or whose department
+ *    contains "design"; override with `CONTENT_ROSTER_DESIGNER_IDS` (comma separated user ids).
+ *  - video editors: role/system role EDITOR, VIDEO_EDITOR or SHOOT_EDITOR, or a department containing "edit" or
+ *    "video"; override with `CONTENT_ROSTER_EDITOR_IDS`.
+ *  - shoot-capable editors (also work on shoots, so they are skipped on days they are on a crew and carry a small
+ *    base penalty): role SHOOT_EDITOR or VIDEOGRAPHER; override with `CONTENT_ROSTER_SHOOT_EDITOR_IDS`.
+ * SUPER_ADMIN accounts never take part.
+ */
+const SHOOT_CAPABLE_PENALTY = 2;
+const DESIGNER_ROLE_KEYS = new Set(["DESIGNER", "GRAPHIC_DESIGNER"]);
+const EDITOR_ROLE_KEYS = new Set(["EDITOR", "VIDEO_EDITOR", "SHOOT_EDITOR"]);
+const SHOOT_EDITOR_ROLE_KEYS = new Set(["SHOOT_EDITOR", "VIDEOGRAPHER"]);
 
-const SHOOT_CAPABLE_VIDEO_EDITORS = ["shoot editor 1", "shoot editor 2"];
+function roleKey(v: string | null | undefined): string {
+  return String(v || "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
 
+function envIds(name: string): Set<string> | null {
+  const raw = process.env[name];
+  if (!raw || !raw.trim()) return null;
+  return new Set(raw.split(",").map((s) => s.trim()).filter(Boolean));
+}
+
+/** Posts with no explicit due date are due three days before they go live, never earlier than today (IST). */
 export function computeThreeDaysPrior(scheduledAt: string): string {
+  const today = todayIST();
   const datePart = String(scheduledAt || "").trim().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
-    return new Date().toISOString().slice(0, 10);
-  }
-  const base = new Date(`${datePart}T00:00:00Z`);
-  base.setUTCDate(base.getUTCDate() - 3);
-  const dueStr = base.toISOString().slice(0, 10);
-  const todayStr = new Date().toISOString().slice(0, 10);
-  return dueStr < todayStr ? todayStr : dueStr;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return today;
+  const dueStr = addDays(datePart, -3);
+  return dueStr < today ? today : dueStr;
 }
 
 export function isVideoPost(post: {
@@ -44,139 +61,119 @@ export function isVideoPost(post: {
   );
 }
 
+interface RosterPerson {
+  id: string;
+  name: string;
+}
+
 interface RosterContext {
-  graphicDesigner: { id: string; name: string } | null;
-  videoEditors: Array<{
-    id: string;
-    name: string;
-    isShootCapable: boolean;
-    basePenalty: number;
-  }>;
+  graphicDesigners: RosterPerson[];
+  graphicLoadByUserId: Map<string, number>;
+  videoEditors: Array<RosterPerson & { isShootCapable: boolean; basePenalty: number }>;
   videoLoadByUserId: Map<string, number>;
-  shoots: Array<{
-    shootDate: string;
-    crewAssignees: string[];
-  }>;
+  /** Non-cancelled shoots in the date window the caller asked for; crew entries are user ids. */
+  shoots: Array<{ shootDate: string; crewUserIds: string[] }>;
 }
 
-function normalizeName(name: string | null | undefined): string {
-  return String(name || "")
-    .trim()
-    .toLowerCase();
-}
-
-async function loadRosterContext(monthPrefix?: string): Promise<RosterContext> {
-  const users = await db
+async function loadRoster(exec: DbOrTx, monthPrefix?: string): Promise<Omit<RosterContext, "shoots">> {
+  const users = await exec
     .select({
       id: usersTable.id,
       name: usersTable.name,
+      role: usersTable.role,
       systemRole: usersTable.systemRole,
-      isActive: usersTable.isActive,
+      department: usersTable.department,
     })
     .from(usersTable)
-    .where(eq(usersTable.isActive, true));
+    .where(and(eq(usersTable.isActive, true), isNull(usersTable.deletedAt)));
 
-  const graphicDesigner =
-    users.find((u) => GRAPHIC_DESIGNER_NAMES.includes(normalizeName(u.name))) ||
-    users.find((u) => normalizeName(u.name).includes("designer 1")) ||
-    null;
+  const designerIds = envIds("CONTENT_ROSTER_DESIGNER_IDS");
+  const editorIds = envIds("CONTENT_ROSTER_EDITOR_IDS");
+  const shootEditorIds = envIds("CONTENT_ROSTER_SHOOT_EDITOR_IDS");
 
+  const graphicDesigners: RosterPerson[] = [];
   const videoEditors: RosterContext["videoEditors"] = [];
   for (const u of users) {
-    if (String(u.systemRole || "").toUpperCase() === "SUPER_ADMIN") continue;
-    const norm = normalizeName(u.name);
-    if (PRIMARY_VIDEO_EDITORS.includes(norm)) {
+    if (roleKey(u.systemRole) === "SUPER_ADMIN") continue;
+    const keys = [roleKey(u.role), roleKey(u.systemRole)];
+    const dept = String(u.department || "").toLowerCase();
+
+    const isDesigner = designerIds
+      ? designerIds.has(u.id)
+      : keys.some((k) => DESIGNER_ROLE_KEYS.has(k)) || dept.includes("design");
+    const isShootEditor = shootEditorIds ? shootEditorIds.has(u.id) : keys.some((k) => SHOOT_EDITOR_ROLE_KEYS.has(k));
+    const isEditor = editorIds
+      ? editorIds.has(u.id) || isShootEditor
+      : keys.some((k) => EDITOR_ROLE_KEYS.has(k)) || isShootEditor || dept.includes("edit") || dept.includes("video");
+
+    if (isDesigner && !isEditor) graphicDesigners.push({ id: u.id, name: u.name });
+    if (isEditor) {
       videoEditors.push({
         id: u.id,
         name: u.name,
-        isShootCapable: false,
-        basePenalty: 0,
-      });
-    } else if (SHOOT_CAPABLE_VIDEO_EDITORS.includes(norm)) {
-      videoEditors.push({
-        id: u.id,
-        name: u.name,
-        isShootCapable: true,
-        basePenalty: 2,
+        isShootCapable: isShootEditor,
+        basePenalty: isShootEditor ? SHOOT_CAPABLE_PENALTY : 0,
       });
     }
   }
 
-  const allPosts = await db
-    .select({
-      id: contentPostsTable.id,
-      title: contentPostsTable.title,
-      contentType: contentPostsTable.contentType,
-      scheduledAt: contentPostsTable.scheduledAt,
-      assigneeId: contentPostsTable.assigneeId,
-    })
-    .from(contentPostsTable);
-
-  const videoLoadByUserId = new Map<string, number>();
-  for (const ed of videoEditors) {
-    videoLoadByUserId.set(ed.id, 0);
-  }
-
-  for (const p of allPosts) {
-    if (!p.assigneeId) continue;
-    if (
-      monthPrefix &&
-      p.scheduledAt &&
-      !String(p.scheduledAt).startsWith(monthPrefix)
-    ) {
-      continue;
-    }
-    if (isVideoPost(p) && videoLoadByUserId.has(p.assigneeId)) {
-      videoLoadByUserId.set(
-        p.assigneeId,
-        (videoLoadByUserId.get(p.assigneeId) || 0) + 1,
-      );
+  // Current load, only for the people in the roster (never the whole content table).
+  const rosterIds = [...graphicDesigners.map((d) => d.id), ...videoEditors.map((e) => e.id)];
+  const videoLoadByUserId = new Map<string, number>(videoEditors.map((e) => [e.id, 0]));
+  const graphicLoadByUserId = new Map<string, number>(graphicDesigners.map((d) => [d.id, 0]));
+  if (rosterIds.length > 0) {
+    const conds = [inArray(contentPostsTable.assigneeId, rosterIds)];
+    if (monthPrefix) conds.push(or(isNull(contentPostsTable.scheduledAt), like(contentPostsTable.scheduledAt, `${monthPrefix}%`))!);
+    const loaded = await exec
+      .select({
+        title: contentPostsTable.title,
+        contentType: contentPostsTable.contentType,
+        assigneeId: contentPostsTable.assigneeId,
+      })
+      .from(contentPostsTable)
+      .where(and(...conds));
+    for (const p of loaded) {
+      if (!p.assigneeId) continue;
+      if (isVideoPost(p)) {
+        if (videoLoadByUserId.has(p.assigneeId)) videoLoadByUserId.set(p.assigneeId, (videoLoadByUserId.get(p.assigneeId) || 0) + 1);
+      } else if (graphicLoadByUserId.has(p.assigneeId)) {
+        graphicLoadByUserId.set(p.assigneeId, (graphicLoadByUserId.get(p.assigneeId) || 0) + 1);
+      }
     }
   }
 
-  const shootsRaw = await db
-    .select({
-      shootDate: shootsTable.shootDate,
-      status: shootsTable.status,
-      crewAssignees: shootsTable.crewAssignees,
-    })
+  return { graphicDesigners, graphicLoadByUserId, videoEditors, videoLoadByUserId };
+}
+
+/** Live shoots between two dates (inclusive). Crew entries are `{ userId, ... }` objects; old rows may hold bare ids. */
+async function loadShoots(exec: DbOrTx, from: string, to: string): Promise<RosterContext["shoots"]> {
+  if (!from || !to) return [];
+  const rows = await exec
+    .select({ shootDate: shootsTable.shootDate, crewAssignees: shootsTable.crewAssignees })
     .from(shootsTable)
-    .where(ne(shootsTable.status, "CANCELLED"));
-
-  const shoots = shootsRaw.map((s) => ({
+    .where(and(ne(shootsTable.status, "CANCELLED"), between(shootsTable.shootDate, from, to)));
+  return rows.map((s) => ({
     shootDate: String(s.shootDate || "").slice(0, 10),
-    crewAssignees: Array.isArray(s.crewAssignees)
-      ? s.crewAssignees.map((c) => String(c))
-      : [],
+    crewUserIds: (Array.isArray(s.crewAssignees) ? (s.crewAssignees as unknown[]) : []).flatMap((c) => {
+      const id = typeof c === "string" ? c : (c as { userId?: unknown } | null)?.userId;
+      return typeof id === "string" && id ? [id] : [];
+    }),
   }));
-
-  return {
-    graphicDesigner: graphicDesigner
-      ? { id: graphicDesigner.id, name: graphicDesigner.name }
-      : null,
-    videoEditors,
-    videoLoadByUserId,
-    shoots,
-  };
 }
 
 function isEditorBusyOnShoot(
-  editor: { id: string; name: string },
+  editor: { id: string },
   shoots: RosterContext["shoots"],
   windowStart: string,
   windowEnd: string,
 ): boolean {
   if (!windowStart || !windowEnd) return false;
-  const editorNorm = normalizeName(editor.name);
-  return shoots.some((s) => {
-    if (!s.shootDate) return false;
-    if (s.shootDate < windowStart || s.shootDate > windowEnd) return false;
-    return s.crewAssignees.some((crew) => {
-      const c = String(crew).trim();
-      return c === editor.id || normalizeName(c) === editorNorm;
-    });
-  });
+  return shoots.some(
+    (s) => s.shootDate && s.shootDate >= windowStart && s.shootDate <= windowEnd && s.crewUserIds.includes(editor.id),
+  );
 }
+
+type Picked = { id: string; name: string; type: "VIDEO" | "GRAPHIC" };
 
 function selectAssigneeFromContext(
   ctx: RosterContext,
@@ -186,23 +183,23 @@ function selectAssigneeFromContext(
     scheduledAt?: string | null;
     taskDueDate?: string | null;
   },
-): { id: string; name: string; type: "VIDEO" | "GRAPHIC" } | null {
+): Picked | null {
   if (!isVideoPost(params)) {
-    if (!ctx.graphicDesigner) return null;
-    return {
-      id: ctx.graphicDesigner.id,
-      name: ctx.graphicDesigner.name,
-      type: "GRAPHIC",
-    };
+    if (ctx.graphicDesigners.length === 0) return null;
+    const sorted = [...ctx.graphicDesigners].sort((a, b) => {
+      const la = ctx.graphicLoadByUserId.get(a.id) || 0;
+      const lb = ctx.graphicLoadByUserId.get(b.id) || 0;
+      return la !== lb ? la - lb : a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    });
+    const chosen = sorted[0];
+    ctx.graphicLoadByUserId.set(chosen.id, (ctx.graphicLoadByUserId.get(chosen.id) || 0) + 1);
+    return { id: chosen.id, name: chosen.name, type: "GRAPHIC" };
   }
 
   if (ctx.videoEditors.length === 0) return null;
 
   const windowEnd = String(params.scheduledAt || "").slice(0, 10);
-  const windowStart = String(
-    params.taskDueDate ||
-      (windowEnd ? computeThreeDaysPrior(windowEnd) : ""),
-  ).slice(0, 10);
+  const windowStart = String(params.taskDueDate || (windowEnd ? computeThreeDaysPrior(windowEnd) : "")).slice(0, 10);
 
   let eligible = ctx.videoEditors.filter((ed) => {
     if (!ed.isShootCapable) return true;
@@ -217,14 +214,11 @@ function selectAssigneeFromContext(
     const scoreA = (ctx.videoLoadByUserId.get(a.id) || 0) + a.basePenalty;
     const scoreB = (ctx.videoLoadByUserId.get(b.id) || 0) + b.basePenalty;
     if (scoreA !== scoreB) return scoreA - scoreB;
-    return a.name.localeCompare(b.name);
+    return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
   });
 
   const chosen = eligible[0];
-  ctx.videoLoadByUserId.set(
-    chosen.id,
-    (ctx.videoLoadByUserId.get(chosen.id) || 0) + 1,
-  );
+  ctx.videoLoadByUserId.set(chosen.id, (ctx.videoLoadByUserId.get(chosen.id) || 0) + 1);
   return { id: chosen.id, name: chosen.name, type: "VIDEO" };
 }
 
@@ -234,13 +228,17 @@ export async function pickContentCalendarAssignee(params: {
   scheduledAt?: string | null;
   taskDueDate?: string | null;
 }): Promise<string | null> {
-  const monthPrefix = params.scheduledAt
-    ? String(params.scheduledAt).slice(0, 7)
-    : undefined;
-  const ctx = await loadRosterContext(monthPrefix);
-  const picked = selectAssigneeFromContext(ctx, params);
+  const monthPrefix = params.scheduledAt ? String(params.scheduledAt).slice(0, 7) : undefined;
+  const roster = await loadRoster(db, monthPrefix);
+  const windowEnd = String(params.scheduledAt || "").slice(0, 10);
+  const windowStart = String(params.taskDueDate || (windowEnd ? computeThreeDaysPrior(windowEnd) : "")).slice(0, 10);
+  const shoots = isVideoPost(params) ? await loadShoots(db, windowStart, windowEnd) : [];
+  const picked = selectAssigneeFromContext({ ...roster, shoots }, params);
   return picked ? picked.id : null;
 }
+
+const CLOSED_PROJECT_STATUSES = ["COMPLETED", "CANCELLED", "ARCHIVED"];
+const DONE_POST_STATUSES = ["PUBLISHED", "POSTED", "COMPLETED"];
 
 export async function autoAssignMonthContentPosts(params: {
   month?: string;
@@ -258,150 +256,164 @@ export async function autoAssignMonthContentPosts(params: {
   }>;
 }> {
   const monthPrefix = params.month ? String(params.month).slice(0, 7) : undefined;
-  const ctx = await loadRosterContext(monthPrefix);
 
-  const conditions = [];
-  if (params.clientId) {
-    conditions.push(eq(contentPostsTable.clientId, params.clientId));
-  }
+  // One transaction for the whole run, serialised by an advisory lock: a double click (or two managers) cannot
+  // assign the same posts twice, and a failure half way leaves nothing behind.
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('content_auto_assign'))`);
 
-  const posts =
-    conditions.length > 0
-      ? await db
-          .select()
-          .from(contentPostsTable)
-          .where(and(...conditions))
-      : await db.select().from(contentPostsTable);
+    const roster = await loadRoster(tx, monthPrefix);
+    const designerIds = roster.graphicDesigners.map((d) => d.id);
 
-  const targets = posts.filter((p) => {
-    const statusUpper = String(p.status || "").toUpperCase();
-    if (["PUBLISHED", "POSTED", "COMPLETED"].includes(statusUpper)) {
-      return false;
-    }
-    const unassigned = !p.assigneeId || p.assigneeId === "UNASSIGNED";
-    const mismatchedReelOnDesigner =
-      Boolean(ctx.graphicDesigner) &&
-      p.assigneeId === ctx.graphicDesigner!.id &&
-      isVideoPost(p);
+    // Only candidate rows are read: not finished, scheduled in the month (or undated), and unassigned or a reel
+    // that landed on a designer.
+    const conditions = [
+      notInArray(sql`upper(coalesce(${contentPostsTable.status}, ''))`, DONE_POST_STATUSES),
+      or(
+        isNull(contentPostsTable.assigneeId),
+        eq(contentPostsTable.assigneeId, "UNASSIGNED"),
+        designerIds.length > 0 ? inArray(contentPostsTable.assigneeId, designerIds) : sql`false`,
+      )!,
+    ];
+    if (params.clientId) conditions.push(eq(contentPostsTable.clientId, params.clientId));
+    if (monthPrefix) conditions.push(or(isNull(contentPostsTable.scheduledAt), like(contentPostsTable.scheduledAt, `${monthPrefix}%`))!);
 
-    if (!unassigned && !mismatchedReelOnDesigner) return false;
-    if (
-      monthPrefix &&
-      p.scheduledAt &&
-      !String(p.scheduledAt).startsWith(monthPrefix)
-    ) {
-      return false;
-    }
-    return true;
-  });
+    const candidates = await tx
+      .select()
+      .from(contentPostsTable)
+      .where(and(...conditions))
+      .orderBy(asc(contentPostsTable.scheduledAt), asc(contentPostsTable.id));
 
-  const projectByClient = new Map<string, string | null>();
-  const clientNameById = new Map<string, string>();
-  const clientRows = await db
-    .select({ id: clientsTable.id, companyName: clientsTable.companyName })
-    .from(clientsTable);
-  for (const c of clientRows) {
-    if (c.companyName) clientNameById.set(c.id, c.companyName);
-  }
-  const assignments: Array<{
-    postId: string;
-    title: string;
-    assigneeId: string;
-    assigneeName: string;
-    taskDueDate: string | null;
-    type: "VIDEO" | "GRAPHIC";
-  }> = [];
-
-  for (const post of targets) {
-    const dueStr =
-      post.taskDueDate ||
-      (post.scheduledAt ? computeThreeDaysPrior(post.scheduledAt) : null);
-
-    const chosen = selectAssigneeFromContext(ctx, {
-      contentType: post.contentType,
-      title: post.title,
-      scheduledAt: post.scheduledAt,
-      taskDueDate: dueStr,
+    const designerSet = new Set(designerIds);
+    const targets = candidates.filter((p) => {
+      const unassigned = !p.assigneeId || p.assigneeId === "UNASSIGNED";
+      const mismatchedReelOnDesigner = !unassigned && designerSet.has(p.assigneeId as string) && isVideoPost(p);
+      return unassigned || mismatchedReelOnDesigner;
     });
-    if (!chosen) continue;
+    if (targets.length === 0) return { assignedCount: 0, assignments: [] };
 
-    let linkedTaskId = post.linkedTaskId || null;
-    if (!linkedTaskId) {
-      let projectId: string | null = null;
-      if (post.clientId) {
-        if (projectByClient.has(post.clientId)) {
-          projectId = projectByClient.get(post.clientId) || null;
-        } else {
-          const [proj] = await db
-            .select({ id: projectsTable.id })
-            .from(projectsTable)
-            .where(eq(projectsTable.clientId, post.clientId))
-            .limit(1);
-          projectId = proj?.id || null;
-          projectByClient.set(post.clientId, projectId);
+    // Due dates first, so the shoot window can be loaded with one query.
+    const dueByPost = new Map<string, string | null>();
+    let windowFrom = "";
+    let windowTo = "";
+    for (const post of targets) {
+      const dueStr = post.taskDueDate || (post.scheduledAt ? computeThreeDaysPrior(post.scheduledAt) : null);
+      dueByPost.set(post.id, dueStr);
+      const end = String(post.scheduledAt || "").slice(0, 10);
+      const start = String(dueStr || (end ? computeThreeDaysPrior(end) : "")).slice(0, 10);
+      if (start && (!windowFrom || start < windowFrom)) windowFrom = start;
+      if (end && (!windowTo || end > windowTo)) windowTo = end;
+    }
+    const shoots = await loadShoots(tx, windowFrom, windowTo);
+    const ctx: RosterContext = { ...roster, shoots };
+
+    // Clients and projects for the targets: one query each. The project is the oldest open one, deterministic.
+    const clientIds = [...new Set(targets.map((p) => p.clientId).filter((id): id is string => Boolean(id)))];
+    const clientNameById = new Map<string, string>();
+    const projectByClient = new Map<string, string>();
+    if (clientIds.length > 0) {
+      const clientRows = await tx
+        .select({ id: clientsTable.id, companyName: clientsTable.companyName })
+        .from(clientsTable)
+        .where(inArray(clientsTable.id, clientIds));
+      for (const c of clientRows) if (c.companyName) clientNameById.set(c.id, c.companyName);
+
+      const projectRows = await tx
+        .select({ id: projectsTable.id, clientId: projectsTable.clientId, status: projectsTable.status })
+        .from(projectsTable)
+        .where(and(inArray(projectsTable.clientId, clientIds), isNull(projectsTable.deletedAt)))
+        .orderBy(asc(projectsTable.createdAt), asc(projectsTable.id));
+      const fallbackByClient = new Map<string, string>();
+      for (const pr of projectRows) {
+        if (!pr.clientId) continue;
+        const closed = CLOSED_PROJECT_STATUSES.includes(String(pr.status || "").toUpperCase());
+        if (closed) {
+          if (!fallbackByClient.has(pr.clientId)) fallbackByClient.set(pr.clientId, pr.id);
+        } else if (!projectByClient.has(pr.clientId)) {
+          projectByClient.set(pr.clientId, pr.id);
         }
       }
-
-      const clientName = post.clientId ? clientNameById.get(post.clientId) : undefined;
-      const taskTitle = clientName
-        ? `[Content - ${clientName}] ${post.title || "Social Media Post"}`
-        : `[Content] ${post.title || "Social Media Post"}`;
-
-      const [task] = await db
-        .insert(tasksTable)
-        .values({
-          title: taskTitle,
-          projectId,
-          assigneeId: chosen.id,
-          dueDate: dueStr
-            ? new Date(`${dueStr}T00:00:00Z`)
-            : post.scheduledAt
-              ? new Date(post.scheduledAt)
-              : new Date(Date.now() + 5 * 86400000),
-          status: "TODO",
-          priority: "MEDIUM",
-          approvalStatus: "APPROVED",
-          description: `Auto-assigned content deliverable (${post.contentType || "POST"}). Scheduled post date: ${post.scheduledAt || "TBD"}.`,
-          createdBy: params.actorId || chosen.id,
-        })
-        .returning({ id: tasksTable.id });
-
-      if (task) {
-        linkedTaskId = task.id;
-      }
-    } else {
-      await db
-        .update(tasksTable)
-        .set({
-          assigneeId: chosen.id,
-          ...(dueStr ? { dueDate: new Date(`${dueStr}T00:00:00Z`) } : {}),
-          approvalStatus: "APPROVED",
-        })
-        .where(eq(tasksTable.id, linkedTaskId));
+      for (const [cid, pid] of fallbackByClient) if (!projectByClient.has(cid)) projectByClient.set(cid, pid);
     }
 
-    await db
-      .update(contentPostsTable)
-      .set({
-        assigneeId: chosen.id,
+    const assignments: Array<{
+      postId: string;
+      title: string;
+      assigneeId: string;
+      assigneeName: string;
+      taskDueDate: string | null;
+      type: "VIDEO" | "GRAPHIC";
+    }> = [];
+
+    for (const post of targets) {
+      const dueStr = dueByPost.get(post.id) ?? null;
+      const chosen = selectAssigneeFromContext(ctx, {
+        contentType: post.contentType,
+        title: post.title,
+        scheduledAt: post.scheduledAt,
         taskDueDate: dueStr,
-        currentOwnerId: post.currentOwnerId || chosen.id,
-        linkedTaskId,
-      })
-      .where(eq(contentPostsTable.id, post.id));
+      });
+      if (!chosen) continue;
 
-    assignments.push({
-      postId: post.id,
-      title: post.title,
-      assigneeId: chosen.id,
-      assigneeName: chosen.name,
-      taskDueDate: dueStr,
-      type: chosen.type,
-    });
-  }
+      let linkedTaskId = post.linkedTaskId || null;
+      if (!linkedTaskId) {
+        const projectId = post.clientId ? projectByClient.get(post.clientId) ?? null : null;
+        const clientName = post.clientId ? clientNameById.get(post.clientId) : undefined;
+        const taskTitle = clientName
+          ? `[Content - ${clientName}] ${post.title || "Social Media Post"}`
+          : `[Content] ${post.title || "Social Media Post"}`;
 
-  return {
-    assignedCount: assignments.length,
-    assignments,
-  };
+        const [task] = await tx
+          .insert(tasksTable)
+          .values({
+            title: taskTitle,
+            projectId,
+            assigneeId: chosen.id,
+            dueDate: dueStr
+              ? new Date(`${dueStr}T00:00:00Z`)
+              : post.scheduledAt
+                ? new Date(post.scheduledAt)
+                : new Date(`${addDays(todayIST(), 5)}T00:00:00Z`),
+            status: "TODO",
+            priority: "MEDIUM",
+            approvalStatus: "APPROVED",
+            description: `Auto-assigned content deliverable (${post.contentType || "POST"}). Scheduled post date: ${post.scheduledAt || "TBD"}.`,
+            createdBy: params.actorId || chosen.id,
+          })
+          .returning({ id: tasksTable.id });
+
+        if (task) linkedTaskId = task.id;
+      } else {
+        await tx
+          .update(tasksTable)
+          .set({
+            assigneeId: chosen.id,
+            ...(dueStr ? { dueDate: new Date(`${dueStr}T00:00:00Z`) } : {}),
+            approvalStatus: "APPROVED",
+          })
+          .where(eq(tasksTable.id, linkedTaskId));
+      }
+
+      await tx
+        .update(contentPostsTable)
+        .set({
+          assigneeId: chosen.id,
+          taskDueDate: dueStr,
+          currentOwnerId: post.currentOwnerId || chosen.id,
+          linkedTaskId,
+        })
+        .where(eq(contentPostsTable.id, post.id));
+
+      assignments.push({
+        postId: post.id,
+        title: post.title,
+        assigneeId: chosen.id,
+        assigneeName: chosen.name,
+        taskDueDate: dueStr,
+        type: chosen.type,
+      });
+    }
+
+    return { assignedCount: assignments.length, assignments };
+  });
 }

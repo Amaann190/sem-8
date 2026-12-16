@@ -90,7 +90,7 @@ describe("Phase 2: Content Ideation Management, Reference Gating & Monthly Plann
       .post(`/api/ideation/ideas/${tempIdeaId}/submit`)
       .set("Authorization", `Bearer ${ideatorToken}`);
     expect(blockedSubmit.status).toBe(400);
-    expect(blockedSubmit.body.error).toMatch(/references/i);
+    expect(blockedSubmit.body.error.message).toMatch(/references/i);
 
     // 4. Attach Instagram reference
     const refRes = await request(app)

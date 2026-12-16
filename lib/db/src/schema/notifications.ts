@@ -17,15 +17,15 @@ export const notificationsTable = pgTable("notifications", {
   referenceType: text("reference_type"), // e.g., "TASK", "PROJECT", "MEETING", "LEAVE", "ANNOUNCEMENT"
   metadata: jsonb("metadata"),
   isRead: boolean("is_read").notNull().default(false),
-  readAt: timestamp("read_at"),
-  expiresAt: timestamp("expires_at"),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("notifications_user_id_idx").on(table.userId),
   index("notifications_is_read_idx").on(table.isRead),

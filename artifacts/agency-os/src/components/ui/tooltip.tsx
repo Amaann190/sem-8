@@ -31,17 +31,18 @@ function TooltipTrigger({
       <TooltipPrimitive.Trigger
         data-slot="tooltip-trigger"
         render={(triggerProps) => {
-          const child = children as React.ReactElement<any>;
-          const childProps = child.props || {};
-          const tp = triggerProps as Record<string, any>;
-          const mergedProps: Record<string, any> = { ...childProps, ...tp };
+          type Handler = (event: unknown) => void;
+          const child = children as React.ReactElement<Record<string, unknown>>;
+          const childProps = (child.props || {}) as Record<string, unknown>;
+          const tp = triggerProps as Record<string, unknown>;
+          const mergedProps: Record<string, unknown> = { ...childProps, ...tp };
 
           for (const key of Object.keys(tp)) {
             if (key.startsWith("on") && typeof tp[key] === "function") {
-              const childHandler = childProps[key];
-              const triggerHandler = tp[key];
+              const childHandler = childProps[key] as Handler | undefined;
+              const triggerHandler = tp[key] as Handler;
               if (typeof childHandler === "function") {
-                mergedProps[key] = (e: any) => {
+                mergedProps[key] = (e: unknown) => {
                   try {
                     childHandler(e);
                   } catch (err) {
@@ -57,7 +58,7 @@ function TooltipTrigger({
             }
           }
 
-          if (childProps.onClick && !triggerProps.onClick) {
+          if (childProps.onClick && !tp.onClick) {
             mergedProps.onClick = childProps.onClick;
           }
 

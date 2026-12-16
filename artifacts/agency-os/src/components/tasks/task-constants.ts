@@ -1,6 +1,7 @@
 export const COLUMNS = [
   { key: "TODO", label: "To Do" },
   { key: "IN_PROGRESS", label: "In Progress" },
+  { key: "BLOCKED", label: "Blocked" },
   { key: "IN_REVIEW", label: "In Review" },
   { key: "DONE", label: "Done" },
 ];
@@ -15,6 +16,7 @@ export const PRIORITY_CONFIG: Record<string, { label: string; className: string 
 export const COL_STYLE: Record<string, string> = {
   TODO: "border-t-slate-300",
   IN_PROGRESS: "border-t-blue-400",
+  BLOCKED: "border-t-rose-400",
   IN_REVIEW: "border-t-amber-400",
   DONE: "border-t-emerald-400",
 };

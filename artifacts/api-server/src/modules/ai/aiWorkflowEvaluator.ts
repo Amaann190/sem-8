@@ -7,7 +7,9 @@ import {
   dailyOpsRecipientsTable,
   tasksTable,
 } from "@workspace/db/schema";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gte, isNull, like, lte } from "drizzle-orm";
+import { addDays, todayIST } from "../../lib/ist";
+import { logger } from "../../lib/logger";
 import { NotificationService } from "../../services/notificationService";
 import { defaultTransportSender, isValidTelegramChatId } from "../../services/dailyOpsDeliveryService";
 
@@ -26,14 +28,23 @@ export async function evaluateActiveWorkflowRules(): Promise<{
   }
 
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
-  const in48hStr = new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  // IST calendar dates (review 5.2-12): "48 hours" is today plus two days.
+  const todayStr = todayIST(now);
+  const in48hStr = addDays(todayStr, 2);
 
   const [posts, tasks, clients, memories] = await Promise.all([
-    db.select().from(contentPostsTable),
+    // Only posts going live in the next two days; not the whole content table.
+    db
+      .select()
+      .from(contentPostsTable)
+      .where(and(gte(contentPostsTable.scheduledAt, todayStr), lte(contentPostsTable.scheduledAt, in48hStr))),
     db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
     db.select().from(clientsTable).where(isNull(clientsTable.deletedAt)),
-    db.select().from(aiMemoryTable).where(eq(aiMemoryTable.sourceType, "WORKFLOW_ALERT")),
+    // Only today's alert markers are needed for the once-a-day dedupe.
+    db
+      .select()
+      .from(aiMemoryTable)
+      .where(and(eq(aiMemoryTable.sourceType, "WORKFLOW_ALERT"), like(aiMemoryTable.sourceId, `%:${todayStr}`))),
   ]);
 
   const activeClientIds = new Set(
@@ -97,7 +108,7 @@ export async function evaluateActiveWorkflowRules(): Promise<{
             destination: r.telegramChatId!.trim(),
             text: message,
             reportingDate: todayStr,
-          }).catch(() => {});
+          }).catch((err) => logger.warn({ err, ruleId: rule.id }, "AI workflow rule telegram alert failed"));
         }
       }
 

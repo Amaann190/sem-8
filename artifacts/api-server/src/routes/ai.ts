@@ -8,6 +8,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
 import { assertClientAccess } from "../lib/clientAccess";
+import { logger } from "../lib/logger";
 
 const router = Router();
 
@@ -426,10 +427,12 @@ Output ONLY valid JSON array without any markdown wrappers or surrounding explan
       } catch {
         const match = raw.match(/\[[\s\S]*\]/);
         if (match) {
-          try { postsData = JSON.parse(match[0]); } catch {}
+          try { postsData = JSON.parse(match[0]); } catch (err) { logger.debug({ err }, "AI reply is not valid JSON; using the fallback posts"); }
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      logger.warn({ err }, "Could not read the AI reply; using the fallback posts");
+    }
 
     if (!Array.isArray(postsData) || postsData.length === 0) {
       // Fallback generator if AI API key is not configured or fails JSON parse

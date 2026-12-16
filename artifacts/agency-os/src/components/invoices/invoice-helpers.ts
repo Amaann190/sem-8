@@ -1,4 +1,3 @@
-import { getAuthToken } from "@/lib/auth-session";
 export { amountInWords as amountToWords, currencySymbol as sym } from "@/lib/money";
 
 export const CURRENCY_SYMBOL: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
@@ -11,18 +10,6 @@ export const STATUS_CONFIG: Record<string, { label: string; variant: "default" |
   OVERDUE: { label: "Overdue", variant: "destructive", className: "" },
   CANCELLED: { label: "Cancelled", variant: "outline", className: "border-rose-300 bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300" },
 };
-
-export function getToken() {
-  return typeof window !== "undefined" ? getAuthToken() : null;
-}
-
-export function authHeaders(json = false) {
-  const h: Record<string, string> = {};
-  const token = getToken();
-  if (token) h.Authorization = `Bearer ${token}`;
-  if (json) h["Content-Type"] = "application/json";
-  return h;
-}
 
 export interface LineItem { description: string; hsnSac: string; taxPercent: number; qty: number; unitPrice: number; }
 

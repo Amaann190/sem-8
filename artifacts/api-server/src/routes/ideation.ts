@@ -8,8 +8,6 @@ import {
   clientsTable,
   usersTable,
   contentPostsTable,
-  tasksTable,
-  projectsTable,
   approvalRequestsTable,
   workflowOutboxTable,
 } from "@workspace/db/schema";
@@ -19,8 +17,83 @@ import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
+import { logger } from "../lib/logger";
+import { monthIST, todayIST } from "../lib/ist";
+import { assertTransition, assertOneOf } from "../lib/stateMachine";
+import {
+  COMPLEXITIES,
+  CONTENT_TYPES,
+  IDEA_EDITABLE_STATUSES,
+  IDEA_TRANSITIONS,
+  REVIEW_ACTIONS,
+  applyIdeaReview,
+  type IdeaStatus,
+  type ReviewAction,
+} from "../lib/ideationReview";
 
 const router = Router();
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+function validDate(v: unknown): boolean {
+  if (typeof v !== "string" || !DATE_RE.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/** Validates the optional fields shared by idea create and edit; returns the cleaned values. */
+async function cleanIdeaFields(b: Record<string, any>, opts: { partial: boolean }) {
+  const out: Record<string, unknown> = {};
+  const textFields = [
+    "campaignName", "contentPillar", "mainConcept", "creativeDirection", "objective", "targetAudience",
+    "hook", "outline", "captionDirection", "cta", "requiredAssets",
+  ] as const;
+  for (const f of textFields) {
+    if (b[f] === undefined) continue;
+    if (b[f] !== null && typeof b[f] !== "string") throw createError(`${f} must be text`, 400, "INVALID_VALUE", f);
+    out[f] = b[f] === null || b[f] === "" ? null : String(b[f]);
+  }
+  if (b.title !== undefined || !opts.partial) {
+    if (typeof b.title !== "string" || !b.title.trim()) throw createError("Idea title is required", 400, "INVALID_VALUE", "title");
+    out.title = b.title.trim();
+  }
+  if (b.month !== undefined && b.month !== null && b.month !== "") {
+    if (!MONTH_RE.test(String(b.month))) throw createError("month must be YYYY-MM", 400, "INVALID_VALUE", "month");
+    out.month = String(b.month);
+  }
+  if (b.proposedDate !== undefined) {
+    if (b.proposedDate === null || b.proposedDate === "") out.proposedDate = null;
+    else if (!validDate(b.proposedDate)) throw createError("proposedDate must be a valid YYYY-MM-DD date", 400, "INVALID_VALUE", "proposedDate");
+    else out.proposedDate = String(b.proposedDate);
+  }
+  if (b.contentType !== undefined && b.contentType !== null && b.contentType !== "") {
+    out.contentType = assertOneOf(b.contentType, CONTENT_TYPES, "contentType");
+  }
+  if (b.complexity !== undefined && b.complexity !== null && b.complexity !== "") {
+    out.complexity = assertOneOf(b.complexity, COMPLEXITIES, "complexity");
+  }
+  const userFields = ["assignedIdeatorId", "reviewerId"] as const;
+  const ids: string[] = [];
+  for (const f of userFields) {
+    if (b[f] === undefined) continue;
+    if (b[f] === null || b[f] === "") {
+      out[f] = null;
+      continue;
+    }
+    if (!isValidUUID(String(b[f]))) throw createError(`${f} must be a valid ID`, 400, "INVALID_VALUE", f);
+    out[f] = String(b[f]);
+    ids.push(String(b[f]));
+  }
+  if (ids.length) {
+    const found = await db.select({ id: usersTable.id }).from(usersTable).where(inArray(usersTable.id, ids));
+    const have = new Set(found.map((u) => u.id));
+    for (const f of userFields) {
+      if (typeof out[f] === "string" && !have.has(out[f] as string)) throw createError(`${f} does not match a user`, 400, "INVALID_VALUE", f);
+    }
+  }
+  return out;
+}
 
 // ─── Monthly Content Plans ────────────────────────────────────────────────────
 
@@ -117,7 +190,7 @@ router.get("/overview", requirePermission("ideation.view"), asyncHandler(async (
   }
   if (totalPlanned === 0) totalPlanned = ideas.length;
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = todayIST();
   const approvedStatuses = new Set(["APPROVED", "READY_FOR_PRODUCTION"]);
 
   const awaitingSubmission = ideas.filter((i) => i.status === "DRAFT").length;
@@ -207,10 +280,21 @@ router.get("/ideas", requirePermission("ideation.view"), asyncHandler(async (req
 router.post("/ideas", requirePermission("ideation.create"), asyncHandler(async (req, res) => {
   const b = req.body ?? {};
   if (!b.clientId || !isValidUUID(String(b.clientId))) throw createError("Valid clientId is required", 400);
-  if (!b.title || !String(b.title).trim()) throw createError("Idea title is required", 400);
-  const month = b.month && /^\d{4}-\d{2}$/.test(String(b.month))
-    ? String(b.month)
-    : new Date().toISOString().slice(0, 7);
+  const fields = await cleanIdeaFields(b, { partial: false });
+
+  const [client] = await db.select({ id: clientsTable.id }).from(clientsTable).where(eq(clientsTable.id, String(b.clientId))).limit(1);
+  if (!client) throw createError("Client not found", 404, "NOT_FOUND", "clientId");
+  if (b.planId) {
+    if (!isValidUUID(String(b.planId))) throw createError("planId must be a valid ID", 400, "INVALID_VALUE", "planId");
+    const [plan] = await db
+      .select({ id: monthlyContentPlansTable.id, clientId: monthlyContentPlansTable.clientId })
+      .from(monthlyContentPlansTable)
+      .where(eq(monthlyContentPlansTable.id, String(b.planId)))
+      .limit(1);
+    if (!plan) throw createError("Plan not found", 404, "NOT_FOUND", "planId");
+    if (plan.clientId !== String(b.clientId)) throw createError("planId belongs to another client", 400, "INVALID_VALUE", "planId");
+  }
+  const month = (fields.month as string | undefined) ?? monthIST();
 
   const actorId = (req as any).userId;
   const [created] = await db.transaction(async (tx) => {
@@ -218,25 +302,25 @@ router.post("/ideas", requirePermission("ideation.create"), asyncHandler(async (
       .insert(contentIdeasTable)
       .values({
         clientId: String(b.clientId),
-        planId: b.planId && isValidUUID(String(b.planId)) ? String(b.planId) : null,
-        campaignName: b.campaignName ?? null,
+        planId: b.planId ? String(b.planId) : null,
+        campaignName: (fields.campaignName as string | null | undefined) ?? null,
         month,
-        proposedDate: b.proposedDate ?? null,
-        contentType: b.contentType || "REEL",
-        contentPillar: b.contentPillar ?? null,
-        title: String(b.title).trim(),
-        mainConcept: b.mainConcept ?? null,
-        creativeDirection: b.creativeDirection ?? null,
-        objective: b.objective ?? null,
-        targetAudience: b.targetAudience ?? null,
-        hook: b.hook ?? null,
-        outline: b.outline ?? null,
-        captionDirection: b.captionDirection ?? null,
-        cta: b.cta ?? null,
-        requiredAssets: b.requiredAssets ?? null,
-        complexity: b.complexity || "MEDIUM",
-        assignedIdeatorId: b.assignedIdeatorId && isValidUUID(String(b.assignedIdeatorId)) ? String(b.assignedIdeatorId) : actorId,
-        reviewerId: b.reviewerId && isValidUUID(String(b.reviewerId)) ? String(b.reviewerId) : null,
+        proposedDate: (fields.proposedDate as string | null | undefined) ?? null,
+        contentType: (fields.contentType as string | undefined) ?? "REEL",
+        contentPillar: (fields.contentPillar as string | null | undefined) ?? null,
+        title: fields.title as string,
+        mainConcept: (fields.mainConcept as string | null | undefined) ?? null,
+        creativeDirection: (fields.creativeDirection as string | null | undefined) ?? null,
+        objective: (fields.objective as string | null | undefined) ?? null,
+        targetAudience: (fields.targetAudience as string | null | undefined) ?? null,
+        hook: (fields.hook as string | null | undefined) ?? null,
+        outline: (fields.outline as string | null | undefined) ?? null,
+        captionDirection: (fields.captionDirection as string | null | undefined) ?? null,
+        cta: (fields.cta as string | null | undefined) ?? null,
+        requiredAssets: (fields.requiredAssets as string | null | undefined) ?? null,
+        complexity: (fields.complexity as string | undefined) ?? "MEDIUM",
+        assignedIdeatorId: (fields.assignedIdeatorId as string | null | undefined) ?? actorId,
+        reviewerId: (fields.reviewerId as string | null | undefined) ?? null,
         status: "DRAFT",
         createdBy: actorId,
       })
@@ -267,26 +351,31 @@ router.patch("/ideas/:id", requirePermission("ideation.edit"), asyncHandler(asyn
   if (!isValidUUID(ideaId)) throw createError("Invalid idea ID format", 400);
 
   const b = req.body ?? {};
-  const [existing] = await db.select().from(contentIdeasTable).where(eq(contentIdeasTable.id, ideaId)).limit(1);
-  if (!existing) throw createError("Idea not found", 404);
+  const cleaned = await cleanIdeaFields(b, { partial: true });
+  const assignmentOnly = ["assignedIdeatorId", "reviewerId"];
+  const contentKeys = Object.keys(cleaned).filter((k) => !assignmentOnly.includes(k));
 
-  const updatable: Record<string, unknown> = { updatedAt: new Date(), version: sql`${contentIdeasTable.version} + 1` };
-  const fields = [
-    "campaignName", "month", "proposedDate", "contentType", "contentPillar",
-    "title", "mainConcept", "creativeDirection", "objective", "targetAudience",
-    "hook", "outline", "captionDirection", "cta", "requiredAssets", "complexity",
-    "assignedIdeatorId", "reviewerId",
-  ] as const;
+  const updated = await db.transaction(async (tx) => {
+    // Lock and re-read: the status check below must see the row a concurrent review may just have changed.
+    const [existing] = await tx.select().from(contentIdeasTable).where(eq(contentIdeasTable.id, ideaId)).limit(1).for("update");
+    if (!existing) throw createError("Idea not found", 404);
 
-  for (const f of fields) {
-    if (b[f] !== undefined) updatable[f] = b[f];
-  }
-
-  const [updated] = await db
-    .update(contentIdeasTable)
-    .set(updatable)
-    .where(eq(contentIdeasTable.id, ideaId))
-    .returning();
+    // Review 5.2-8: content fields are only editable while the idea is a draft or sent back for changes.
+    if (contentKeys.length > 0 && !IDEA_EDITABLE_STATUSES.includes(existing.status)) {
+      throw createError(
+        `An idea in status ${existing.status} cannot be edited. Ask the reviewer to request changes or reopen it first.`,
+        409,
+        "INVALID_STATE",
+        "status",
+      );
+    }
+    const [row] = await tx
+      .update(contentIdeasTable)
+      .set({ ...cleaned, updatedAt: new Date(), version: sql`${contentIdeasTable.version} + 1` })
+      .where(eq(contentIdeasTable.id, ideaId))
+      .returning();
+    return row;
+  });
 
   return res.json(updated);
 }));
@@ -305,6 +394,12 @@ router.post("/ideas/:id/references", requirePermission("ideation.edit"), asyncHa
   if (url && !safeHttpUrl(url)) throw createError("url must be a valid http(s) URL", 400);
   if (fileUrl && !safeLinkOrUpload(fileUrl)) throw createError("fileUrl must be an uploaded file or http(s) URL", 400);
 
+  const [idea] = await db.select({ id: contentIdeasTable.id, status: contentIdeasTable.status }).from(contentIdeasTable).where(eq(contentIdeasTable.id, ideaId)).limit(1);
+  if (!idea) throw createError("Idea not found", 404);
+  if (!IDEA_EDITABLE_STATUSES.includes(idea.status)) {
+    throw createError(`References cannot be changed while the idea is ${idea.status}`, 409, "INVALID_STATE", "status");
+  }
+
   const [created] = await db
     .insert(ideaReferencesTable)
     .values({
@@ -322,10 +417,19 @@ router.post("/ideas/:id/references", requirePermission("ideation.edit"), asyncHa
 }));
 
 router.delete("/ideas/:id/references/:refId", requirePermission("ideation.edit"), asyncHandler(async (req, res) => {
+  const ideaId = req.params.id as string;
   const refId = req.params.refId as string;
+  if (!isValidUUID(ideaId)) throw createError("Invalid idea ID format", 400);
   if (!isValidUUID(refId)) throw createError("Invalid reference ID format", 400);
 
-  await db.delete(ideaReferencesTable).where(eq(ideaReferencesTable.id, refId));
+  const [idea] = await db.select({ status: contentIdeasTable.status }).from(contentIdeasTable).where(eq(contentIdeasTable.id, ideaId)).limit(1);
+  if (!idea) throw createError("Idea not found", 404);
+  if (!IDEA_EDITABLE_STATUSES.includes(idea.status)) {
+    throw createError(`References cannot be changed while the idea is ${idea.status}`, 409, "INVALID_STATE", "status");
+  }
+
+  // Scoped to the idea in the URL: a reference id of another idea is not deleted through this one.
+  await db.delete(ideaReferencesTable).where(and(eq(ideaReferencesTable.id, refId), eq(ideaReferencesTable.ideaId, ideaId)));
   return res.status(204).send();
 }));
 
@@ -336,33 +440,35 @@ router.post("/ideas/:id/submit", requirePermission("ideation.create"), asyncHand
   if (!isValidUUID(ideaId)) throw createError("Invalid idea ID format", 400);
 
   const actorId = (req as any).userId;
-  const [idea] = await db.select().from(contentIdeasTable).where(eq(contentIdeasTable.id, ideaId)).limit(1);
-  if (!idea) throw createError("Idea not found", 404);
 
-  if (!["DRAFT", "CHANGES_REQUESTED"].includes(idea.status)) {
-    throw createError(`Cannot submit idea from status ${idea.status}`, 409);
-  }
+  const { idea, updated } = await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(contentIdeasTable).where(eq(contentIdeasTable.id, ideaId)).limit(1).for("update");
+    if (!current) throw createError("Idea not found", 404);
 
-  const refs = await db.select().from(ideaReferencesTable).where(eq(ideaReferencesTable.ideaId, ideaId));
-  const missing: string[] = [];
-  if (!idea.title?.trim()) missing.push("title");
-  if (!idea.mainConcept?.trim()) missing.push("mainConcept");
-  if (!idea.contentType?.trim()) missing.push("contentType");
-  if (refs.length === 0) missing.push("references (at least 1 reference is required)");
+    if (!["DRAFT", "CHANGES_REQUESTED"].includes(current.status)) {
+      throw createError(`Cannot submit idea from status ${current.status}`, 409);
+    }
 
-  if (missing.length > 0) {
-    throw createError(`Cannot submit idea — missing mandatory fields: ${missing.join(", ")}`, 400);
-  }
+    const refs = await tx.select({ id: ideaReferencesTable.id }).from(ideaReferencesTable).where(eq(ideaReferencesTable.ideaId, ideaId));
+    const missing: string[] = [];
+    if (!current.title?.trim()) missing.push("title");
+    if (!current.mainConcept?.trim()) missing.push("mainConcept");
+    if (!current.contentType?.trim()) missing.push("contentType");
+    if (refs.length === 0) missing.push("references (at least 1 reference is required)");
 
-  const nextStatus = idea.status === "CHANGES_REQUESTED" ? "RESUBMITTED" : "SUBMITTED_FOR_REVIEW";
+    if (missing.length > 0) {
+      throw createError(`Cannot submit idea — missing mandatory fields: ${missing.join(", ")}`, 400);
+    }
 
-  const [updated] = await db.transaction(async (tx) => {
+    const nextStatus: IdeaStatus = current.status === "CHANGES_REQUESTED" ? "RESUBMITTED" : "SUBMITTED_FOR_REVIEW";
+    assertTransition(IDEA_TRANSITIONS, current.status as IdeaStatus, nextStatus, "idea");
+
     const [row] = await tx
       .update(contentIdeasTable)
       .set({
         status: nextStatus,
         submissionDate: new Date(),
-        revisionCount: idea.status === "CHANGES_REQUESTED" ? idea.revisionCount + 1 : idea.revisionCount,
+        revisionCount: current.status === "CHANGES_REQUESTED" ? current.revisionCount + 1 : current.revisionCount,
         version: sql`${contentIdeasTable.version} + 1`,
         updatedAt: new Date(),
       })
@@ -371,24 +477,26 @@ router.post("/ideas/:id/submit", requirePermission("ideation.create"), asyncHand
 
     await tx.insert(approvalRequestsTable).values({
       entityType: "IDEATION",
-      entityId: idea.id,
-      title: `Ideation Review: ${idea.title}`,
+      entityId: current.id,
+      title: `Ideation Review: ${current.title}`,
       requesterId: actorId,
-      approverId: idea.reviewerId ?? null,
-      dueDate: idea.proposedDate ?? null,
-      idempotencyKey: `ideation_submit:${idea.id}:v${row.version}`,
-      metadata: { clientId: idea.clientId, month: idea.month, contentType: idea.contentType },
+      approverId: current.reviewerId ?? null,
+      dueDate: current.proposedDate ?? null,
+      idempotencyKey: `ideation_submit:${current.id}:v${row.version}`,
+      metadata: { clientId: current.clientId, month: current.month, contentType: current.contentType },
     });
 
     await tx.insert(workflowOutboxTable).values({
       eventType: "IDEATION_SUBMITTED",
       entityType: "IDEATION",
-      entityId: idea.id,
-      payload: { ideaId: idea.id, status: nextStatus, submittedBy: actorId },
-      idempotencyKey: `outbox_ideation_sub:${idea.id}:v${row.version}`,
+      entityId: current.id,
+      payload: { ideaId: current.id, status: nextStatus, submittedBy: actorId },
+      status: "PROCESSED",
+      processedAt: new Date(),
+      idempotencyKey: `outbox_ideation_sub:${current.id}:v${row.version}`,
     });
 
-    return [row];
+    return { idea: current, updated: row };
   });
 
   if (idea.reviewerId && idea.reviewerId !== actorId) {
@@ -401,7 +509,7 @@ router.post("/ideas/:id/submit", requirePermission("ideation.create"), asyncHand
       referenceId: idea.id,
       referenceType: "IDEATION",
       actionUrl: "/ideation",
-    }).catch(() => {});
+    }).catch((err) => logger.warn({ err, ideaId }, "ideation submit notification failed"));
   }
 
   return res.json(updated);
@@ -415,125 +523,31 @@ router.post("/ideas/:id/review", requirePermission("ideation.approve"), asyncHan
 
   const actorId = (req as any).userId;
   const { action, comment, promoteToProduction = true } = req.body ?? {};
-  const validActions = ["UNDER_REVIEW", "CHANGES_REQUESTED", "APPROVED", "REJECTED", "REOPEN"];
-  if (!validActions.includes(action)) {
-    throw createError(`Invalid review action. Must be one of: ${validActions.join(", ")}`, 400);
+  if (!(REVIEW_ACTIONS as readonly string[]).includes(action)) {
+    throw createError(`Invalid review action. Must be one of: ${REVIEW_ACTIONS.join(", ")}`, 400);
   }
 
-  const [idea] = await db.select().from(contentIdeasTable).where(eq(contentIdeasTable.id, ideaId)).limit(1);
-  if (!idea) throw createError("Idea not found", 404);
+  // Lock + re-read + state table + promotion all happen inside one transaction (see applyIdeaReview).
+  const { idea: result, ideatorId, title } = await db.transaction((tx) =>
+    applyIdeaReview(tx, ideaId, {
+      action: action as ReviewAction,
+      comment: comment == null ? null : String(comment),
+      actorId,
+      promoteToProduction: promoteToProduction !== false,
+    }),
+  );
 
-  if ((action === "APPROVED" || action === "REJECTED") && (idea.assignedIdeatorId === actorId || idea.createdBy === actorId)) {
-    throw createError("Forbidden: Ideators cannot approve or reject their own ideas", 403);
-  }
-  if (action === "REJECTED" && !String(comment || "").trim()) {
-    throw createError("A rejection reason is required", 400);
-  }
-  if (action === "REOPEN" && !String(comment || "").trim()) {
-    throw createError("A recorded reason is required to reopen an approved idea", 400);
-  }
-
-  const result = await db.transaction(async (tx) => {
-    let nextStatus = action;
-    let linkedContentPostId = idea.linkedContentPostId;
-    let linkedTaskId = idea.linkedTaskId;
-
-    if (action === "REOPEN") {
-      nextStatus = "CHANGES_REQUESTED";
-    } else if (action === "APPROVED" && promoteToProduction) {
-      nextStatus = "READY_FOR_PRODUCTION";
-      if (!linkedContentPostId) {
-        const refs = await tx.select().from(ideaReferencesTable).where(eq(ideaReferencesTable.ideaId, idea.id));
-        const [post] = await tx
-          .insert(contentPostsTable)
-          .values({
-            title: idea.title,
-            clientId: idea.clientId,
-            contentType: idea.contentType,
-            format: idea.contentType,
-            status: "SCRIPTING",
-            approvalStatus: "PENDING",
-            internalApprovalStatus: "PENDING",
-            caption: idea.captionDirection || "",
-            ideation: idea.mainConcept || "",
-            conceptHook: idea.hook || "",
-            script: idea.outline || "",
-            scheduledAt: idea.proposedDate || null,
-            ideationAssignedTo: idea.assignedIdeatorId,
-            referenceLinks: refs.map((r) => ({
-              id: r.id,
-              title: r.title || r.type,
-              url: r.url || r.fileUrl || "",
-              platform: r.type,
-              timestampNote: r.notes || "",
-              whatToCopy: "FULL_STYLE",
-            })),
-          })
-          .returning();
-        linkedContentPostId = post.id;
-
-        const [clientProject] = await tx
-          .select({ id: projectsTable.id })
-          .from(projectsTable)
-          .where(eq(projectsTable.clientId, idea.clientId))
-          .limit(1);
-
-        const [task] = await tx
-          .insert(tasksTable)
-          .values({
-            title: `[Produce ${idea.contentType}] ${idea.title}`,
-            projectId: clientProject?.id ?? null,
-            status: "TODO",
-            priority: idea.complexity === "HIGH" ? "HIGH" : "MEDIUM",
-            dueDate: idea.proposedDate ? new Date(idea.proposedDate) : null,
-            description: `Promoted from Approved Idea: ${idea.mainConcept || ""}\n\nCreative Direction: ${idea.creativeDirection || "N/A"}`,
-            createdBy: actorId,
-          })
-          .returning();
-        linkedTaskId = task.id;
-      }
-    }
-
-    const [updated] = await tx
-      .update(contentIdeasTable)
-      .set({
-        status: nextStatus,
-        reviewerId: idea.reviewerId || actorId,
-        reviewerComments: comment ? String(comment) : idea.reviewerComments,
-        rejectionReason: action === "REJECTED" ? String(comment) : idea.rejectionReason,
-        reopenReason: action === "REOPEN" ? String(comment) : idea.reopenReason,
-        approvedAt: action === "APPROVED" ? new Date() : (action === "REOPEN" ? null : idea.approvedAt),
-        approvedBy: action === "APPROVED" ? actorId : (action === "REOPEN" ? null : idea.approvedBy),
-        linkedContentPostId,
-        linkedTaskId,
-        version: sql`${contentIdeasTable.version} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(contentIdeasTable.id, ideaId))
-      .returning();
-
-    await tx.insert(workflowOutboxTable).values({
-      eventType: `IDEATION_${nextStatus}`,
-      entityType: "IDEATION",
-      entityId: idea.id,
-      payload: { ideaId: idea.id, action, nextStatus, actorId, linkedContentPostId },
-      idempotencyKey: `outbox_ideation_rev:${idea.id}:v${updated.version}`,
-    });
-
-    return updated;
-  });
-
-  if (idea.assignedIdeatorId && idea.assignedIdeatorId !== actorId) {
+  if (ideatorId && ideatorId !== actorId) {
     NotificationService.createNotification({
-      userId: idea.assignedIdeatorId,
-      title: `Idea ${result.status.replace(/_/g, " ")}: ${idea.title}`,
+      userId: ideatorId,
+      title: `Idea ${result.status.replace(/_/g, " ")}: ${title}`,
       message: comment ? String(comment) : `Your idea was updated to ${result.status}.`,
       type: "APPROVAL",
       priority: "HIGH",
-      referenceId: idea.id,
+      referenceId: result.id,
       referenceType: "IDEATION",
       actionUrl: "/ideation",
-    }).catch(() => {});
+    }).catch((err) => logger.warn({ err, ideaId }, "ideation review notification failed"));
   }
 
   return res.json(result);

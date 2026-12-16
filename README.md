@@ -21,7 +21,7 @@ All-in-one management system for a creative/marketing agency: client CRM and por
 npm ci                      # install every workspace from the lockfile
 cp .env.example .env        # then edit .env (see "Configuration")
 npm run db:dev              # terminal 1: local Postgres on 127.0.0.1:55433, data in .local/pgdata
-npm run db:push             # terminal 2 (once): create the tables
+npm run db:migrate          # terminal 2 (once): create or upgrade the tables (the API also does this at every start)
 npm run dev                 # builds if needed, serves API + web on http://localhost:3000
 ```
 
@@ -60,7 +60,8 @@ Set `NODE_ENV=development` in `.env` for local work (this relaxes the `JWT_SECRE
 | `npm run test:unit` | Only the tests that need no database |
 | `npm run test:coverage` | Full suite with a V8 coverage report in `coverage/` |
 | `npm run db:dev` | Persistent local Postgres on port 55433 |
-| `npm run db:push` | Apply the Drizzle schema to `DATABASE_URL` |
+| `npm run db:migrate` | Apply the SQL migrations in `lib/db/drizzle` to `DATABASE_URL` (fresh DB: baseline; existing DB: guarded converge). Runs automatically when the API starts |
+| `npm run db:generate` | After editing `lib/db/src/schema`, write the next migration file (never edit an applied one) |
 
 ## Tests
 
@@ -88,7 +89,7 @@ lib/
 scripts/
   start.mjs      cross-platform launcher used by npm start / npm run dev
   dev-db.mjs     persistent local Postgres
-  migrate-neon.mjs  one-off data migration helper
+  migrate.mjs       runs the database migrations (npm run db:migrate)
 tests/           vitest suites (unit, frontend, integration, security, authorization)
 ```
 

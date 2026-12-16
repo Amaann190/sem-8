@@ -18,7 +18,7 @@ import {
   COMPANY_GSTIN_WARNING, EMPTY_COMPANY, useCompanySettings, useSaveCompanySettings, type CompanySettings,
 } from "@/hooks/use-company-settings";
 import { GST_STATE_CODES, isValidGstin, isValidIfsc, isValidPan, hasCompanyState } from "@/lib/money";
-import { getAuthToken } from "@/lib/auth-session";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
 
 const NO_STATE = "__none__";
 
@@ -57,8 +57,8 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
       const saved = await save.mutateAsync(clean);
       reset(saved);
       toast.success("Company details saved");
-    } catch (err: any) {
-      toast.error(err?.message || "Could not save company details");
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not save company details"));
     }
   });
 
@@ -67,19 +67,12 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const token = getAuthToken();
-      const res = await fetch("/api/uploads", {
-        method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        body: fd,
-      });
-      if (!res.ok) throw new Error("Upload failed");
-      const body = await res.json();
+      const body = await apiJson<{ url?: string }>("/api/uploads", { method: "POST", body: fd });
       if (!body?.url) throw new Error("Upload failed");
       setValue("logoUrl", body.url, { shouldDirty: true });
       toast.success("Logo uploaded: save to keep it");
-    } catch (err: any) {
-      toast.error(err?.message || "Upload failed");
+    } catch (err) {
+      toast.error(errorMessage(err, "Upload failed"));
     } finally {
       setUploading(false);
     }

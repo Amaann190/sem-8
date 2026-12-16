@@ -13,10 +13,9 @@ export const leaveBalancesTable = pgTable("leave_balances", {
   sickUsed: integer("sick_used").default(0),
   earnedTotal: integer("earned_total").default(15),
   earnedUsed: integer("earned_used").default(0),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("leave_balances_user_id_year_idx").on(table.userId, table.year),
-  index("leave_balances_user_id_idx").on(table.userId),
 ]);
 
 export const insertLeaveBalanceSchema = createInsertSchema(leaveBalancesTable).omit({ id: true });

@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 import { useListLeads, useUpdateLead, getListLeadsQueryKey } from "@workspace/api-client-react";
+import type { Lead, LeadInput } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
 import { toast } from "sonner";
@@ -16,6 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TrendingUp, Calendar, Phone, Mail, FileText, ArrowRight } from "lucide-react";
 import { cn, formatDateOnly } from "@/lib/utils";
 
+type LeadRow = Lead & { description?: string | null; notes?: string | null; nextCallDate?: string | null };
+
 const STAGES = [
   { key: "LEAD", label: "Lead", color: "border-t-slate-400" },
   { key: "CONTACTED", label: "Contacted", color: "border-t-blue-400" },
@@ -30,7 +34,7 @@ export default function EmployeeLeadsPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
-  const [selectedLead, setSelectedLead] = useState<any | null>(null);
+  const [selectedLead, setSelectedLead] = useState<LeadRow | null>(null);
 
   // Form states for lead update
   const [stage, setStage] = useState("");
@@ -38,14 +42,18 @@ export default function EmployeeLeadsPage() {
   const [description, setDescription] = useState("");
   const [notes, setNotes] = useState("");
 
-  const { data: leads, isLoading } = useListLeads({
-    search: search || undefined,
-  } as any);
+  const { data: leads, isLoading, isError, error: loadError, refetch } = useListLeads();
 
   // The API already scopes this response to the current employee. Never use
   // an unscoped fallback here, otherwise an empty result would reveal the
   // entire sales pipeline.
-  const displayLeads = leads ?? [];
+  // useListLeads takes no search parameter, so the search box filters the (already scoped) list here.
+  const searchTerm = search.trim().toLowerCase();
+  const displayLeads = ((leads ?? []) as LeadRow[]).filter(
+    (l) =>
+      !searchTerm ||
+      [l.title, l.companyName, l.contactName, l.email].some((v) => (v ?? "").toLowerCase().includes(searchTerm)),
+  );
 
   const updateLeadMutation = useUpdateLead({
     mutation: {
@@ -58,7 +66,7 @@ export default function EmployeeLeadsPage() {
     },
   });
 
-  const openEditModal = (lead: any) => {
+  const openEditModal = (lead: LeadRow) => {
     setSelectedLead(lead);
     setStage(lead.stage || "LEAD");
     setFollowUpDate(lead.nextCallDate ? lead.nextCallDate.split("T")[0] : "");
@@ -68,15 +76,14 @@ export default function EmployeeLeadsPage() {
 
   const handleSave = () => {
     if (!selectedLead) return;
-    updateLeadMutation.mutate({
-      id: selectedLead.id,
-      data: {
-        stage,
-        nextCallDate: followUpDate || null,
-        description,
-        notes,
-      } as any,
-    });
+    const data: LeadInput & { nextCallDate: string | null; description: string; notes: string } = {
+      title: selectedLead.title,
+      stage,
+      nextCallDate: followUpDate || null,
+      description,
+      notes,
+    };
+    updateLeadMutation.mutate({ id: selectedLead.id, data });
   };
 
   return (
@@ -107,6 +114,8 @@ export default function EmployeeLeadsPage() {
             <Card key={i}><CardContent className="p-5"><Skeleton className="h-28" /></CardContent></Card>
           ))}
         </div>
+      ) : isError ? (
+        <LoadErrorState title="Could not load leads" error={loadError} onRetry={() => refetch()} />
       ) : displayLeads.length === 0 ? (
         <div className="text-center py-16 bg-card border border-border rounded-2xl p-8">
           <div className="inline-flex p-4 rounded-2xl bg-muted/60 mb-4">
@@ -119,7 +128,7 @@ export default function EmployeeLeadsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {displayLeads.map((l: any) => {
+          {displayLeads.map((l) => {
             const stageConfig = STAGES.find(s => s.key === l.stage) || STAGES[0];
             return (
               <Card

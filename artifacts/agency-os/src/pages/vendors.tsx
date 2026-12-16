@@ -1,4 +1,3 @@
-import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -9,82 +8,114 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Users2, Plus, Instagram, Youtube, IndianRupee, MapPin, Mail, Phone,
-  FileCheck2, Sparkles, Building2, ExternalLink
+  Users2, Plus, Instagram, IndianRupee, MapPin, Mail, Phone,
+  FileCheck2, Sparkles,
 } from "lucide-react";
 import { useLocation } from "wouter";
+import { apiJson } from "@/lib/api-fetch";
+import { serverMessage } from "@/lib/server-error";
+
+type VendorType = "INFLUENCER" | "FREELANCER" | "VENDOR";
+
+interface Vendor {
+  id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  vendorType?: string | null;
+  niche?: string | null;
+  city?: string | null;
+  instagramHandle?: string | null;
+  followerCount?: number | null;
+  commercialRatePerReel?: number | null;
+}
+
+/** Nothing is prefilled: every value on a saved creator is something the user typed. */
+interface VendorForm {
+  name: string;
+  email: string;
+  phone: string;
+  vendorType: VendorType;
+  niche: string;
+  city: string;
+  state: string;
+  instagramHandle: string;
+  followerCount: string;
+  commercialRatePerReel: string;
+}
+
+const EMPTY_FORM: VendorForm = {
+  name: "", email: "", phone: "", vendorType: "INFLUENCER", niche: "", city: "", state: "",
+  instagramHandle: "", followerCount: "", commercialRatePerReel: "",
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Blank fields are left out of the request; counts and rates are sent only when a valid number was typed. */
+function buildPayload(form: VendorForm): Record<string, unknown> {
+  const payload: Record<string, unknown> = { name: form.name.trim(), vendorType: form.vendorType };
+  for (const key of ["email", "phone", "niche", "city", "state"] as const) {
+    if (form[key].trim()) payload[key] = form[key].trim();
+  }
+  if (form.vendorType === "INFLUENCER") {
+    if (form.instagramHandle.trim()) payload.instagramHandle = form.instagramHandle.trim().replace(/^@/, "");
+    if (form.followerCount.trim()) payload.followerCount = Number(form.followerCount);
+    if (form.commercialRatePerReel.trim()) payload.commercialRatePerReel = Number(form.commercialRatePerReel);
+  }
+  return payload;
+}
+
+/** First problem with the form, or null. */
+function validateForm(form: VendorForm): string | null {
+  if (!form.name.trim()) return "Name is required";
+  if (form.email.trim() && !EMAIL_PATTERN.test(form.email.trim())) return "Enter a valid email address";
+  for (const [label, value] of [["Followers", form.followerCount], ["Commercial rate", form.commercialRatePerReel]] as const) {
+    if (value.trim() && (!Number.isFinite(Number(value)) || Number(value) < 0)) return `${label} must be a number of 0 or more`;
+  }
+  return null;
+}
 
 export default function VendorsPage() {
   const qc = useQueryClient();
   const [, setLocation] = useLocation();
-  const [activeTab, setActiveTab] = useState<"ALL" | "INFLUENCER" | "FREELANCER" | "VENDOR">("ALL");
+  const [activeTab, setActiveTab] = useState<"ALL" | VendorType>("ALL");
   const [search, setSearch] = useState("");
   const [addOpen, setAddOpen] = useState(false);
+  const [formData, setFormData] = useState<VendorForm>(EMPTY_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  // Form state
-  const [formData, setFormData] = useState({
-    name: "",
-    email: "",
-    phone: "",
-    vendorType: "INFLUENCER",
-    category: "CREATIVE",
-    niche: "Lifestyle & Fashion",
-    city: "Mumbai",
-    state: "Maharashtra",
-    instagramHandle: "",
-    youtubeHandle: "",
-    followerCount: 50000,
-    engagementRate: "3.5%",
-    commercialRatePerReel: 25000,
-    gstin: "",
-    panNumber: "",
-    bankAccountNo: "",
-    bankIfsc: "",
-  });
+  const openAdd = () => {
+    setFormData(EMPTY_FORM);
+    setFormError(null);
+    setAddOpen(true);
+  };
 
-  const { data: vendors = [], isLoading } = useQuery({
-    queryKey: ["vendors", activeTab, search],
-    queryFn: async () => {
-      const token = getAuthToken();
-      const params = new URLSearchParams();
-      if (activeTab !== "ALL") params.append("vendorType", activeTab);
-      if (search) params.append("search", search);
-      const res = await fetch(`/api/vendors?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error("Failed to load creators & vendors");
-      return res.json();
-    },
+  // The server filters by `type`; search is matched on the client (it also covers niche).
+  const { data: vendors = [], isLoading } = useQuery<Vendor[]>({
+    queryKey: ["vendors", activeTab],
+    queryFn: () => apiJson<Vendor[]>(`/api/vendors${activeTab !== "ALL" ? `?type=${activeTab}` : ""}`),
   });
 
   const createMutation = useMutation({
-    mutationFn: async (payload: any) => {
-      const token = getAuthToken();
-      const res = await fetch("/api/vendors", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to create vendor/creator");
-      }
-      return res.json();
-    },
+    mutationFn: (payload: Record<string, unknown>) => apiJson<Vendor>("/api/vendors", { method: "POST", body: payload }),
     onSuccess: () => {
       toast.success("Vendor / Creator added successfully!");
       qc.invalidateQueries({ queryKey: ["vendors"] });
       setAddOpen(false);
     },
-    onError: (err: any) => toast.error(err.message),
+    onError: (err: unknown) => toast.error(serverMessage(err, "Failed to create vendor/creator")),
   });
 
-  const filtered = (vendors as any[]).filter((v) => {
+  const submit = () => {
+    if (createMutation.isPending) return;
+    const problem = validateForm(formData);
+    setFormError(problem);
+    if (problem) return;
+    createMutation.mutate(buildPayload(formData));
+  };
+
+  const filtered = vendors.filter((v) => {
     if (activeTab !== "ALL" && v.vendorType !== activeTab) return false;
     if (!search) return true;
     const q = search.toLowerCase();
@@ -111,7 +142,7 @@ export default function VendorsPage() {
         </div>
         <div className="flex items-center gap-3">
           <SearchBar placeholder="Search by name, niche, handle…" value={search} onChange={setSearch} />
-          <Button onClick={() => setAddOpen(true)} className="gap-2 btn-micro-anim">
+          <Button onClick={openAdd} className="gap-2 btn-micro-anim">
             <Plus className="h-4 w-4" /> Add Creator / Vendor
           </Button>
         </div>
@@ -122,6 +153,7 @@ export default function VendorsPage() {
         {(["ALL", "INFLUENCER", "FREELANCER", "VENDOR"] as const).map((tab) => (
           <button
             key={tab}
+            type="button"
             onClick={() => setActiveTab(tab)}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeTab === tab
@@ -185,9 +217,9 @@ export default function VendorsPage() {
                     <div className="flex items-center justify-between">
                       {v.instagramHandle ? (
                         <a
-                          href={`https://instagram.com/${v.instagramHandle.replace("@", "")}`}
+                          href={`https://instagram.com/${encodeURIComponent(v.instagramHandle.replace("@", ""))}`}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="flex items-center gap-1.5 text-pink-600 hover:underline font-semibold"
                         >
                           <Instagram className="h-3.5 w-3.5" />
@@ -260,6 +292,7 @@ export default function VendorsPage() {
               <Input
                 placeholder="e.g. Sara Tendulkar or Pixel Perfect Studio"
                 value={formData.name}
+                aria-invalid={formError === "Name is required"}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               />
             </div>
@@ -270,7 +303,7 @@ export default function VendorsPage() {
                 <select
                   className="w-full h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   value={formData.vendorType}
-                  onChange={(e) => setFormData({ ...formData, vendorType: e.target.value })}
+                  onChange={(e) => setFormData({ ...formData, vendorType: e.target.value as VendorType })}
                 >
                   <option value="INFLUENCER">✨ Influencer / Creator</option>
                   <option value="FREELANCER">🎨 Freelance Talent</option>
@@ -294,6 +327,7 @@ export default function VendorsPage() {
                   type="email"
                   placeholder="creator@gmail.com"
                   value={formData.email}
+                  aria-invalid={formError === "Enter a valid email address"}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 />
               </div>
@@ -323,9 +357,10 @@ export default function VendorsPage() {
                     <Label className="text-xs">Followers Count</Label>
                     <Input
                       type="number"
-                      placeholder="50000"
+                      placeholder="e.g. 50000"
+                      min={0}
                       value={formData.followerCount}
-                      onChange={(e) => setFormData({ ...formData, followerCount: Number(e.target.value) })}
+                      onChange={(e) => setFormData({ ...formData, followerCount: e.target.value })}
                     />
                   </div>
                 </div>
@@ -333,9 +368,10 @@ export default function VendorsPage() {
                   <Label className="text-xs">Commercial Rate Per Reel (₹)</Label>
                   <Input
                     type="number"
-                    placeholder="25000"
+                    placeholder="e.g. 25000"
+                    min={0}
                     value={formData.commercialRatePerReel}
-                    onChange={(e) => setFormData({ ...formData, commercialRatePerReel: Number(e.target.value) })}
+                    onChange={(e) => setFormData({ ...formData, commercialRatePerReel: e.target.value })}
                   />
                 </div>
               </div>
@@ -360,14 +396,16 @@ export default function VendorsPage() {
               </div>
             </div>
 
+            {formError && <p className="text-xs text-destructive" role="alert">{formError}</p>}
+
             <DialogFooter className="mt-6 flex justify-between gap-2">
               <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
                 Cancel
               </Button>
               <Button
                 type="button"
-                disabled={!formData.name || createMutation.isPending}
-                onClick={() => createMutation.mutate(formData)}
+                disabled={!formData.name.trim() || createMutation.isPending}
+                onClick={submit}
               >
                 {createMutation.isPending ? "Saving..." : "Save Creator / Vendor"}
               </Button>

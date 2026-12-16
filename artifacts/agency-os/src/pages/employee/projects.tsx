@@ -1,12 +1,17 @@
 import { useState } from "react";
+import { LoadErrorState } from "@/components/dashboard/load-error-state";
 import {
   useListProjects,
   useCreateProject,
   useUpdateProject,
   useListClients,
   useListUsers,
+  getListClientsQueryKey,
   getListProjectsQueryKey,
+  getListUsersQueryKey,
 } from "@workspace/api-client-react";
+import type { Project, ProjectInput } from "@workspace/api-client-react";
+import { errorMessage } from "@/lib/api-fetch";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
 import {
@@ -73,12 +78,27 @@ const PRIORITY_CONFIG: Record<string, { label: string; className: string }> = {
   URGENT: { label: "Urgent", className: "bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300" },
 };
 
+/** The list endpoint returns more than the generated `Project` type declares (legacy snake_case and team fields too). */
+type ProjectRow = Project & {
+  assigned_to?: string | null;
+  coAssignees?: string[] | null;
+  co_assignees?: string[] | null;
+  teamMembers?: string[] | null;
+  completionPercentage?: number | null;
+  completion?: number | null;
+  completionNotes?: string | null;
+};
+
+/** The update endpoint accepts a partial body (and these two extra fields); the generated body type wants a full project. */
+type ProjectPatch = Partial<ProjectInput> & { completionPercentage?: number; completionNotes?: string };
+const asProjectBody = (patch: ProjectPatch): ProjectInput => patch as ProjectInput;
+
 export default function EmployeeProjectsPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [viewFilter, setViewFilter] = useState<"all" | "assigned">("all");
-  const [selectedProject, setSelectedProject] = useState<any | null>(null);
+  const [selectedProject, setSelectedProject] = useState<ProjectRow | null>(null);
 
   // Creation modal states
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -95,15 +115,16 @@ export default function EmployeeProjectsPage() {
   });
 
   // Completion modal states
-  const [completeProjectTarget, setCompleteProjectTarget] = useState<any | null>(null);
+  const [completeProjectTarget, setCompleteProjectTarget] = useState<ProjectRow | null>(null);
   const [completionNotesText, setCompletionNotesText] = useState("");
 
-  const { data: projects, isLoading } = useListProjects();
+  const { data: projectList, isLoading, isError, error: loadError, refetch } = useListProjects();
+  const projects = projectList as ProjectRow[] | undefined;
   const { data: clients } = useListClients(undefined, {
-    query: { enabled: Boolean(user) } as any,
+    query: { queryKey: getListClientsQueryKey(), enabled: Boolean(user) },
   });
   const { data: users } = useListUsers({
-    query: { enabled: Boolean(user) } as any,
+    query: { queryKey: getListUsersQueryKey(), enabled: Boolean(user) },
   });
 
   // Permission check: managers, admins, or users granted access to projects module
@@ -115,16 +136,15 @@ export default function EmployeeProjectsPage() {
   );
 
   // Filter projects assigned to logged-in employee (primary assignee or co-assignee)
-  const myProjects = (projects ?? []).filter((p: any) => {
+  const myProjects = (projects ?? []).filter((p) => {
     const isLead =
       p.assignedTo === user?.id ||
       p.assigned_to === user?.id ||
       p.assignedTo === user?.name ||
       p.assigned_to === user?.name;
-    const isCoAssignee =
-      (Array.isArray(p.coAssignees) && (p.coAssignees.includes(user?.id) || p.coAssignees.includes(user?.name))) ||
-      (Array.isArray(p.co_assignees) && (p.co_assignees.includes(user?.id) || p.co_assignees.includes(user?.name))) ||
-      (Array.isArray(p.teamMembers) && (p.teamMembers.includes(user?.id) || p.teamMembers.includes(user?.name)));
+    const includesMe = (list?: string[] | null) =>
+      Array.isArray(list) && ((!!user?.id && list.includes(user.id)) || (!!user?.name && list.includes(user.name)));
+    const isCoAssignee = includesMe(p.coAssignees) || includesMe(p.co_assignees) || includesMe(p.teamMembers);
     return isLead || isCoAssignee;
   });
 
@@ -132,14 +152,14 @@ export default function EmployeeProjectsPage() {
     ? (viewFilter === "all" ? (projects ?? []) : myProjects)
     : (myProjects.length > 0
         ? myProjects
-        : (projects ?? []).filter((p: any) =>
+        : (projects ?? []).filter((p) =>
             p.assignedTo === user?.id ||
             p.assigned_to === user?.id ||
             p.assignedTo === user?.name ||
             p.assigned_to === user?.name
           ));
 
-  const filteredProjects = displayProjects.filter((p: any) => {
+  const filteredProjects = displayProjects.filter((p) => {
     if (!search) return true;
     const q = search.toLowerCase();
     return (
@@ -157,7 +177,7 @@ export default function EmployeeProjectsPage() {
         setCreateDialogOpen(false);
         resetCreateForm();
       },
-      onError: (err: any) => toast.error(err?.message || "Failed to create project"),
+      onError: (err: unknown) => toast.error(errorMessage(err, "Failed to create project")),
     },
   });
 
@@ -167,7 +187,7 @@ export default function EmployeeProjectsPage() {
         toast.success("Project updated successfully");
         qc.invalidateQueries({ queryKey: getListProjectsQueryKey() });
       },
-      onError: (err: any) => toast.error(err?.message || "Failed to update project"),
+      onError: (err: unknown) => toast.error(errorMessage(err, "Failed to update project")),
     },
   });
 
@@ -193,7 +213,7 @@ export default function EmployeeProjectsPage() {
     }
 
     createProjectMutation.mutate({
-      data: {
+      data: asProjectBody({
         name: newProjectData.name.trim(),
         clientId: newProjectData.clientId && newProjectData.clientId !== "none" ? newProjectData.clientId : null,
         assignedTo: newProjectData.assignedTo && newProjectData.assignedTo !== "none" ? newProjectData.assignedTo : null,
@@ -203,24 +223,24 @@ export default function EmployeeProjectsPage() {
         dueDate: newProjectData.dueDate || null,
         description: newProjectData.description.trim() || null,
         assignmentDescription: newProjectData.assignmentDescription.trim() || null,
-      } as any,
+      }),
     });
   };
 
   // Employee Start Project action
-  const handleStartProject = (e: React.MouseEvent, p: any) => {
+  const handleStartProject = (e: React.MouseEvent, p: ProjectRow) => {
     e.stopPropagation();
     updateProjectMutation.mutate({
       id: p.id,
-      data: {
+      data: asProjectBody({
         status: "IN_PROGRESS",
         completionPercentage: Math.max(p.completionPercentage || p.completion || 0, 25),
-      } as any,
+      }),
     });
   };
 
   // Open complete confirmation modal
-  const handleOpenCompleteModal = (e: React.MouseEvent, p: any) => {
+  const handleOpenCompleteModal = (e: React.MouseEvent, p: ProjectRow) => {
     e.stopPropagation();
     setCompleteProjectTarget(p);
     setCompletionNotesText(p.completionNotes || "");
@@ -233,11 +253,11 @@ export default function EmployeeProjectsPage() {
     updateProjectMutation.mutate(
       {
         id: completeProjectTarget.id,
-        data: {
+        data: asProjectBody({
           status: "COMPLETED",
           completionNotes: completionNotesText.trim() || "Project completed",
           completionPercentage: 100,
-        } as any,
+        }),
       },
       {
         onSuccess: () => {
@@ -245,8 +265,8 @@ export default function EmployeeProjectsPage() {
           setCompleteProjectTarget(null);
           setCompletionNotesText("");
         },
-        onError: (err: any) => {
-          toast.error(err?.message || "Failed to complete project");
+        onError: (err: unknown) => {
+          toast.error(errorMessage(err, "Failed to complete project"));
         },
       }
     );
@@ -254,8 +274,8 @@ export default function EmployeeProjectsPage() {
 
   // Stats calculation
   const totalDisplay = displayProjects.length;
-  const totalInProgress = displayProjects.filter((p: any) => p.status === "IN_PROGRESS").length;
-  const totalCompleted = displayProjects.filter((p: any) => p.status === "COMPLETED").length;
+  const totalInProgress = displayProjects.filter((p) => p.status === "IN_PROGRESS").length;
+  const totalCompleted = displayProjects.filter((p) => p.status === "COMPLETED").length;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animated-fade-in">
@@ -371,6 +391,8 @@ export default function EmployeeProjectsPage() {
             <Card key={i}><CardContent className="p-5"><Skeleton className="h-36" /></CardContent></Card>
           ))}
         </div>
+      ) : isError ? (
+        <LoadErrorState title="Could not load projects" error={loadError} onRetry={() => refetch()} />
       ) : filteredProjects.length === 0 ? (
         <div className="text-center py-16 bg-card border border-border rounded-2xl p-8">
           <div className="inline-flex p-4 rounded-2xl bg-muted/60 mb-4">
@@ -401,7 +423,7 @@ export default function EmployeeProjectsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredProjects.map((p: any) => {
+          {filteredProjects.map((p) => {
             const statusKey = p.status || "NOT_STARTED";
             const statusConfig = STATUS_CONFIG[statusKey] || STATUS_CONFIG.NOT_STARTED;
             const priorityConfig = PRIORITY_CONFIG[p.priority || "MEDIUM"] || PRIORITY_CONFIG.MEDIUM;
@@ -561,9 +583,9 @@ export default function EmployeeProjectsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">-- Internal / No Client --</SelectItem>
-                    {(clients ?? []).map((c: any) => (
+                    {(clients ?? []).map((c) => (
                       <SelectItem key={c.id} value={c.id}>
-                        {c.name}
+                        {c.companyName}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -587,10 +609,10 @@ export default function EmployeeProjectsPage() {
                       </SelectItem>
                     )}
                     {(users ?? [])
-                      .filter((u: any) => u.id !== user?.id)
-                      .map((u: any) => (
+                      .filter((u) => u.id !== user?.id)
+                      .map((u) => (
                         <SelectItem key={u.id} value={u.id}>
-                          {u.name} ({u.systemRole || u.role || "Team"})
+                          {u.name} ({u.systemRole || "Team"})
                         </SelectItem>
                       ))}
                   </SelectContent>

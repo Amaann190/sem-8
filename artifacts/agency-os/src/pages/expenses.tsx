@@ -1,7 +1,7 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { formatINR } from "@/lib/money";
-import { useState, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { formatINR, isValidGstin } from "@/lib/money";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,10 +13,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Plus, Receipt, CheckCircle2, XCircle, DollarSign, Wallet, FileText, Trash2, Calendar, Building, Sparkles } from "lucide-react";
-import { format } from "date-fns";
-import { cn } from "@/lib/utils";
-import { authHeaders } from "@/components/invoices/invoice-helpers";
+import { Plus, Receipt, CheckCircle2, XCircle, Wallet, Trash2 } from "lucide-react";
+import { cn, formatDateOnly } from "@/lib/utils";
+import { useAuth } from "@/App";
+import { canManageModule } from "@/lib/permissions";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { todayIST } from "@/lib/ist";
 
 const CATEGORY_MAP: Record<string, { label: string; icon: string }> = {
   TRAVEL:               { label: "Traveling & Conveyance", icon: "✈️" },
@@ -37,19 +39,48 @@ const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   REJECTED:   { label: "Rejected",         className: "bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-400" },
 };
 
+interface ExpenseRow {
+  id: string;
+  userId?: string | null;
+  employeeName?: string | null;
+  category: string;
+  description: string;
+  spendDate?: string | null;
+  vendorName?: string | null;
+  vendorGstin?: string | null;
+  amount: number | string;
+  taxAmount?: number | string | null;
+  itcEligible?: boolean | null;
+  receiptReference?: string | null;
+  status: string;
+}
+
+interface ExpenseSummary {
+  totalExpenses?: number;
+  approvedExpenses?: number;
+  pendingExpenses?: number;
+  totalItcClaimable?: number;
+  count?: number;
+}
+
 export default function ExpensesPage() {
   const qc = useQueryClient();
   const confirmAction = useConfirm();
+  const { user } = useAuth();
+  // Approve / reject / reimburse / delete need expenses.manage on the server; finance, invoices and expenses modules grant it.
+  const canManage = canManageModule(user, "expenses") || canManageModule(user, "invoices");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   // Form state
   const [category, setCategory] = useState("TRAVEL");
   const [description, setDescription] = useState("");
-  const [spendDate, setSpendDate] = useState(new Date().toISOString().split("T")[0]);
+  const [spendDate, setSpendDate] = useState(todayIST);
   const [amount, setAmount] = useState("");
   const [taxPercent, setTaxPercent] = useState("18");
   const [vendorName, setVendorName] = useState("");
@@ -59,31 +90,31 @@ export default function ExpensesPage() {
   const [receiptReference, setReceiptReference] = useState("");
   const [notes, setNotes] = useState("");
 
-  const { data: expenses, isLoading } = useQuery({
+  const { data: expenses, isLoading, isError } = useQuery({
     queryKey: ["expenses", statusFilter, categoryFilter],
-    queryFn: async () => {
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams();
       if (statusFilter !== "ALL") params.append("status", statusFilter);
       if (categoryFilter !== "ALL") params.append("category", categoryFilter);
-      const res = await fetch(`/api/expenses?${params.toString()}`, { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to load expenses");
-      return res.json();
+      return apiJson<ExpenseRow[]>(`/api/expenses?${params.toString()}`, { signal });
     },
   });
 
   const { data: summary, isLoading: summaryLoading } = useQuery({
     queryKey: ["expenses-summary"],
-    queryFn: async () => {
-      const res = await fetch("/api/expenses/summary", { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to load summary");
-      return res.json();
-    },
+    queryFn: ({ signal }) => apiJson<ExpenseSummary>("/api/expenses/summary", { signal }),
   });
+
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["expenses"] });
+    qc.invalidateQueries({ queryKey: ["expenses-summary"] });
+    qc.invalidateQueries({ queryKey: ["gst-summary"] });
+  };
 
   const resetForm = () => {
     setCategory("TRAVEL");
     setDescription("");
-    setSpendDate(new Date().toISOString().split("T")[0]);
+    setSpendDate(todayIST());
     setAmount("");
     setTaxPercent("18");
     setVendorName("");
@@ -94,106 +125,98 @@ export default function ExpensesPage() {
     setNotes("");
   };
 
+  const amountNum = Number(amount);
+  const amountInvalid = amount !== "" && !(amountNum > 0);
+  const gstinInvalid = !isValidGstin(vendorGstin);
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!description.trim() || !amount) {
       toast.error("Please fill in description and amount");
       return;
     }
-
+    if (!(amountNum > 0)) {
+      toast.error("Amount must be more than 0");
+      return;
+    }
+    if (gstinInvalid) {
+      toast.error("Vendor GSTIN must be a valid 15-character GSTIN, or leave it empty");
+      return;
+    }
+    setSubmitting(true);
     try {
-      const res = await fetch("/api/expenses", {
+      await apiJson("/api/expenses", {
         method: "POST",
-        headers: authHeaders(true),
-        body: JSON.stringify({
+        body: {
           category,
-          description,
+          description: description.trim(),
           spendDate,
-          amount: Number(amount),
+          amount: amountNum,
           taxPercent: Number(taxPercent),
           vendorName,
-          vendorGstin,
+          vendorGstin: vendorGstin.trim().toUpperCase(),
           itcEligible,
           reimbursable,
           receiptReference,
           notes,
-        }),
+        },
       });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Failed to log expense");
-      }
-
       toast.success("Expense logged successfully!");
       setDialogOpen(false);
       resetForm();
-      qc.invalidateQueries({ queryKey: ["expenses"] });
-      qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-summary"] });
-    } catch (err: any) {
-      toast.error(err.message || "Failed to submit expense");
+      refresh();
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to submit expense"));
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const approveExpense = async (id: string) => {
+  /** One write on one expense: checked response, server message on failure, success toast only after success. */
+  const runAction = async (id: string, request: () => Promise<unknown>, success: string, failure: string): Promise<boolean> => {
+    if (busyId) return false;
+    setBusyId(id);
     try {
-      const res = await fetch(`/api/expenses/${id}/approve`, { method: "PATCH", headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to approve");
-      toast.success("Expense approved for accounting & ITC claim");
-      qc.invalidateQueries({ queryKey: ["expenses"] });
-      qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-summary"] });
-    } catch {
-      toast.error("Approval failed");
+      await request();
+      toast.success(success);
+      refresh();
+      return true;
+    } catch (err) {
+      toast.error(errorMessage(err, failure));
+      return false;
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const reimburseExpense = async (id: string) => {
-    try {
-      const res = await fetch(`/api/expenses/${id}/reimburse`, { method: "PATCH", headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to reimburse");
-      toast.success("Expense marked as reimbursed to employee");
-      qc.invalidateQueries({ queryKey: ["expenses"] });
-      qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-summary"] });
-    } catch {
-      toast.error("Reimbursement update failed");
-    }
-  };
+  const approveExpense = (id: string) =>
+    runAction(id, () => apiJson(`/api/expenses/${encodeURIComponent(id)}/approve`, { method: "PATCH" }), "Expense approved for accounting & ITC claim", "Approval failed");
+
+  const reimburseExpense = (id: string) =>
+    runAction(id, () => apiJson(`/api/expenses/${encodeURIComponent(id)}/reimburse`, { method: "PATCH" }), "Expense marked as reimbursed to employee", "Reimbursement update failed");
 
   const rejectExpense = async () => {
     if (!rejectId) return;
-    try {
-      const res = await fetch(`/api/expenses/${rejectId}/reject`, {
-        method: "PATCH",
-        headers: authHeaders(true),
-        body: JSON.stringify({ rejectionReason }),
-      });
-      if (!res.ok) throw new Error("Failed to reject");
-      toast.success("Expense marked as rejected");
+    if (!rejectionReason.trim()) {
+      toast.error("Enter a reason for the rejection");
+      return;
+    }
+    const ok = await runAction(
+      rejectId,
+      () => apiJson(`/api/expenses/${encodeURIComponent(rejectId)}/reject`, { method: "PATCH", body: { rejectionReason: rejectionReason.trim() } }),
+      "Expense marked as rejected",
+      "Rejection update failed",
+    );
+    if (ok) {
       setRejectId(null);
       setRejectionReason("");
-      qc.invalidateQueries({ queryKey: ["expenses"] });
-      qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-summary"] });
-    } catch {
-      toast.error("Rejection update failed");
     }
   };
 
   const deleteExpense = async (id: string) => {
     if (!(await confirmAction({ title: "Delete this expense?", description: "The expense record will be removed.", confirmLabel: "Delete" }))) return;
-    try {
-      const res = await fetch(`/api/expenses/${id}`, { method: "DELETE", headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to delete");
-      toast.success("Expense deleted");
-      qc.invalidateQueries({ queryKey: ["expenses"] });
-      qc.invalidateQueries({ queryKey: ["expenses-summary"] });
-      qc.invalidateQueries({ queryKey: ["gst-summary"] });
-    } catch {
-      toast.error("Delete failed");
-    }
+    await runAction(id, () => apiJson(`/api/expenses/${encodeURIComponent(id)}`, { method: "DELETE" }), "Expense deleted", "Delete failed");
   };
 
   // Tax breakdown preview
@@ -284,6 +307,11 @@ export default function ExpensesPage() {
       {/* Table */}
       {isLoading ? (
         <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-xl" />)}</div>
+      ) : isError ? (
+        <div className="text-center py-16 bg-muted/20 border border-dashed rounded-xl p-8">
+          <p className="font-medium text-destructive">Could not load expenses</p>
+          <p className="text-sm mt-1 text-muted-foreground">Check your connection or your access to expenses, then try again.</p>
+        </div>
       ) : !expenses || expenses.length === 0 ? (
         <div className="text-center py-16 text-muted-foreground bg-muted/20 border border-dashed rounded-xl p-8">
           <Receipt className="h-12 w-12 mx-auto mb-3 opacity-30 text-primary" />
@@ -309,13 +337,13 @@ export default function ExpensesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {expenses.map((exp: any) => {
+              {expenses.map((exp) => {
                 const cat = CATEGORY_MAP[exp.category] || { label: exp.category, icon: "📄" };
                 const st = STATUS_CONFIG[exp.status] || STATUS_CONFIG.SUBMITTED;
                 return (
                   <tr key={exp.id} className="hover:bg-muted/20 transition-colors">
                     <td className="px-4 py-3 font-mono text-xs text-muted-foreground whitespace-nowrap">
-                      {exp.spendDate ? format(new Date(exp.spendDate), "dd MMM yy") : "—"}
+                      {formatDateOnly(exp.spendDate, "dd MMM yy")}
                     </td>
                     <td className="px-4 py-3 font-medium whitespace-nowrap">
                       {exp.employeeName || "Employee"}
@@ -354,28 +382,32 @@ export default function ExpensesPage() {
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
-                        {exp.status === "SUBMITTED" && (
+                        {canManage && exp.status === "SUBMITTED" && (
                           <>
                             <Button size="sm" variant="ghost" className="h-7 text-xs text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 gap-1"
-                              onClick={() => approveExpense(exp.id)}>
+                              disabled={busyId === exp.id} onClick={() => approveExpense(exp.id)}>
                               <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                             </Button>
                             <Button size="sm" variant="ghost" className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 gap-1"
-                              onClick={() => { setRejectId(exp.id); setRejectionReason(""); }}>
+                              disabled={busyId === exp.id} onClick={() => { setRejectId(exp.id); setRejectionReason(""); }}>
                               <XCircle className="h-3.5 w-3.5" /> Reject
                             </Button>
                           </>
                         )}
-                        {exp.status === "APPROVED" && (
+                        {canManage && exp.status === "APPROVED" && (
                           <Button size="sm" variant="outline" className="h-7 text-xs text-blue-600 hover:text-blue-700 gap-1"
-                            onClick={() => reimburseExpense(exp.id)}>
+                            disabled={busyId === exp.id} onClick={() => reimburseExpense(exp.id)}>
                             <Wallet className="h-3.5 w-3.5" /> Mark Reimbursed
                           </Button>
                         )}
-                        <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
-                          onClick={() => deleteExpense(exp.id)}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        {canManage && (
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
+                            title="Delete expense" aria-label="Delete expense"
+                            disabled={busyId === exp.id}
+                            onClick={() => deleteExpense(exp.id)}>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -434,6 +466,7 @@ export default function ExpensesPage() {
                   min="1"
                   placeholder="e.g. 4500"
                   value={amount}
+                  aria-invalid={amountInvalid}
                   onChange={e => setAmount(e.target.value)}
                   required
                 />
@@ -475,7 +508,7 @@ export default function ExpensesPage() {
 
               <div className="space-y-1.5">
                 <Label>Vendor GSTIN</Label>
-                <Input placeholder="15-character GSTIN" value={vendorGstin} onChange={e => setVendorGstin(e.target.value)} />
+                <Input placeholder="15-character GSTIN" value={vendorGstin} aria-invalid={gstinInvalid} className="font-mono" onChange={e => setVendorGstin(e.target.value)} />
               </div>
             </div>
 
@@ -502,7 +535,7 @@ export default function ExpensesPage() {
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit">Submit Expense</Button>
+              <Button type="submit" disabled={submitting}>{submitting ? "Submitting..." : "Submit Expense"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -519,12 +552,13 @@ export default function ExpensesPage() {
             <Input
               placeholder="e.g. Missing valid GST receipt, exceeds budget limit"
               value={rejectionReason}
+              aria-invalid={rejectionReason !== "" && !rejectionReason.trim()}
               onChange={e => setRejectionReason(e.target.value)}
             />
           </div>
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setRejectId(null)}>Cancel</Button>
-            <Button variant="destructive" onClick={rejectExpense}>Confirm Rejection</Button>
+            <Button variant="destructive" onClick={rejectExpense} disabled={!!busyId}>Confirm Rejection</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

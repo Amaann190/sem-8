@@ -1,5 +1,4 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -18,6 +17,20 @@ import { Textarea } from "@/components/ui/textarea";
 import { useForm, Controller } from "react-hook-form";
 import { Plus, Pencil, Trash2, Layers, ChevronDown, Calendar, Eye, User, FileText, Target, CheckSquare, Package, StickyNote } from "lucide-react";
 import { cn, formatDateOnly } from "@/lib/utils";
+import { apiJson } from "@/lib/api-fetch";
+import { serverMessage } from "@/lib/server-error";
+import { validateProjectDates } from "@/components/projects/project-logic";
+
+/** The task fields this panel reads from the shared task list. */
+interface SubprojectTask {
+  id: string;
+  title?: string | null;
+  name?: string | null;
+  status?: string | null;
+  priority?: string | null;
+  assigneeName?: string | null;
+  subprojectId?: string | null;
+}
 
 export interface Subproject {
   id: string;
@@ -61,17 +74,6 @@ const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   CANCELLED: { label: "Cancelled", className: "bg-rose-100 text-rose-700 border-rose-200" },
 };
 
-function getAuthHeaders(json = true) {
-  const token = getAuthToken();
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-  };
-  if (json) {
-    headers["Content-Type"] = "application/json";
-  }
-  return headers;
-}
-
 export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; isAdmin: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -83,101 +85,61 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
 
   const { data: subprojects, isLoading } = useQuery<Subproject[]>({
     queryKey: ["subprojects", projectId],
-    queryFn: async () => {
-      const res = await fetch(`/api/projects/${projectId}/subprojects`, {
-        headers: getAuthHeaders(false),
-      });
-      if (!res.ok) throw new Error("Failed to load subprojects");
-      return res.json();
-    },
+    queryFn: () => apiJson<Subproject[]>(`/api/projects/${projectId}/subprojects`),
     enabled: expanded,
   });
 
   const { data: users } = useQuery<Array<{ id: string; name: string }>>({
     queryKey: ["users-list"],
-    queryFn: async () => {
-      const res = await fetch("/api/users", { headers: getAuthHeaders(false) });
-      if (!res.ok) return [];
-      return res.json();
-    },
+    queryFn: () => apiJson<Array<{ id: string; name: string }>>("/api/users").catch(() => []),
     enabled: dialogOpen && isAdmin,
   });
 
-  const { data: allTasks } = useQuery<any[]>({
-    queryKey: ["tasks-for-subprojects", projectId],
+  // One task list shared by every project card (the endpoint is not filtered by project).
+  const { data: allTasks } = useQuery<SubprojectTask[]>({
+    queryKey: ["tasks-for-subprojects"],
     queryFn: async () => {
-      const res = await fetch("/api/tasks", { headers: getAuthHeaders(false) });
-      if (!res.ok) return [];
-      const data = await res.json();
-      return Array.isArray(data) ? data : [];
+      const data = await apiJson<unknown>("/api/tasks").catch(() => []);
+      return Array.isArray(data) ? (data as SubprojectTask[]) : [];
     },
     enabled: expanded || viewDialogOpen,
   });
 
-  const { register, handleSubmit, control, reset } = useForm<SubprojectFormData>({
+  const { register, handleSubmit, control, reset, getValues, formState: { errors } } = useForm<SubprojectFormData>({
     defaultValues: { name: "", status: "NOT_STARTED", priority: "MEDIUM" },
   });
 
   const createMutation = useMutation({
-    mutationFn: async (data: SubprojectFormData) => {
-      const res = await fetch(`/api/projects/${projectId}/subprojects`, {
-        method: "POST",
-        headers: getAuthHeaders(true),
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "Failed to create subproject");
-      }
-      return res.json();
-    },
+    mutationFn: (data: SubprojectFormData) =>
+      apiJson(`/api/projects/${projectId}/subprojects`, { method: "POST", body: data }),
     onSuccess: () => {
       toast.success("Subproject created");
       qc.invalidateQueries({ queryKey: ["subprojects", projectId] });
       setDialogOpen(false);
     },
-    onError: (err: any) => toast.error(err.message || "Failed to create subproject"),
+    onError: (err: unknown) => toast.error(serverMessage(err, "Failed to create subproject")),
   });
 
   const updateMutation = useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: SubprojectFormData }) => {
-      const res = await fetch(`/api/projects/${projectId}/subprojects/${id}`, {
-        method: "PATCH",
-        headers: getAuthHeaders(true),
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "Failed to update subproject");
-      }
-      return res.json();
-    },
+    mutationFn: ({ id, data }: { id: string; data: SubprojectFormData }) =>
+      apiJson(`/api/projects/${projectId}/subprojects/${id}`, { method: "PATCH", body: data }),
     onSuccess: () => {
       toast.success("Subproject updated");
       qc.invalidateQueries({ queryKey: ["subprojects", projectId] });
       setDialogOpen(false);
       setEditingSubproject(null);
     },
-    onError: (err: any) => toast.error(err.message || "Failed to update subproject"),
+    onError: (err: unknown) => toast.error(serverMessage(err, "Failed to update subproject")),
   });
 
   const confirmAction = useConfirm();
   const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await fetch(`/api/projects/${projectId}/subprojects/${id}`, {
-        method: "DELETE",
-        headers: getAuthHeaders(false),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || "Failed to delete subproject");
-      }
-    },
+    mutationFn: (id: string) => apiJson(`/api/projects/${projectId}/subprojects/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       toast.success("Subproject deleted");
       qc.invalidateQueries({ queryKey: ["subprojects", projectId] });
     },
-    onError: (err: any) => toast.error(err.message || "Failed to delete subproject"),
+    onError: (err: unknown) => toast.error(serverMessage(err, "Failed to delete subproject")),
   });
 
   const openAdd = () => {
@@ -224,7 +186,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
   };
 
   const onSubmit = (data: SubprojectFormData) => {
-    if (!isAdmin) return;
+    if (!isAdmin || createMutation.isPending || updateMutation.isPending) return;
     if (editingSubproject) {
       updateMutation.mutate({ id: editingSubproject.id, data });
     } else {
@@ -269,8 +231,8 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
           ) : (
             subprojects.map((sub) => {
               const sc = STATUS_CONFIG[sub.status ?? "NOT_STARTED"] ?? STATUS_CONFIG.NOT_STARTED;
-              const linkedTasks = (allTasks || []).filter((t: any) => t.subprojectId === sub.id);
-              const completedCount = linkedTasks.filter((t: any) => t.status === "DONE" || t.status === "COMPLETED").length;
+              const linkedTasks = (allTasks || []).filter((t) => t.subprojectId === sub.id);
+              const completedCount = linkedTasks.filter((t) => t.status === "DONE" || t.status === "COMPLETED").length;
               return (
                 <div
                   key={sub.id}
@@ -431,12 +393,12 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                     <CheckSquare className="h-3.5 w-3.5 text-primary" /> Linked Tasks (
-                    {(allTasks || []).filter((t: any) => t.subprojectId === viewingSubproject.id).length}
+                    {(allTasks || []).filter((t) => t.subprojectId === viewingSubproject.id).length}
                     )
                   </p>
                 </div>
                 {(() => {
-                  const tasksForThisSub = (allTasks || []).filter((t: any) => t.subprojectId === viewingSubproject.id);
+                  const tasksForThisSub = (allTasks || []).filter((t) => t.subprojectId === viewingSubproject.id);
                   if (tasksForThisSub.length === 0) {
                     return (
                       <p className="text-xs text-muted-foreground italic bg-muted/20 p-2.5 rounded-md border border-border/30">
@@ -446,7 +408,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                   }
                   return (
                     <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                      {tasksForThisSub.map((t: any) => (
+                      {tasksForThisSub.map((t) => (
                         <div key={t.id} className="flex items-center justify-between p-2 rounded-md bg-muted/30 border border-border/40 text-xs">
                           <div className="min-w-0 flex items-center gap-2">
                             <span className="font-medium text-foreground truncate">{t.title}</span>
@@ -557,11 +519,16 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>Start Date</Label>
-                  <Input type="date" {...register("startDate")} />
+                  <Input type="date" {...register("startDate", { deps: ["dueDate"] })} />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Due Date</Label>
-                  <Input type="date" {...register("dueDate")} />
+                  <Input
+                    type="date"
+                    {...register("dueDate", { validate: (v) => validateProjectDates(getValues("startDate"), v) ?? true })}
+                    aria-invalid={!!errors.dueDate}
+                  />
+                  {errors.dueDate && <p className="text-xs text-destructive mt-1">{errors.dueDate.message}</p>}
                 </div>
               </div>
 

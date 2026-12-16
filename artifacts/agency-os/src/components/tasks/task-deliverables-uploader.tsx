@@ -1,26 +1,22 @@
 import { safeHttpUrl } from "@/lib/pdf-utils";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
 import React, { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
-  Upload, X, Eye, FileText, Image as ImageIcon, Video, Loader2,
-  ExternalLink, Download, CheckCircle2, AlertCircle
+  Upload, X, Eye, FileText, Video, Loader2,
+  ExternalLink, Download
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle
 } from "@/components/ui/dialog";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+import type { TaskAttachmentItem } from "./task-types";
 
-export interface TaskAttachmentItem {
-  id: string;
-  filename: string;
-  url: string;
-  createdAt?: string;
-}
+export type { TaskAttachmentItem } from "./task-types";
 
 interface TaskDeliverablesUploaderProps {
   taskId?: string | null;
@@ -52,113 +48,92 @@ export function TaskDeliverablesUploader({
   const confirmAction = useConfirm();
   const [attachments, setAttachments] = useState<TaskAttachmentItem[]>(initialAttachments);
   const [isUploading, setIsUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [previewItem, setPreviewItem] = useState<TaskAttachmentItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const latestAttachments = useRef(attachments);
+  latestAttachments.current = attachments;
 
-  // Sync if initialAttachments changes
+  // Sync when the parent's list really changes (a new array every render must not reset local state).
+  const initialSignature = initialAttachments.map((a) => a.id).join(",");
   React.useEffect(() => {
     setAttachments(initialAttachments);
-  }, [initialAttachments]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSignature]);
+
+  /** Upload one file, then link it to the task. Throws with the server's message on either step. */
+  const uploadAndLink = async (file: File, id: string): Promise<TaskAttachmentItem> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const uploaded = await apiJson<{ url?: string; filePath?: string }>("/api/uploads", { method: "POST", body: formData });
+    const fileUrl = uploaded?.url || uploaded?.filePath;
+    if (!fileUrl) throw new Error(`Upload of ${file.name} returned no file address`);
+
+    const saved = await apiJson<{ id: string; filename?: string; url?: string; createdAt?: string }>("/api/attachments", {
+      method: "POST",
+      body: { entityType: "task", entityId: id, filename: file.name, url: fileUrl },
+    });
+    return {
+      id: saved.id,
+      filename: saved.filename || file.name,
+      url: saved.url || fileUrl,
+      createdAt: saved.createdAt,
+    };
+  };
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0 || isUploading) return;
     if (!taskId) {
       toast.error("Please save the task before uploading files");
       return;
     }
 
-    const token = getAuthToken();
     setIsUploading(true);
-
-    try {
-      const newAttachments = [...attachments];
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        const formData = new FormData();
-        formData.append("file", file);
-
-        // 1. Upload file binary
-        const uploadRes = await fetch("/api/uploads", {
-          method: "POST",
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-          body: formData,
-        });
-
-        if (!uploadRes.ok) {
-          const errData = await uploadRes.json().catch(() => ({}));
-          throw new Error(errData.error || `Failed to upload ${file.name}`);
-        }
-
-        const uploadData = await uploadRes.json();
-        const fileUrl = uploadData.url || uploadData.filePath;
-
-        // 2. Link file attachment to this task
-        const attachRes = await fetch("/api/attachments", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            entityType: "task",
-            entityId: taskId,
-            filename: file.name,
-            url: fileUrl,
-          }),
-        });
-
-        if (!attachRes.ok) {
-          const errData = await attachRes.json().catch(() => ({}));
-          throw new Error(errData.error || `Failed to link attachment for ${file.name}`);
-        }
-
-        const savedAttach = await attachRes.json();
-        newAttachments.push({
-          id: savedAttach.id,
-          filename: savedAttach.filename || file.name,
-          url: savedAttach.url || fileUrl,
-          createdAt: savedAttach.createdAt,
-        });
+    // Keep going after a failure: every file that did save stays visible and is reported to the parent, and the
+    // user is told exactly which ones to retry (so a retry does not duplicate the ones that worked).
+    const saved: TaskAttachmentItem[] = [];
+    const failed: string[] = [];
+    let firstError = "";
+    for (const file of files) {
+      try {
+        saved.push(await uploadAndLink(file, taskId));
+      } catch (err) {
+        failed.push(file.name);
+        if (!firstError) firstError = errorMessage(err, `Failed to upload ${file.name}`);
       }
-
-      setAttachments(newAttachments);
-      onAttachmentsChange?.(newAttachments);
-      toast.success(`${files.length} file${files.length > 1 ? "s" : ""} uploaded successfully!`);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to upload file");
-    } finally {
-      setIsUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
     }
+
+    if (saved.length > 0) {
+      const next = [...latestAttachments.current, ...saved];
+      setAttachments(next);
+      onAttachmentsChange?.(next);
+    }
+    if (failed.length === 0) {
+      toast.success(`${saved.length} file${saved.length > 1 ? "s" : ""} uploaded successfully!`);
+    } else if (saved.length === 0) {
+      toast.error(failed.length === 1 ? firstError : `Could not upload ${failed.join(", ")}: ${firstError}`);
+    } else {
+      toast.error(`${saved.length} of ${files.length} files uploaded. Failed: ${failed.join(", ")} (${firstError})`);
+    }
+    setIsUploading(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handleDeleteAttachment = async (id: string) => {
-    const token = getAuthToken();
+    if (deletingId) return;
+    setDeletingId(id);
     try {
-      const res = await fetch(`/api/attachments/${id}`, {
-        method: "DELETE",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error("Failed to delete attachment");
-
+      await apiJson(`/api/attachments/${id}`, { method: "DELETE" });
       const updated = attachments.filter((a) => a.id !== id);
       setAttachments(updated);
       onAttachmentsChange?.(updated);
       toast.success("Attachment removed");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to delete attachment");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to delete attachment"));
+    } finally {
+      setDeletingId(null);
     }
-  };
-
-  const isImage = (filename?: string, url?: string) => {
-    const str = (filename || url || "").toLowerCase();
-    return /\.(png|jpe?g|webp|gif|svg)$/.test(str) || str.startsWith("data:image");
-  };
-
-  const isVideo = (filename?: string, url?: string) => {
-    const str = (filename || url || "").toLowerCase();
-    return /\.(mp4|webm|mov|mkv)$/.test(str);
   };
 
   return (
@@ -306,7 +281,8 @@ export function TaskDeliverablesUploader({
                       <button
                         type="button"
                         onClick={async () => { if (await confirmAction({ title: "Remove this attachment?", confirmLabel: "Remove" })) handleDeleteAttachment(att.id); }}
-                        className="text-muted-foreground hover:text-rose-500 p-0.5 rounded transition-colors"
+                        disabled={deletingId === att.id}
+                        className="text-muted-foreground hover:text-rose-500 p-0.5 rounded transition-colors disabled:opacity-50"
                         title="Delete attachment"
                       >
                         <X className="h-3 w-3" />

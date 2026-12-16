@@ -10,6 +10,7 @@
  *     exported as the visible "Company GSTIN not set" warning, never a placeholder.
  */
 import { csvCell, amountToWords, formatDocDate } from "./pdf-utils";
+import { downloadBlob } from "./download";
 import {
   buildInvoiceHtml, invoiceIsInterState, invoiceLines, openPrintWindow, type InvoiceData,
 } from "./pdf-print";
@@ -18,7 +19,6 @@ import {
   COMPANY_GSTIN_WARNING, EMPTY_COMPANY, companyAddressLine, type CompanySettings,
 } from "../hooks/use-company-settings";
 
-export type InvoiceExportData = InvoiceData;
 
 type Cell = string | number;
 
@@ -97,7 +97,7 @@ export function buildInvoiceSheetModel(inv: InvoiceData, company: CompanySetting
     ["UPI", company.upiId],
   ] as Array<[string, string]>).filter(([, v]) => v.trim());
 
-  const address = [inv.billingAddress || (inv as any).clientAddress, inv.clientCity, inv.clientState, inv.clientPostalCode]
+  const address = [inv.billingAddress || inv.clientAddress, inv.clientCity, inv.clientState, inv.clientPostalCode]
     .filter(Boolean).join(", ");
   const billToRows = [
     inv.clientName || "",
@@ -111,7 +111,7 @@ export function buildInvoiceSheetModel(inv: InvoiceData, company: CompanySetting
     gstinMissing: !gstin,
     docTitle: inv.invoiceType === "PROFORMA" ? "PROFORMA INVOICE" : "TAX INVOICE",
     metaRows: [
-      ["Invoice No", inv.number || (inv as any).invoiceNumber || "—"],
+      ["Invoice No", inv.number || inv.invoiceNumber || "—"],
       ["Date", formatDocDate(inv.invoiceDate)],
       ["Due Date", formatDocDate(inv.dueDate)],
       ["Currency", currency],
@@ -135,20 +135,9 @@ function safeFilePart(value: string): string {
 }
 
 function invoiceFilename(inv: InvoiceData, ext: string): string {
-  const number = safeFilePart(String(inv.number || (inv as any).invoiceNumber || "draft"));
+  const number = safeFilePart(String(inv.number || inv.invoiceNumber || "draft"));
   const client = safeFilePart(String(inv.clientName || "Client"));
   return `Invoice_${number}_${client}.${ext}`;
-}
-
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 /** The CSV text for an invoice (BOM + CRLF, formula-safe cells). Exported for tests. */
@@ -271,7 +260,7 @@ export async function exportInvoiceToExcel(inv: InvoiceData, company: CompanySet
  * Opens the printable invoice (Save as PDF). It is built on the client from the same
  * model as the Excel and CSV export, so a 40-line invoice prints all 40 lines over 3 sheets.
  */
-export async function exportInvoiceToPdf(inv: InvoiceData, company: CompanySettings = EMPTY_COMPANY): Promise<void> {
-  openPrintWindow(buildInvoiceHtml(inv, company), invoiceFilename(inv, "pdf").replace(/\.pdf$/, ""));
+export async function exportInvoiceToPdf(inv: InvoiceData, company: CompanySettings = EMPTY_COMPANY): Promise<boolean> {
+  return openPrintWindow(buildInvoiceHtml(inv, company), invoiceFilename(inv, "pdf").replace(/\.pdf$/, ""));
 }
 

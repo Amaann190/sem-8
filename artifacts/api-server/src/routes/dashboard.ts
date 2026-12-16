@@ -6,6 +6,7 @@ import {
 } from "@workspace/db/schema";
 import { eq, sql, and, isNull } from "drizzle-orm";
 import { projectClientAlive, taskClientAlive } from "../lib/clientAlive";
+import { isTaskDone, isProjectCompleted, PROJECT_STALLED_STATUSES } from "../lib/statusConstants";
 import { asyncHandler } from "../lib/asyncHandler";
 import {
   requirePermission,
@@ -123,7 +124,7 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
           projectTasksMap[t.projectId] = { total: 0, incomplete: 0 };
         }
         projectTasksMap[t.projectId].total++;
-        if (t.status !== "COMPLETED") {
+        if (!isTaskDone(t.status)) {
           projectTasksMap[t.projectId].incomplete++;
         }
       }
@@ -138,11 +139,11 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
 
     for (const p of myProjects) {
       const status = p.status ?? "";
-      if (status === "COMPLETED") {
+      if (isProjectCompleted(status)) {
         completed++;
         continue;
       }
-      if (status === "CANCELLED" || status === "ON_HOLD") {
+      if (PROJECT_STALLED_STATUSES.includes(status)) {
         delayed++;
         continue;
       }
@@ -195,7 +196,7 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
         projectTasksMap[t.projectId] = { total: 0, incomplete: 0 };
       }
       projectTasksMap[t.projectId].total++;
-      if (t.status !== "COMPLETED") {
+      if (!isTaskDone(t.status)) {
         projectTasksMap[t.projectId].incomplete++;
       }
     }
@@ -210,11 +211,11 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
 
   for (const p of projects) {
     const status = p.status ?? "";
-    if (status === "COMPLETED") {
+    if (isProjectCompleted(status)) {
       completed++;
       continue;
     }
-    if (status === "CANCELLED" || status === "ON_HOLD") {
+    if (PROJECT_STALLED_STATUSES.includes(status)) {
       delayed++;
       continue;
     }
@@ -316,7 +317,7 @@ router.get("/recent-activity", requirePermission("tasks.view"), asyncHandler(asy
           createdAt: approvedDate.toISOString(),
         });
 
-        if (t.status === "IN_PROGRESS" || t.status === "COMPLETED") {
+        if (t.status === "IN_PROGRESS" || isTaskDone(t.status)) {
           activities.push({
             id: `task-status-${t.id}`,
             type: "task",

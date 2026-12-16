@@ -10,8 +10,6 @@ import { attendanceTable, clientsTable, payrollRunsTable, payslipsTable, usersTa
 import app from "../../artifacts/api-server/src/app";
 import { getTestAdmin } from "../test-helper";
 import { bearer, createRoot, createUser, type SeededUser } from "../security/helpers";
-import { ensurePayrollSchema, LEGACY_OVERTIME_MIGRATION, migrateLegacyOvertime } from "../../artifacts/api-server/src/lib/payroll-bootstrap";
-import { convertFloatColumnToNumeric, ensureForeignKeyAction } from "../../artifacts/api-server/src/lib/financeSchema";
 
 const createdUserIds: string[] = [];
 const createdClientIds: string[] = [];
@@ -109,75 +107,6 @@ describe("S3: overtime approvers", () => {
     expect(new Set(asManager.body.map((r: any) => r.userId))).toEqual(new Set([worker.id, plain.id]));
     const asPlain = await request(app).get("/api/attendance/overtime").query({ month: "2025-09" }).set(bearer(plain.token));
     expect(asPlain.body.every((r: any) => r.userId === plain.id)).toBe(true);
-  });
-});
-
-// ---------------------------------------------------------------------------------------------
-describe("S4: legacy overtime becomes APPROVED by migration (idempotent, fixes the first version too)", () => {
-  let u: SeededUser;
-  let approver: SeededUser;
-
-  beforeAll(async () => {
-    u = await seedUser({ salary: 30000, name: "Legacy OT" });
-    approver = await seedUser({ systemRole: "MANAGER", name: "Legacy approver" });
-  });
-
-  const statusOf = async (id: string) => (await db.select().from(attendanceTable).where(eq(attendanceTable.id, id)))[0];
-
-  it("marks old rows APPROVED with the note, leaves reviewed and newer rows alone, and a second run changes nothing", async () => {
-    // The state a database is in after the FIRST version of the migration: legacy rows are PENDING, no approver.
-    const legacyNull = await otRow(u.id, "2025-01-10", 120, null);
-    const legacyPending = await otRow(u.id, "2025-01-13", 60, "PENDING");
-    const [reviewed] = await db
-      .insert(attendanceTable)
-      .values({
-        userId: u.id, date: "2025-01-14", status: "PRESENT", checkInAt: new Date("2025-01-14T04:00:00Z"),
-        checkOutAt: new Date("2025-01-14T14:00:00Z"), overtimeMin: 30, overtimeStatus: "REJECTED",
-        overtimeApprovedBy: approver.id, overtimeApprovedAt: new Date("2025-01-15T04:00:00Z"), overtimeReviewNote: "no",
-      } as any)
-      .returning();
-    const newer = await otRow(u.id, "2099-01-10", 45, "PENDING");
-
-    // Pretend the new migration has never run, at a moment after the legacy rows and before "newer".
-    await db.execute(sql`DELETE FROM app_migrations WHERE name = ${LEGACY_OVERTIME_MIGRATION}`);
-    const first = await migrateLegacyOvertime({ now: new Date("2026-12-16T10:00:00Z") });
-    expect(first.firstRun).toBe(true);
-    expect(first.approvedByMigration).toBeGreaterThanOrEqual(2);
-
-    for (const id of [legacyNull.id, legacyPending.id]) {
-      const r = await statusOf(id);
-      expect(r.overtimeStatus).toBe("APPROVED");
-      expect(r.overtimeApprovedMin).toBe(r.overtimeMin);
-      expect(r.overtimeApprovedBy).toBeNull();
-      expect(r.overtimeReviewNote).toBe("approved by migration");
-      expect(r.overtimeApprovedAt).toBeTruthy();
-    }
-    expect((await statusOf(reviewed.id)).overtimeStatus).toBe("REJECTED");
-    expect((await statusOf(reviewed.id)).overtimeApprovedBy).toBe(approver.id);
-    const n = await statusOf(newer.id);
-    expect(n.overtimeStatus).toBe("PENDING");
-    expect(n.overtimeApprovedBy).toBeNull();
-
-    const snapshot = JSON.stringify(await db.select().from(attendanceTable).where(inArray(attendanceTable.id, [legacyNull.id, legacyPending.id, reviewed.id, newer.id])));
-    const second = await migrateLegacyOvertime({ now: new Date("2030-01-01T00:00:00Z") });
-    expect(second.firstRun).toBe(false);
-    expect(second.approvedByMigration).toBe(0);
-    expect(second.marker).toBe(first.marker);
-    expect(JSON.stringify(await db.select().from(attendanceTable).where(inArray(attendanceTable.id, [legacyNull.id, legacyPending.id, reviewed.id, newer.id])))).toBe(snapshot);
-
-    // Overtime recorded after the marker is not swept up on a later boot, and ensurePayrollSchema is re-runnable.
-    const fresh = await otRow(u.id, "2099-02-10", 45, "PENDING");
-    await ensurePayrollSchema();
-    expect((await statusOf(fresh.id)).overtimeStatus).toBe("PENDING");
-  });
-
-  it("legacy overtime pays in payroll after the migration (past months keep their overtime pay)", async () => {
-    // 2025-01: legacy rows above are APPROVED: 120 + 60 min = 3 h.
-    const root = await getTestAdmin();
-    const res = await request(app).get("/api/payroll/summary").query({ month: "2025-01" }).set(bearer(root.token));
-    const row = res.body.employees.find((e: any) => e.userId === u.id);
-    expect(row.overtimeHours).toBe(3);
-    expect(row.overtimePay).toBeGreaterThan(0);
   });
 });
 
@@ -359,28 +288,5 @@ describe("finance fixes: M1, M2, M4, M6, M5, M8 and billed vs collected", () => 
     const cancel = await api.post(`/api/invoices/${inv.body.id}/cancel`, { reason: "should be refused" });
     expect(cancel.status).toBe(409);
     expect(cancel.body.code).toBe("HAS_PAYMENTS");
-  });
-
-  it("M6: the float to numeric cast keeps the number users saw (1234567.9 stays 1234567.90)", async () => {
-    await db.execute(sql`DROP TABLE IF EXISTS fix_cast_scratch`);
-    await db.execute(sql`CREATE TABLE fix_cast_scratch (id serial primary key, amount real)`);
-    await db.execute(sql`INSERT INTO fix_cast_scratch (amount) VALUES (1234567.9), (1180.12), (30000.55)`);
-    expect(await convertFloatColumnToNumeric("fix_cast_scratch", "amount")).toBe(true);
-    const rows = await db.execute(sql`SELECT amount::text AS a FROM fix_cast_scratch ORDER BY id`);
-    expect((rows.rows as any[]).map((r) => r.a)).toEqual(["1234567.90", "1180.12", "30000.55"]);
-    await db.execute(sql`DROP TABLE fix_cast_scratch`);
-  });
-
-  it("M5: changing a foreign key's delete action is one atomic statement and re-runnable", async () => {
-    await db.execute(sql`DROP TABLE IF EXISTS fix_fk_child`);
-    await db.execute(sql`DROP TABLE IF EXISTS fix_fk_parent`);
-    await db.execute(sql`CREATE TABLE fix_fk_parent (id text primary key)`);
-    await db.execute(sql`CREATE TABLE fix_fk_child (id text primary key, parent_id text, CONSTRAINT fix_fk_child_parent_fk FOREIGN KEY (parent_id) REFERENCES fix_fk_parent(id) ON DELETE CASCADE)`);
-    expect(await ensureForeignKeyAction("fix_fk_child", "parent_id", "fix_fk_parent", "RESTRICT")).toBe(true);
-    expect(await ensureForeignKeyAction("fix_fk_child", "parent_id", "fix_fk_parent", "RESTRICT")).toBe(false);
-    const res = await db.execute(sql`SELECT confdeltype FROM pg_constraint WHERE conname = 'fix_fk_child_parent_fk'`);
-    expect((res.rows as any[]).map((r) => r.confdeltype)).toEqual(["r"]);
-    await db.execute(sql`DROP TABLE fix_fk_child`);
-    await db.execute(sql`DROP TABLE fix_fk_parent`);
   });
 });

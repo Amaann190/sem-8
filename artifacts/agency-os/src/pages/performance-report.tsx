@@ -1,4 +1,4 @@
-import { getAuthToken } from "@/lib/auth-session";
+import { downloadBlob } from "@/lib/download";
 import { useState, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,15 +15,19 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
+import { apiJson } from "@/lib/api-fetch";
+import { currentMonthIST } from "@/lib/ist";
+import { csvCell } from "@/lib/pdf-utils";
 
 
 function buildMonthOptions() {
-  const opts = [];
-  const now = new Date();
+  // Months are IST calendar months (the server groups by IST), newest first.
+  const opts: { value: string; label: string }[] = [];
+  const [year, month] = currentMonthIST().split("-").map(Number);
   for (let i = 0; i < 12; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const label = d.toLocaleString("default", { month: "long", year: "numeric" });
+    const d = new Date(Date.UTC(year, month - 1 - i, 1));
+    const value = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    const label = d.toLocaleString("default", { month: "long", year: "numeric", timeZone: "UTC" });
     opts.push({ value, label });
   }
   return opts;
@@ -155,18 +159,9 @@ function downloadCSV(data: PerformanceData) {
       e.workReports.approved,
     ]),
   ];
-  const csv = rows.map(r => r.map(value => {
-    const rawCell = String(value ?? "");
-    const cell = /^[=+\-@]/.test(rawCell) ? `'${rawCell}` : rawCell;
-    return /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
-  }).join(",")).join("\r\n");
+  const csv = rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
   const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `performance-report-${data.month}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `performance-report-${data.month}.csv`);
 }
 
 export default function PerformanceReportPage() {
@@ -177,13 +172,7 @@ export default function PerformanceReportPage() {
 
   const { data, isLoading, isError, refetch, isFetching } = useQuery<PerformanceData>({
     queryKey: ["performance-report", month],
-    queryFn: async () => {
-      const res = await fetch(`/api/performance/monthly?month=${month}`, {
-        headers: { Authorization: `Bearer ${getAuthToken()}` },
-      });
-      if (!res.ok) throw new Error("Failed to load report");
-      return res.json();
-    },
+    queryFn: () => apiJson<PerformanceData>(`/api/performance/monthly?month=${encodeURIComponent(month)}`),
   });
 
   const toggle = useCallback((id: string) => {
@@ -213,9 +202,10 @@ export default function PerformanceReportPage() {
   }, [data?.employees, searchQuery, gradeFilter]);
 
   const avgScore = useMemo(() => {
-    if (!data?.employees?.length) return 0;
-    const total = data.employees.reduce((acc, curr) => acc + (curr.overallScore ?? 80), 0);
-    return Math.round(total / data.employees.length);
+    // Only employees the server has scored count; a missing score is not an 80.
+    const scored = (data?.employees ?? []).filter((e) => typeof e.overallScore === "number");
+    if (scored.length === 0) return null;
+    return Math.round(scored.reduce((acc, curr) => acc + (curr.overallScore as number), 0) / scored.length);
   }, [data?.employees]);
 
   return (
@@ -282,7 +272,7 @@ export default function PerformanceReportPage() {
             },
             {
               label: "Average Performance",
-              value: `${avgScore}%`,
+              value: avgScore === null ? "—" : `${avgScore}%`,
               accent: "border-l-blue-500",
               icon: <Award className="h-4 w-4" />,
               sub: `${data.employees.filter(e => (e.overallScore ?? 0) >= 82).length} top performers`
@@ -384,9 +374,10 @@ export default function PerformanceReportPage() {
       {/* Employee Performance Cards */}
       {data && !isLoading && filteredEmployees.map((emp) => {
         const isExpanded = !!expanded[emp.employeeId];
-        const completionRate = emp.totalAssigned > 0
+        // No assigned tasks means no rate, not 100%.
+        const completionRate: number | null = emp.totalAssigned > 0
           ? Math.round((emp.completed / emp.totalAssigned) * 100)
-          : 100;
+          : null;
 
         return (
           <Card key={emp.employeeId} className="overflow-hidden border border-border shadow-2xs transition-all hover:border-primary/30">
@@ -533,17 +524,18 @@ export default function PerformanceReportPage() {
               <div>
                 <div className="flex justify-between text-xs text-muted-foreground mb-1">
                   <span>Deliverables Completion Progress</span>
-                  <span className="font-semibold">{completionRate}%</span>
+                  <span className="font-semibold">{completionRate === null ? "No tasks assigned" : `${completionRate}%`}</span>
                 </div>
                 <div className="h-2 bg-muted rounded-full overflow-hidden">
                   <div
                     className={cn(
                       "h-full rounded-full transition-all",
+                      completionRate === null ? "bg-muted" :
                       completionRate >= 80 ? "bg-emerald-500" :
                       completionRate >= 50 ? "bg-amber-500" :
                       "bg-rose-500"
                     )}
-                    style={{ width: `${completionRate}%` }}
+                    style={{ width: `${completionRate ?? 0}%` }}
                   />
                 </div>
               </div>

@@ -1,12 +1,7 @@
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { formatINR } from "@/lib/money";
-import {
-  useListContentPosts,
-  useGetClient,
-  useListInvoices,
-  useListProjects,
-  useListProposals,
-} from "@workspace/api-client-react";
+import { errorFromResponse, errorMessage, withBase, ApiError } from "@/lib/api-fetch";
+import { currentMonthIST, monthKeyIST } from "@/lib/ist";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,6 +13,69 @@ import {
   FileText, FolderKanban, Receipt,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+// ─── Public portal data ──────────────────────────────────────────────────────
+// `GET /api/public/portal/:token` (api-server routes/publicCalendar.ts) returns a client-safe projection of ONE
+// client, looked up by an unguessable token. The page needs no login and calls no staff endpoint.
+
+interface PortalPost {
+  id: string;
+  title?: string | null;
+  caption?: string | null;
+  platform?: string | null;
+  contentType?: string | null;
+  status?: string | null;
+  scheduledAt?: string | null;
+}
+
+interface PortalProject {
+  id: string;
+  name: string;
+  status?: string | null;
+  description?: string | null;
+  startDate?: string | null;
+  dueDate?: string | null;
+}
+
+interface PortalInvoice {
+  id: string;
+  number: string;
+  status?: string | null;
+  invoiceDate?: string | null;
+  dueDate?: string | null;
+  total?: number | string | null;
+  currency?: string | null;
+}
+
+interface PortalProposal {
+  id: string;
+  title?: string | null;
+  status?: string | null;
+  value?: number | string | null;
+  validUntil?: string | null;
+}
+
+interface PortalData {
+  client: { id: string; companyName?: string | null };
+  posts: PortalPost[];
+  projects: PortalProject[];
+  proposals: PortalProposal[];
+  invoices: PortalInvoice[];
+}
+
+async function fetchPortal(token: string): Promise<PortalData> {
+  // Plain fetch on purpose: this is a public endpoint, so no staff token is attached and no refresh is attempted.
+  const res = await fetch(withBase(`/api/public/portal/${encodeURIComponent(token)}`), { credentials: "omit" });
+  if (!res.ok) throw await errorFromResponse(res, "This portal link is not valid.");
+  const data = (await res.json()) as Partial<PortalData>;
+  return {
+    client: data.client ?? { id: "" },
+    posts: data.posts ?? [],
+    projects: data.projects ?? [],
+    proposals: data.proposals ?? [],
+    invoices: data.invoices ?? [],
+  };
+}
 
 // ─── Content Calendar ────────────────────────────────────────────────────────
 
@@ -71,19 +129,42 @@ const PROP_STATUS: Record<string, { label: string; className: string }> = {
 
 // ─── Portal Page ─────────────────────────────────────────────────────────────
 
-export default function ClientPortalPage({ clientId }: { clientId: string }) {
-  const [currentMonth] = useState(new Date());
-  const month = format(currentMonth, "yyyy-MM");
+export default function ClientPortalPage({ token }: { token: string }) {
+  const currentMonth = new Date();
+  const monthKey = currentMonthIST();
 
-  const { data: client, isLoading: clientLoading } = useGetClient(clientId);
-  const { data: posts, isLoading: postsLoading } = useListContentPosts({ clientId, month });
-  const { data: allInvoices, isLoading: invLoading } = useListInvoices();
-  const { data: allProjects, isLoading: projLoading } = useListProjects();
-  const { data: allProposals, isLoading: propLoading } = useListProposals();
+  const portal = useQuery({
+    queryKey: ["public-portal", token],
+    queryFn: () => fetchPortal(token),
+    // An unknown or expired link will not fix itself: do not retry 404/410.
+    retry: (count, err) => !(err instanceof ApiError && (err.status === 404 || err.status === 410)) && count < 1,
+    refetchOnWindowFocus: false,
+  });
 
-  const invoices = (allInvoices ?? []).filter((inv) => inv.clientId === clientId);
-  const projects = (allProjects ?? []).filter((p) => p.clientId === clientId);
-  const proposals = (allProposals ?? []).filter((p) => p.clientId === clientId);
+  const client = portal.data?.client;
+  const clientLoading = portal.isLoading;
+  const postsLoading = portal.isLoading;
+  const invLoading = portal.isLoading;
+  const projLoading = portal.isLoading;
+  const propLoading = portal.isLoading;
+
+  const posts = (portal.data?.posts ?? []).filter((p) => Boolean(p.scheduledAt) && monthKeyIST(p.scheduledAt as string) === monthKey);
+  const invoices = portal.data?.invoices ?? [];
+  const projects = portal.data?.projects ?? [];
+  const proposals = portal.data?.proposals ?? [];
+
+  if (portal.isError) {
+    return (
+      <div className="min-h-screen bg-muted/20 py-10 px-6 font-sans flex items-center justify-center">
+        <div className="max-w-md w-full text-center bg-card rounded-xl border border-border shadow-sm p-8 space-y-2">
+          <h1 className="text-xl font-bold font-heading text-foreground">Client portal unavailable</h1>
+          <p className="text-sm text-muted-foreground">
+            {errorMessage(portal.error, "This portal link is not valid. Please ask your account manager for a new one.")}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-muted/20 py-10 px-6 font-sans">
@@ -128,14 +209,14 @@ export default function ClientPortalPage({ clientId }: { clientId: string }) {
             </div>
             {postsLoading ? (
               Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 w-full" />)
-            ) : (posts ?? []).length === 0 ? (
+            ) : posts.length === 0 ? (
               <div className="text-center py-16 bg-card rounded-xl border border-border shadow-sm">
                 <CalendarIcon className="h-12 w-12 mx-auto mb-3 opacity-20 text-muted-foreground" />
                 <p className="font-medium text-foreground">No posts scheduled yet</p>
                 <p className="text-sm text-muted-foreground">We are preparing content for you.</p>
               </div>
             ) : (
-              (posts ?? []).map((post) => {
+              posts.map((post) => {
                 const sc = CONTENT_STATUS[post.status ?? "IDEA"] ?? CONTENT_STATUS.IDEA;
                 return (
                   <Card key={post.id} className="overflow-hidden hover:shadow-md transition-shadow">
@@ -239,7 +320,7 @@ export default function ClientPortalPage({ clientId }: { clientId: string }) {
                         <div className="text-right space-y-1">
                           <Badge className={cn("text-xs border", is.className)}>{is.label}</Badge>
                           <p className="text-base font-bold text-foreground block">
-                            {formatINR((inv.total ?? 0))}
+                            {formatINR(inv.total ?? 0, { currency: inv.currency })}
                           </p>
                         </div>
                       </div>
@@ -261,14 +342,14 @@ export default function ClientPortalPage({ clientId }: { clientId: string }) {
                   <p className="font-medium text-foreground">No proposals yet</p>
                 </div>
               ) : (
-                proposals.map((prop: any) => {
+                proposals.map((prop) => {
                   const ps = PROP_STATUS[prop.status ?? "DRAFT"] ?? PROP_STATUS.DRAFT;
                   return (
                     <Card key={prop.id} className="hover:shadow-md transition-shadow">
                       <CardContent className="p-5">
                         <div className="flex items-start justify-between gap-4">
                           <div>
-                            <p className="font-semibold text-foreground">{prop.title ?? prop.number ?? "Proposal"}</p>
+                            <p className="font-semibold text-foreground">{prop.title ?? "Proposal"}</p>
                             {prop.validUntil && (
                               <p className="text-xs text-muted-foreground mt-1">
                                 Valid until: {format(new Date(prop.validUntil), "dd MMM yyyy")}
@@ -277,11 +358,11 @@ export default function ClientPortalPage({ clientId }: { clientId: string }) {
                           </div>
                           <div className="text-right space-y-1">
                             <Badge className={cn("text-xs border", ps.className)}>{ps.label}</Badge>
-                            {prop.total && (
+                            {prop.value ? (
                               <p className="text-base font-bold text-foreground block">
-                                {formatINR((prop.total ?? 0))}
+                                {formatINR(prop.value)}
                               </p>
-                            )}
+                            ) : null}
                           </div>
                         </div>
                       </CardContent>

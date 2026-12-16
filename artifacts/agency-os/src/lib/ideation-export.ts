@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { openPrintWindow, esc } from "./pdf-print";
+import { downloadBlob } from "./download";
 
 export interface IdeationExportOverview {
   totalPlanned: number;
@@ -163,14 +164,7 @@ export async function exportMonthlyIdeationExcel(params: {
   const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `Ideation_Report_${params.clientLabel.replace(/[^a-zA-Z0-9_-]/g, "_")}_${params.month || "All"}.xlsx`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, `Ideation_Report_${params.clientLabel.replace(/[^a-zA-Z0-9_-]/g, "_")}_${params.month || "All"}.xlsx`);
 }
 
 export function exportMonthlyIdeationPdf(params: {

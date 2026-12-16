@@ -11,6 +11,8 @@ import {
 import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
+import { logger } from "../lib/logger";
+import { isValidTimeZone, todayIST } from "../lib/ist";
 import { requirePermission, isManagerRole } from "../middleware/auth";
 import {
   calculateDailyOpsData,
@@ -52,8 +54,29 @@ async function recordAdminAudit(req: any, action: string, details: string) {
       action,
       details,
     });
-  } catch {
+  } catch (err) {
     // Non-blocking audit log
+    logger.warn({ err, action }, "daily ops audit log write failed");
+  }
+}
+
+/** 400 for a timezone, date or cutoff the report cannot be computed for (review 5.2-14: no RangeError 500s). */
+function assertReportInputs(input: { timezone?: unknown; reportingDate?: unknown; cutoffTime?: unknown }) {
+  const { timezone, reportingDate, cutoffTime } = input;
+  if (timezone !== undefined && timezone !== null && timezone !== "" && !isValidTimeZone(timezone)) {
+    throw createError("Invalid IANA timezone", 400, "INVALID_VALUE", "timezone");
+  }
+  if (reportingDate !== undefined && reportingDate !== null && reportingDate !== "") {
+    const ok =
+      typeof reportingDate === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(reportingDate) &&
+      new Date(`${reportingDate}T00:00:00Z`).toISOString().slice(0, 10) === reportingDate;
+    if (!ok) throw createError("reportingDate must be a valid YYYY-MM-DD date", 400, "INVALID_VALUE", "reportingDate");
+  }
+  if (cutoffTime !== undefined && cutoffTime !== null && cutoffTime !== "") {
+    if (typeof cutoffTime !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(cutoffTime)) {
+      throw createError("cutoffTime must be HH:mm (e.g. 19:00)", 400, "INVALID_VALUE", "cutoffTime");
+    }
   }
 }
 
@@ -73,6 +96,7 @@ router.get(
     const employeeId = typeof req.query.employeeId === "string" ? req.query.employeeId : undefined;
     const department = typeof req.query.department === "string" ? req.query.department : undefined;
     const clientId = typeof req.query.clientId === "string" ? req.query.clientId : undefined;
+    assertReportInputs({ timezone, reportingDate });
 
     const data = await calculateDailyOpsData({
       reportingDate,
@@ -187,6 +211,7 @@ router.post(
   "/reports/generate",
   asyncHandler(async (req, res) => {
     const { reportingDate, timezone, cutoffTime, correctionReason, deliverNow } = req.body || {};
+    assertReportInputs({ timezone, reportingDate, cutoffTime });
     const { report } = await generateAndSaveDailySnapshot({
       reportingDate,
       timezone,
@@ -274,12 +299,8 @@ router.patch(
     if (cutoffTime && !/^\d{2}:\d{2}$/.test(String(cutoffTime))) {
       throw createError("cutoffTime must be HH:mm (e.g. 19:00)", 400);
     }
-    if (timezone) {
-      try {
-        new Intl.DateTimeFormat("en-CA", { timeZone: String(timezone) }).format(new Date());
-      } catch {
-        throw createError("Invalid IANA timezone", 400);
-      }
+    if (timezone && !isValidTimeZone(timezone)) {
+      throw createError("Invalid IANA timezone", 400);
     }
 
     const updates: any = { updatedAt: new Date(), updatedBy: (req as any).userId || null };
@@ -421,7 +442,7 @@ router.post(
       channel: "TELEGRAM",
       destination: String(chatId).trim(),
       text: "✅ AGENCYOS Daily Operations Reporting connected successfully via @AgencyBot.",
-      reportingDate: new Date().toISOString().slice(0, 10),
+      reportingDate: todayIST(),
     });
     if (!result.ok) {
       throw createError(result.error || "Telegram test failed", 400);

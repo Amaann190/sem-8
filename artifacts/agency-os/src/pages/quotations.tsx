@@ -1,10 +1,10 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import {
   useListQuotations, useDeleteQuotation, useUpdateQuotation,
-  useConvertQuotationToInvoice, getListQuotationsQueryKey,
+  useConvertQuotationToInvoice, getListQuotationsQueryKey, getListInvoicesQueryKey,
 } from "@workspace/api-client-react";
+import type { Quotation } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,22 +13,23 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Trash2, FileText, ArrowRight, Download } from "lucide-react";
 import { format } from "date-fns";
-import { cn } from "@/lib/utils";
+import { cn, formatDateOnly } from "@/lib/utils";
 import { openPrintWindow, buildQuotationHtml, type QuotationData } from "@/lib/pdf-print";
 import { formatINR, pluralize } from "@/lib/money";
 import { ensureCompanySettings } from "@/hooks/use-company-settings";
 import { QuotationEditor } from "@/components/quotations/quotation-editor";
-import { STATUS_CONFIG, QuotationRow } from "@/components/quotations/quotation-helpers";
+import { STATUS_CONFIG } from "@/components/quotations/quotation-helpers";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
 
 export default function QuotationsPage() {
   const qc = useQueryClient();
   const [view, setView] = useState<"list" | "editor">("list");
-  const [editingRowState, setEditingRow] = useState<QuotationRow | undefined>(undefined);
+  const [editingRowState, setEditingRow] = useState<Quotation | undefined>(undefined);
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  const { data: quotations, isLoading } = useListQuotations();
+  const { data: quotations, isLoading, isError } = useListQuotations();
 
-  const editingRow = editingRowState ? (quotations ?? []).find(q => q.id === editingRowState.id) as any || editingRowState : undefined;
+  const editingRow = editingRowState ? (quotations ?? []).find((q) => q.id === editingRowState.id) ?? editingRowState : undefined;
 
   const confirmAction = useConfirm();
   const deleteMutation = useDeleteQuotation({
@@ -37,6 +38,7 @@ export default function QuotationsPage() {
         toast.success("Quotation deleted");
         qc.invalidateQueries({ queryKey: getListQuotationsQueryKey() });
       },
+      onError: (err: unknown) => toast.error(errorMessage(err, "Could not delete the quotation")),
     },
   });
 
@@ -46,6 +48,7 @@ export default function QuotationsPage() {
         toast.success("Status updated");
         qc.invalidateQueries({ queryKey: getListQuotationsQueryKey() });
       },
+      onError: (err: unknown) => toast.error(errorMessage(err, "Could not update the status")),
     },
   });
 
@@ -54,25 +57,23 @@ export default function QuotationsPage() {
       onSuccess: () => {
         toast.success("Converted to Tax Invoice!");
         qc.invalidateQueries({ queryKey: getListQuotationsQueryKey() });
+        qc.invalidateQueries({ queryKey: getListInvoicesQueryKey() });
       },
-      onError: () => toast.error("Conversion failed"),
+      onError: (err: unknown) => toast.error(errorMessage(err, "Conversion failed")),
     },
   });
 
   const [convertingProformaId, setConvertingProformaId] = useState<string | null>(null);
   const convertToProforma = async (id: string) => {
+    if (convertingProformaId) return;
     setConvertingProformaId(id);
     try {
-      const res = await fetch(`/api/quotations/${id}/convert-to-proforma-invoice`, {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${getAuthToken()}` },
-      });
-      if (!res.ok) throw new Error();
-      const inv = await res.json();
-      toast.success(`Converted to Proforma Invoice (${inv.number})!`);
+      const inv = await apiJson<{ number?: string }>(`/api/quotations/${encodeURIComponent(id)}/convert-to-proforma-invoice`, { method: "POST" });
+      toast.success(`Converted to Proforma Invoice (${inv?.number ?? "new"})!`);
       qc.invalidateQueries({ queryKey: getListQuotationsQueryKey() });
-    } catch {
-      toast.error("Failed to convert to proforma invoice");
+      qc.invalidateQueries({ queryKey: getListInvoicesQueryKey() });
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to convert to proforma invoice"));
     } finally {
       setConvertingProformaId(null);
     }
@@ -81,7 +82,7 @@ export default function QuotationsPage() {
   if (view === "editor") {
     return (
       <QuotationEditor
-        existing={editingRow}
+        existing={editingRow as unknown as Record<string, unknown> | undefined}
         onBack={() => { setView("list"); setEditingRow(undefined); }}
         onSaved={() => { setView("list"); setEditingRow(undefined); }}
       />
@@ -121,6 +122,11 @@ export default function QuotationsPage() {
         <div className="space-y-2">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 rounded-xl" />)}
         </div>
+      ) : isError ? (
+        <div className="text-center py-16">
+          <p className="font-medium text-destructive">Could not load quotations</p>
+          <p className="text-sm mt-1 text-muted-foreground">Check your connection or your access to quotations, then reload.</p>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 text-muted-foreground">
           <FileText className="h-12 w-12 mx-auto mb-3 opacity-30" />
@@ -144,12 +150,12 @@ export default function QuotationsPage() {
             <tbody className="divide-y divide-border">
               {filtered.map((q) => {
                 const sc = STATUS_CONFIG[q.status ?? "DRAFT"] ?? STATUS_CONFIG.DRAFT;
-                const row = q as QuotationRow;
+                
                 return (
                   <tr
                     key={q.id}
                     className="hover:bg-muted/20 transition-colors cursor-pointer"
-                    onClick={() => { setEditingRow(row); setView("editor"); }}
+                    onClick={() => { setEditingRow(q); setView("editor"); }}
                   >
                     <td className="px-4 py-3 font-medium font-mono text-xs">{q.number ?? "—"}</td>
                     <td className="px-4 py-3">{q.clientName ?? "—"}</td>
@@ -157,13 +163,13 @@ export default function QuotationsPage() {
                       {q.createdAt ? format(new Date(q.createdAt), "dd MMM yy") : "—"}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground text-xs">
-                      {q.validUntil ? format(new Date(q.validUntil), "dd MMM yy") : "—"}
+                      {formatDateOnly(q.validUntil, "dd MMM yy")}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <Select
                         value={q.status ?? "DRAFT"}
                         onValueChange={(v) => {
-                          if (v) updateMutation.mutate({ id: q.id, data: { status: v } as any });
+                          if (v && v !== q.status && !updateMutation.isPending) updateMutation.mutate({ id: q.id, data: { status: v } });
                         }}
                       >
                         <SelectTrigger className="h-7 text-xs w-32 border-0 bg-transparent p-0 shadow-none focus:ring-0">
@@ -179,7 +185,7 @@ export default function QuotationsPage() {
                       </Select>
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">
-                      {formatINR(q.total, { currency: (q as any).currency })}
+                      {formatINR(q.total, { currency: q.currency })}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center gap-1 justify-end">
@@ -207,12 +213,12 @@ export default function QuotationsPage() {
                           onClick={async () => {
                             try {
                               const company = await ensureCompanySettings(qc);
-                              openPrintWindow(
-                                buildQuotationHtml({ ...(row as any), quotationDate: (row as any).quotationDate ?? q.createdAt } as QuotationData, company),
+                              if (!openPrintWindow(
+                                buildQuotationHtml({ ...q, quotationDate: q.quotationDate ?? q.createdAt } as unknown as QuotationData, company),
                                 `Quotation-${q.number ?? "draft"}`
-                              );
-                            } catch (err: any) {
-                              toast.error(err?.message || "Could not load the company details for printing");
+                              )) toast.error("Popup blocked. Please allow popups for this site.");
+                            } catch (err) {
+                              toast.error(errorMessage(err, "Could not load the company details for printing"));
                             }
                           }}
                         >
@@ -220,6 +226,8 @@ export default function QuotationsPage() {
                         </Button>
                         <Button
                           size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
+                          title="Delete quotation" aria-label="Delete quotation"
+                          disabled={deleteMutation.isPending}
                           onClick={async () => { if (await confirmAction({ title: `Delete quotation ${q.number ?? ""}?`, description: "This deletes the quotation.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: q.id }); }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />

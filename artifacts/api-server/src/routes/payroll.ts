@@ -32,6 +32,8 @@ import {
   requirePayrollManage,
   requireRootOnly,
 } from "../lib/payrollAccess";
+import { validateBody } from "../middleware/validate";
+import { ReopenPayrollRunBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -289,7 +291,7 @@ router.post("/runs/:month/finalize", requirePayrollManage, asyncHandler(async (r
 }));
 
 // POST /api/payroll/runs/:month/reopen — root only; the month becomes a live DRAFT again
-router.post("/runs/:month/reopen", requireRootOnly, asyncHandler(async (req, res) => {
+router.post("/runs/:month/reopen", requireRootOnly, validateBody(ReopenPayrollRunBody), asyncHandler(async (req, res) => {
   const month = readMonth(req.params.month);
   const actorId = (req as any).userId as string;
   const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 500) || null : null;

@@ -7,7 +7,7 @@ export const leadContactsTable = pgTable("lead_contacts", {
   type: text("type").notNull().default("NOTE"),
   subject: text("subject").notNull(),
   body: text("body"),
-  createdAt: timestamp("created_at").defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
 }, (table) => [
   index("lead_contacts_lead_id_idx").on(table.leadId),
 ]);

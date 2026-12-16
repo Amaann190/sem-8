@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/select";
 import { CalendarDays, Clapperboard, Camera, Check, Plus, Trash2, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { isoToISTLocal, istLocalToISO, istParts } from "@/lib/ist";
 import {
   isShootMeeting,
   MeetingItem,
@@ -32,12 +34,30 @@ const EMPTY_SHOOT_DETAILS: ShootDetails = {
   notes: "",
 };
 
-function toLocalDateTimeInput(value?: string) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-  return date.toISOString().slice(0, 16);
+/** The datetime-local input shows IST wall-clock time; it is sent to the server as an ISO instant with the IST offset. */
+function defaultSlot(): { start: string; end: string } {
+  const p = istParts();
+  const topOfHour = Date.parse(istLocalToISO(`${p.year}-${p.month}-${p.day}T${p.hour}:00`));
+  return {
+    start: isoToISTLocal(new Date(topOfHour + 3_600_000).toISOString()),
+    end: isoToISTLocal(new Date(topOfHour + 7_200_000).toISOString()),
+  };
+}
+
+/** The payload the page posts to /api/meetings (the server reads `startTime`/`endTime` with `new Date(...)`). */
+export interface MeetingSavePayload {
+  title: string;
+  description: string;
+  startTime: string;
+  endTime: string;
+  meetingLink: string;
+  location: string;
+  clientId: string;
+  projectId: string;
+  status: string;
+  meetingType: "MEETING" | "SHOOT";
+  shootDetails?: ShootDetails;
+  attendeeUserIds?: string[];
 }
 
 interface MeetingFormDialogProps {
@@ -52,7 +72,7 @@ interface MeetingFormDialogProps {
   canViewClients: boolean;
   canViewProjects: boolean;
   canViewTeam: boolean;
-  onSave: (payload: any) => Promise<void>;
+  onSave: (payload: MeetingSavePayload) => Promise<void>;
 }
 
 export function MeetingFormDialog({
@@ -147,8 +167,8 @@ export function MeetingFormDialog({
       const isShoot = isShootMeeting(meetingToEdit);
       setTitle(meetingToEdit.title?.replace(/^\[SHOOT\]\s*/, "") ?? "");
       setDescription(parsedDescription.description);
-      setStartTime(toLocalDateTimeInput(meetingToEdit.startTime));
-      setEndTime(toLocalDateTimeInput(meetingToEdit.endTime));
+      setStartTime(isoToISTLocal(meetingToEdit.startTime));
+      setEndTime(isoToISTLocal(meetingToEdit.endTime));
       setMeetingLink(meetingToEdit.meetingLink ?? "");
       setLocation(meetingToEdit.location ?? "");
       setClientId(meetingToEdit.clientId ?? "");
@@ -168,14 +188,9 @@ export function MeetingFormDialog({
     } else if (modalMode === "CREATE") {
       setTitle("");
       setDescription("");
-      const now = new Date();
-      now.setMinutes(0, 0, 0);
-      now.setHours(now.getHours() + 1);
-      const startIso = toLocalDateTimeInput(now.toISOString());
-      now.setHours(now.getHours() + 1);
-      const endIso = toLocalDateTimeInput(now.toISOString());
-      setStartTime(startIso);
-      setEndTime(endIso);
+      const slot = defaultSlot();
+      setStartTime(slot.start);
+      setEndTime(slot.end);
       setMeetingLink("");
       setLocation("");
       setClientId("");
@@ -203,14 +218,28 @@ export function MeetingFormDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (meetingType === "SHOOT" && !selectedUserIds.length) return;
+    if (submitting) return;
+    if (meetingType === "SHOOT" && !selectedUserIds.length) {
+      toast.error("Assign at least one crew member to the shoot");
+      return;
+    }
+    const startIso = istLocalToISO(startTime);
+    const endIso = istLocalToISO(endTime);
+    if (!startIso || !endIso) {
+      toast.error("Enter a valid start and end time");
+      return;
+    }
+    if (Date.parse(endIso) <= Date.parse(startIso)) {
+      toast.error("End time must be after start time");
+      return;
+    }
     setSubmitting(true);
     try {
       await onSave({
         title,
         description,
-        startTime,
-        endTime,
+        startTime: startIso,
+        endTime: endIso,
         meetingLink,
         location,
         clientId,
@@ -221,6 +250,8 @@ export function MeetingFormDialog({
         ...(canViewTeam ? { attendeeUserIds: selectedUserIds } : {}),
       });
       onOpenChange(false);
+    } catch {
+      // the page already toasted the server message; keep the dialog open so nothing typed is lost
     } finally {
       setSubmitting(false);
     }
@@ -307,6 +338,8 @@ export function MeetingFormDialog({
                 className="w-full"
                 type="datetime-local"
                 value={endTime}
+                min={startTime || undefined}
+                aria-invalid={!!startTime && !!endTime && endTime <= startTime}
                 onChange={(e) => setEndTime(e.target.value)}
                 required
               />

@@ -15,7 +15,6 @@ import {
 } from "@workspace/db/schema";
 import app from "../../artifacts/api-server/src/app";
 import { bearer, createRoot, createUser, type SeededUser } from "../security/helpers";
-import { convertColumnToNumeric, ensurePayrollSchema } from "../../artifacts/api-server/src/lib/payroll-bootstrap";
 
 // March 2025: Mar 1 is a Saturday. With the default Mon-Fri week there are 21 working days.
 const PAY_MONTH = "2025-03";
@@ -582,26 +581,8 @@ describe("holidays and time entries", () => {
   });
 });
 
-describe("numeric money migration", () => {
-  it("converts a real column to numeric(14,2) in place, keeping precision, and is idempotent", async () => {
-    await db.execute(sql`DROP TABLE IF EXISTS tmp_payroll_conv`);
-    await db.execute(sql`CREATE TABLE tmp_payroll_conv (id int, amount real DEFAULT 0)`);
-    try {
-      await db.execute(sql`INSERT INTO tmp_payroll_conv VALUES (1, 1234567.5), (2, 45000.1), (3, NULL)`);
-      expect(await convertColumnToNumeric("tmp_payroll_conv", "amount", { defaultValue: 0 })).toBe(true);
-      const type = await db.execute(sql`SELECT data_type, numeric_precision, numeric_scale FROM information_schema.columns WHERE table_name = 'tmp_payroll_conv' AND column_name = 'amount'`);
-      expect(type.rows[0]).toMatchObject({ data_type: "numeric", numeric_precision: 14, numeric_scale: 2 });
-      const vals = await db.execute(sql`SELECT id, amount::text AS amount FROM tmp_payroll_conv ORDER BY id`);
-      expect(vals.rows.map((r: any) => r.amount)).toEqual(["1234567.50", "45000.10", null]);
-      expect(await convertColumnToNumeric("tmp_payroll_conv", "amount")).toBe(false); // already numeric
-    } finally {
-      await db.execute(sql`DROP TABLE IF EXISTS tmp_payroll_conv`);
-    }
-  });
-
-  it("users.monthly_salary, hourly_cost_rate and employees.salary are numeric after bootstrap; ensurePayrollSchema is re-runnable", async () => {
-    await ensurePayrollSchema();
-    await ensurePayrollSchema();
+describe("numeric money columns", () => {
+  it("users.monthly_salary, hourly_cost_rate and employees.salary are numeric in the migrated schema", async () => {
     const res = await db.execute(sql`
       SELECT table_name, column_name, data_type FROM information_schema.columns
        WHERE (table_name = 'users' AND column_name IN ('monthly_salary', 'hourly_cost_rate'))

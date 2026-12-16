@@ -9,6 +9,14 @@ import {
   auditLogsTable,
 } from "@workspace/db/schema";
 import { eq, inArray, sql } from "drizzle-orm";
+import {
+  PERMISSION_KEYS,
+  RBAC_ACTIONS,
+  RBAC_LEGACY_MATRIX_MODULES,
+  RBAC_MODULES,
+  normalizePermissionKey,
+  permissionResource,
+} from "@workspace/permissions";
 
 export type PermissionScope = "OWN" | "ASSIGNED" | "TEAM" | "DEPARTMENT" | "PROJECT" | "ORG";
 
@@ -34,38 +42,8 @@ export const STANDARD_ROLES = [
   { name: "EMPLOYEE", description: "Standard Agency Employee", isSystem: true },
 ] as const;
 
-export const RBAC_MODULES = [
-  "ideation",
-  "content",
-  "tasks",
-  "projects",
-  "clients",
-  "approvals",
-  "publishing",
-  "reports",
-  "invoices",
-  "quotations",
-  "purchase_orders",
-  "attendance",
-  "leave",
-  "users",
-  "settings",
-] as const;
-
-export const RBAC_ACTIONS = [
-  "view",
-  "create",
-  "edit",
-  "delete",
-  "assign",
-  "review",
-  "approve",
-  "reject",
-  "publish",
-  "export",
-  "manage",
-  "configure",
-] as const;
+// The matrix vocabulary (modules, actions, permission keys) is defined once in @workspace/permissions.
+export { RBAC_MODULES, RBAC_ACTIONS };
 
 let seeded = false;
 
@@ -80,24 +58,25 @@ export async function ensureRbacSeeded(): Promise<void> {
         .onConflictDoNothing({ target: rolesTable.name });
     }
 
-    // Seed core module.action permissions idempotently
-    const permValues = [];
-    for (const mod of RBAC_MODULES) {
-      for (const act of RBAC_ACTIONS) {
-        permValues.push({
-          code: `${mod}.${act}`,
+    // Seed permissions idempotently: the original resource x action matrix, plus every registry key
+    // (meetings, time, attachments, proposals, sales, expenses, payroll... were missing from the matrix before).
+    const codes = new Map<string, { module: string; action: string }>();
+    for (const mod of RBAC_LEGACY_MATRIX_MODULES) {
+      for (const act of RBAC_ACTIONS) codes.set(`${mod}.${act}`, { module: mod, action: act });
+    }
+    for (const key of PERMISSION_KEYS) {
+      codes.set(key, { module: permissionResource(key), action: key.slice(key.indexOf(".") + 1) });
+    }
+    for (const [code, { module: mod, action: act }] of codes) {
+      await db
+        .insert(permissionsTable)
+        .values({
+          code,
           name: `${mod.replace(/_/g, " ")} — ${act}`,
           module: mod,
           action: act,
           description: `Allow ${act} on ${mod}`,
-        });
-      }
-    }
-    // Batch insert permissions
-    for (const pv of permValues) {
-      await db
-        .insert(permissionsTable)
-        .values(pv)
+        })
         .onConflictDoNothing({ target: permissionsTable.code });
     }
     seeded = true;
@@ -137,8 +116,10 @@ export async function resolveUserRbacPermissions(userId: string): Promise<{
       .where(inArray(rolePermissionsTable.roleId, roleIds));
 
     for (const rp of rolePerms) {
-      granted.add(rp.code);
-      scopes[rp.code] = (rp.scope as PermissionScope) || "ORG";
+      // Stored codes may use an old spelling ("leaves.approve"); the registry maps them to the canonical key.
+      const code = normalizePermissionKey(rp.code);
+      granted.add(code);
+      scopes[code] = (rp.scope as PermissionScope) || "ORG";
     }
   }
 
@@ -153,12 +134,13 @@ export async function resolveUserRbacPermissions(userId: string): Promise<{
     .where(eq(userPermissionOverridesTable.userId, userId));
 
   for (const ov of overrides) {
+    const code = normalizePermissionKey(ov.code);
     if (ov.effect === "DENY") {
-      denied.add(ov.code);
-      granted.delete(ov.code);
+      denied.add(code);
+      granted.delete(code);
     } else {
-      granted.add(ov.code);
-      scopes[ov.code] = (ov.scope as PermissionScope) || "ORG";
+      granted.add(code);
+      scopes[code] = (ov.scope as PermissionScope) || "ORG";
     }
   }
 

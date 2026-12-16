@@ -1,11 +1,10 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect } from "react";
 import {
-  useListUsers, useCreateUser, useUpdateUser, useDeleteUser,
-  getListUsersQueryKey,
+  useListUsers, useCreateUser, useUpdateUser, useDeleteUser, useListRoles, useCreateRole,
+  getListUsersQueryKey, getListRolesQueryKey,
 } from "@workspace/api-client-react";
-import type { UserInput } from "@workspace/api-client-react";
+import type { User, UserInput } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -22,44 +21,36 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { useForm, Controller } from "react-hook-form";
-import { Plus, Trash2, UserCog, Mail, Pencil, Search, ShieldCheck, UserCheck, UserX } from "lucide-react";
+import { Plus, Trash2, UserCog, Mail, Pencil, Search, ShieldCheck, UserCheck, UserX, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/App";
 import { cn } from "@/lib/utils";
 import { ENABLE_PROPOSALS } from "@/lib/constants";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UserAccessManagement } from "@/components/UserAccessManagement";
+import { serverMessage } from "@/lib/server-error";
+import { grantableModules, hasSelectedModule, toggleModule } from "@/lib/module-registry";
+import { DEFAULT_NEW_USER_ROLE, MANAGER_ADMIN_ROLES, ROLE_CONFIG, roleLabelFor } from "@/lib/role-config";
 
-const ROLE_CONFIG: Record<string, { label: string; className: string }> = {
-  SUPER_ADMIN: { label: "Super Admin", className: "bg-violet-100 text-violet-700" },
-  MANAGER: { label: "Manager", className: "bg-blue-100 text-blue-700" },
-  ACCOUNT_MANAGER: { label: "Account Manager", className: "bg-indigo-100 text-indigo-700" },
-  DESIGNER: { label: "Designer", className: "bg-pink-100 text-pink-700" },
-  SALES_EXECUTIVE: { label: "Sales Executive", className: "bg-emerald-100 text-emerald-700" },
-  DEVELOPER: { label: "Developer", className: "bg-cyan-100 text-cyan-700" },
-  FINANCE_EXECUTIVE: { label: "Finance", className: "bg-amber-100 text-amber-700" },
-  HR: { label: "HR", className: "bg-orange-100 text-orange-700" },
-  ADMIN: { label: "Admin", className: "bg-violet-100 text-violet-700" },
-  CREATIVE_STRATEGIST: { label: "Creative Strategist", className: "bg-fuchsia-100 text-fuchsia-700" },
-  CONTENT_CREATOR: { label: "Content Creator", className: "bg-rose-100 text-rose-700" },
-  EMPLOYEE: { label: "Employee", className: "bg-slate-100 text-slate-700" },
-  CLIENT: { label: "Client", className: "bg-slate-100 text-slate-700" },
-};
+/** Domain suggested by "Generate Username"; the admin can edit the address before saving. */
+const SUGGESTED_EMAIL_DOMAIN = "agencyos.com";
 
-const AVAILABLE_MODULES = [
-  { id: "clients", label: "Clients & Leads" },
-  { id: "sales", label: "Sales & Pipelines" },
-  { id: "projects", label: "Projects" },
-  { id: "tasks", label: "Tasks" },
-  { id: "content", label: "Content Ideation" },
-  { id: "invoices", label: "Invoices" },
-  { id: "quotations", label: "Quotations" },
-  { id: "purchaseOrders", label: "Purchase Orders" },
-  ...(ENABLE_PROPOSALS ? [{ id: "proposals", label: "Proposals" }] : []),
-  { id: "attendance", label: "Attendance" },
-  { id: "leaves", label: "Leaves Management" },
-  { id: "team", label: "Team & Roles" },
-  { id: "settings", label: "Configuration Settings" },
-];
+/** "Zoë  O'Neil-Smith" -> "zoe.oneilsmith"; null when the name has no latin letters or digits. */
+function suggestedLocalPart(name: string): string | null {
+  const parts = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ""))
+    .filter(Boolean);
+  return parts.length ? parts.join(".") : null;
+}
+
+/** Status and message of a failed generated-client call (ApiError), without trusting its shape. */
+function apiErrorInfo(err: unknown): { status?: number; message: string } {
+  const status = typeof (err as { status?: unknown })?.status === "number" ? (err as { status: number }).status : undefined;
+  return { status, message: serverMessage(err, "") };
+}
 
 export default function UsersPage() {
   const qc = useQueryClient();
@@ -71,28 +62,19 @@ export default function UsersPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [customRoles, setCustomRoles] = useState<Array<{ id: string; name: string; description?: string | null }>>([]);
+  const [showPassword, setShowPassword] = useState(false);
   const [roleDialogOpen, setRoleDialogOpen] = useState(false);
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDescription, setNewRoleDescription] = useState("");
 
+  const { data: rolesData } = useListRoles({ query: { enabled: isAdmin, queryKey: getListRolesQueryKey() } });
+  const customRoles = isAdmin && Array.isArray(rolesData) ? rolesData : [];
   const roleOptions = Array.from(new Set([
     ...Object.keys(ROLE_CONFIG),
     ...customRoles.map((role) => role.name),
   ]));
-  const roleLabel = (role: string) =>
-    ROLE_CONFIG[role]?.label ||
-    customRoles.find((item) => item.name === role)?.name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) ||
-    role;
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    const token = getAuthToken();
-    fetch("/api/roles", { headers: { Authorization: `Bearer ${token}` } })
-      .then((response) => response.ok ? response.json() : [])
-      .then((data) => setCustomRoles(Array.isArray(data) ? data : []))
-      .catch(() => setCustomRoles([]));
-  }, [isAdmin]);
+  const roleLabel = roleLabelFor;
+  const modules = grantableModules(ENABLE_PROPOSALS);
 
   const { data: users, isLoading } = useListUsers();
   const visibleUsers = (users ?? []).filter((member) => {
@@ -107,10 +89,10 @@ export default function UsersPage() {
     return matchesSearch && matchesRole && matchesStatus;
   });
   const activeCount = (users ?? []).filter((member) => member.isActive !== false).length;
-  const adminCount = (users ?? []).filter((member) => ["SUPER_ADMIN", "MANAGER"].includes(member.systemRole ?? "")).length;
+  const adminCount = (users ?? []).filter((member) => MANAGER_ADMIN_ROLES.includes(member.systemRole ?? "")).length;
 
   const { register, handleSubmit, control, reset, setValue, watch, setError, clearErrors, formState: { errors } } = useForm<UserInput>({
-    defaultValues: { name: "", email: "", password: "", systemRole: "ACCOUNT_MANAGER", allowedModules: [] },
+    defaultValues: { name: "", email: "", password: "", systemRole: DEFAULT_NEW_USER_ROLE, allowedModules: [] },
   });
 
   const emailValue = watch("email");
@@ -120,6 +102,17 @@ export default function UsersPage() {
     }
   }, [emailValue, failedEmail, clearErrors, errors.email]);
 
+  /** A 409 that mentions the email is shown on the email field; returns true when it handled the error. */
+  const handleEmailConflict = (err: unknown): boolean => {
+    const { status, message } = apiErrorInfo(err);
+    if (status === 409 && message.toLowerCase().includes("email")) {
+      setFailedEmail(emailValue);
+      setError("email", { type: "manual", message: "This email is already in use. Please use a different email." });
+      return true;
+    }
+    return false;
+  };
+
   const createMutation = useCreateUser({
     mutation: {
       onSuccess: () => {
@@ -127,19 +120,9 @@ export default function UsersPage() {
         qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
         setDialogOpen(false);
       },
-      onError: (err: any) => {
-        if (err && err.status === 409) {
-          const errorMsg = err.data?.error || err.message || "";
-          if (errorMsg.toLowerCase().includes("email")) {
-            setFailedEmail(emailValue);
-            setError("email", {
-              type: "manual",
-              message: "This email is already in use. Please use a different email.",
-            });
-            return;
-          }
-        }
-        toast.error("Failed to add user");
+      onError: (err: unknown) => {
+        if (handleEmailConflict(err)) return;
+        toast.error(serverMessage(err, "Failed to add user"));
       },
     },
   });
@@ -152,19 +135,9 @@ export default function UsersPage() {
         setDialogOpen(false);
         setEditId(null);
       },
-      onError: (err: any) => {
-        if (err && err.status === 409) {
-          const errorMsg = err.data?.error || err.message || "";
-          if (errorMsg.toLowerCase().includes("email")) {
-            setFailedEmail(emailValue);
-            setError("email", {
-              type: "manual",
-              message: "This email is already in use. Please use a different email.",
-            });
-            return;
-          }
-        }
-        toast.error("Failed to update user");
+      onError: (err: unknown) => {
+        if (handleEmailConflict(err)) return;
+        toast.error(serverMessage(err, "Failed to update user"));
       },
     },
   });
@@ -176,10 +149,15 @@ export default function UsersPage() {
         toast.success("User removed");
         qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
       },
+      onError: (err: unknown) => {
+        toast.error(serverMessage(err, "Failed to remove user"));
+      },
     },
   });
+  const createRoleMutation = useCreateRole();
 
   const toggleActive = (id: string, isActive: boolean) => {
+    if (updateMutation.isPending) return;
     updateMutation.mutate({ id, data: { isActive } });
   };
 
@@ -189,12 +167,12 @@ export default function UsersPage() {
       toast.warning("Please enter a full name first");
       return;
     }
-    const cleanName = nameVal
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-zA-Z0-9\s]/g, "")
-      .replace(/\s+/g, ".");
-    setValue("email", `${cleanName}@AGENCYOS.com`);
+    const localPart = suggestedLocalPart(nameVal);
+    if (!localPart) {
+      toast.warning("The name needs letters or digits to build an address from");
+      return;
+    }
+    setValue("email", `${localPart}@${SUGGESTED_EMAIL_DOMAIN}`, { shouldValidate: true });
     toast.success("Username/Email generated");
   };
 
@@ -225,25 +203,27 @@ export default function UsersPage() {
       [pass[i], pass[j]] = [pass[j], pass[i]];
     }
 
-    setValue("password", pass.join(""));
+    setValue("password", pass.join(""), { shouldValidate: true });
+    setShowPassword(true);
     toast.success("Temporary secure password generated");
   };
 
   const openAdd = () => {
     setFailedEmail(null);
-    reset({ name: "", email: "", password: "", systemRole: "ACCOUNT_MANAGER", allowedModules: [] });
+    reset({ name: "", email: "", password: "", systemRole: DEFAULT_NEW_USER_ROLE, allowedModules: [] });
+    setShowPassword(false);
     setEditId(null);
     setDialogOpen(true);
   };
 
-  const openEdit = (u: any) => {
+  const openEdit = (u: User) => {
     setFailedEmail(null);
-    const freshU = (users ?? []).find((userObj: any) => userObj.id === u.id) || u;
+    const freshU = (users ?? []).find((userObj) => userObj.id === u.id) || u;
     setEditId(freshU.id);
     reset({
       name: freshU.name,
       email: freshU.email,
-      systemRole: freshU.systemRole ?? "ACCOUNT_MANAGER",
+      systemRole: freshU.systemRole ?? DEFAULT_NEW_USER_ROLE,
       department: freshU.department ?? "",
       allowedModules: freshU.allowedModules ?? []
     });
@@ -251,6 +231,7 @@ export default function UsersPage() {
   };
 
   const onSubmit = (data: UserInput) => {
+    if (createMutation.isPending || updateMutation.isPending) return;
     if (editId) {
       updateMutation.mutate({ id: editId, data });
     } else {
@@ -347,7 +328,8 @@ export default function UsersPage() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {visibleUsers.map((u) => {
-                const rc = ROLE_CONFIG[u.systemRole ?? "ACCOUNT_MANAGER"];
+                const rc = ROLE_CONFIG[u.systemRole ?? DEFAULT_NEW_USER_ROLE];
+                const isSelf = u.id === user?.id;
                 return (
                   <Card key={u.id} className="scale-hover">
                     <CardContent className="p-5">
@@ -365,24 +347,28 @@ export default function UsersPage() {
                         </div>
                         {isAdmin && (
                           <div className="flex gap-1">
-                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)}>
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} aria-label={`Edit ${u.name}`}>
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
-                            <Button
-                              size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
-                              onClick={async () => { if (await confirmAction({ title: `Delete ${u.name}?`, description: "This removes the user account. They will no longer be able to sign in.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: u.id }); }}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            {!isSelf && (
+                              <Button
+                                size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
+                                aria-label={`Delete ${u.name}`}
+                                disabled={deleteMutation.isPending}
+                                onClick={async () => { if (await confirmAction({ title: `Delete ${u.name}?`, description: "This removes the user account. They will no longer be able to sign in.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: u.id }); }}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
                           </div>
                         )}
                       </div>
 
                       <div className="flex items-center gap-2 mb-3">
                         <Badge variant="secondary" className={cn("text-[11px]", rc?.className)}>
-                          {roleLabel(u.systemRole ?? "ACCOUNT_MANAGER")}
+                          {roleLabel(u.systemRole ?? DEFAULT_NEW_USER_ROLE)}
                         </Badge>
-                        {(u as any).isDelegatedAdmin && (
+                        {u.isDelegatedAdmin && (
                           <Badge variant="outline" className="text-[10px] text-amber-600 border-amber-300">
                             Delegated Admin
                           </Badge>
@@ -424,7 +410,7 @@ export default function UsersPage() {
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 mt-2">
             <div className="space-y-1.5">
               <Label>Full Name</Label>
-              <Input {...register("name", { required: "Required" })} placeholder="Jane Doe" data-testid="user-name" />
+              <Input {...register("name", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })} placeholder="Jane Doe" data-testid="user-name" aria-invalid={!!errors.name} />
               {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
             </div>
             <div className="space-y-1.5">
@@ -437,7 +423,7 @@ export default function UsersPage() {
               <Input
                 {...register("email", { required: "Required" })}
                 type="email"
-                placeholder="jane@AGENCYOS.com"
+                placeholder="jane@agencyos.com"
                 data-testid="user-email"
                 aria-invalid={!!errors.email}
               />
@@ -451,10 +437,26 @@ export default function UsersPage() {
                     Generate Password
                   </Button>
                 </div>
+                <div className="relative">
                 <Input {...register("password", {
                   required: !editId ? "Required" : false,
                   validate: (v) => !v || v.length >= 8 || "Password must be at least 8 characters",
-                })} placeholder="••••••••" />
+                })}
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder="••••••••"
+                    aria-invalid={!!errors.password}
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-2 top-1.5 text-muted-foreground hover:text-foreground"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
               </div>
             )}
@@ -469,7 +471,7 @@ export default function UsersPage() {
                    )}
                  </div>
                 <Controller control={control} name="systemRole" render={({ field }) => (
-                  <Select value={field.value ?? "ACCOUNT_MANAGER"} onValueChange={field.onChange}>
+                  <Select value={field.value ?? DEFAULT_NEW_USER_ROLE} onValueChange={field.onChange}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                        {roleOptions.map((k) => (
@@ -493,23 +495,18 @@ export default function UsersPage() {
                 name="allowedModules"
                 render={({ field }) => {
                   const currentModules = field.value || [];
-                  const handleToggle = (moduleId: string) => {
-                    const next = currentModules.includes(moduleId)
-                      ? currentModules.filter((id: string) => id !== moduleId)
-                      : [...currentModules, moduleId];
-                    field.onChange(next);
-                  };
+                  const handleToggle = (moduleId: string) => field.onChange(toggleModule(currentModules, moduleId));
 
                   return (
                     <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1 max-h-48 overflow-y-auto pr-1">
-                      {AVAILABLE_MODULES.map((m) => (
+                      {modules.map((m) => (
                         <div key={m.id} className="flex items-center justify-between border rounded-lg p-2 bg-card hover:bg-accent/40 transition-colors">
                           <Label className="text-xs font-medium cursor-pointer" htmlFor={`permission-${m.id}`}>
                             {m.label}
                           </Label>
                           <Switch
                             id={`permission-${m.id}`}
-                            checked={currentModules.includes(m.id)}
+                            checked={hasSelectedModule(currentModules, m.id)}
                             onCheckedChange={() => handleToggle(m.id)}
                           />
                         </div>
@@ -558,25 +555,22 @@ export default function UsersPage() {
             <Button
               type="button"
               onClick={async () => {
-                const token = getAuthToken();
-                const response = await fetch("/api/roles", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                  body: JSON.stringify({ name: newRoleName, description: newRoleDescription }),
-                });
-                const data = await response.json().catch(() => ({}));
-                if (!response.ok) {
-                  toast.error(data?.error || "Failed to add role");
-                  return;
+                if (createRoleMutation.isPending) return;
+                try {
+                  const role = await createRoleMutation.mutateAsync({
+                    data: { name: newRoleName, description: newRoleDescription || undefined },
+                  });
+                  await qc.invalidateQueries({ queryKey: getListRolesQueryKey() });
+                  setValue("systemRole", role.name);
+                  setNewRoleName("");
+                  setNewRoleDescription("");
+                  setRoleDialogOpen(false);
+                  toast.success("Role added");
+                } catch (err: unknown) {
+                  toast.error(serverMessage(err, "Failed to add role"));
                 }
-                setCustomRoles((current) => [...current, data]);
-                setValue("systemRole", data.name);
-                setNewRoleName("");
-                setNewRoleDescription("");
-                setRoleDialogOpen(false);
-                toast.success("Role added");
               }}
-              disabled={!newRoleName.trim()}
+              disabled={!newRoleName.trim() || createRoleMutation.isPending}
             >
               Add role
             </Button>

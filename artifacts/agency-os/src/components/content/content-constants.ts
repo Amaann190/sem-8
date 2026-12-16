@@ -1,62 +1,19 @@
 import React from "react";
 import { Instagram, Youtube, Facebook, Linkedin } from "lucide-react";
 
-export interface ClientRevisionInfo {
-  subject?: string;
-  category?: string;
-  priority?: string;
-  description?: string;
-  attachmentUrl?: string;
-  createdAt?: string;
-}
-
-export function parseClientRevision(comments: any[], rejectionNote?: string | null): ClientRevisionInfo | null {
-  if (Array.isArray(comments)) {
-    for (let i = comments.length - 1; i >= 0; i--) {
-      const text = comments[i]?.text || comments[i]?.comment || "";
-      if (text.includes("[CLIENT REVISION REQUEST")) {
-        const lines = text.split("\n");
-        const headerMatch = lines[0]?.match(/\[CLIENT REVISION REQUEST\s*-\s*([^-]+)\s*-\s*([^\]]+)\]/);
-        const category = headerMatch ? headerMatch[1].trim() : "General";
-        const priority = headerMatch ? headerMatch[2].trim() : "NORMAL";
-
-        let subject = "";
-        let description = "";
-        let attachmentUrl = "";
-
-        lines.forEach((l: string) => {
-          if (l.startsWith("Subject:")) subject = l.replace("Subject:", "").trim();
-          else if (l.startsWith("Description:")) description = l.replace("Description:", "").trim();
-          else if (l.startsWith("Attachment:")) attachmentUrl = l.replace("Attachment:", "").trim();
-        });
-
-        return {
-          category,
-          priority,
-          subject: subject || "Revision Requested",
-          description: description || rejectionNote || "",
-          attachmentUrl,
-          createdAt: comments[i].createdAt,
-        };
-      }
-    }
-  }
-
-  if (rejectionNote) {
-    return {
-      category: "General",
-      priority: "HIGH",
-      subject: "Client Feedback",
-      description: rejectionNote,
-    };
-  }
-
-  return null;
-}
-
-export const isNeedsRevision = (val: unknown): boolean => {
-  return val === true || val === "true" || val === 1 || val === "1";
-};
+export {
+  parseClientRevision,
+  parseRevisionText,
+  isNeedsRevision,
+  getPostDateKey,
+  getTodayDateString,
+  isPastDate,
+  getPostAttachmentUrl,
+  formatDateSafe,
+} from "./content-logic";
+export type { ClientRevisionInfo, ContentComment } from "./content-logic";
+import type { ContentComment } from "./content-logic";
+import { safeHttpUrl } from "@/lib/pdf-utils";
 
 export const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   IDEA: { label: "Idea", className: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300" },
@@ -68,7 +25,28 @@ export const STATUS_CONFIG: Record<string, { label: string; className: string }>
   ADMIN_APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300" },
   SCHEDULED: { label: "Scheduled", className: "bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300" },
   PUBLISHED: { label: "Published", className: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300" },
+  // Statuses the server also writes (content.ts status enum, publish/verify routes). They must exist here so a
+  // post in one of them never renders without a label/colour (the day dialog used to crash on them).
+  SCHEDULING: { label: "Scheduling", className: "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300" },
+  POSTED: { label: "Posted", className: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300" },
+  COMPLETED: { label: "Completed", className: "bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300" },
+  CANCELLED: { label: "Cancelled", className: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" },
 };
+
+/** Statuses the post form may set (the server's PATCH enum; COMPLETED and CANCELLED are written by the server only). */
+export const STATUS_OPTIONS = [
+  "IDEA", "SCRIPTING", "SHOOTING", "DESIGNING", "PRODUCTION", "IN_REVIEW",
+  "ADMIN_APPROVED", "SCHEDULING", "SCHEDULED", "POSTED", "PUBLISHED",
+] as const;
+
+/** Never undefined: unknown or missing statuses fall back to IDEA, then to a raw-text label. */
+export function getStatusConfig(status: string | null | undefined): { label: string; className: string } {
+  const key = String(status ?? "IDEA").toUpperCase();
+  const known = STATUS_CONFIG[key];
+  if (known) return known;
+  const label = key.charAt(0) + key.slice(1).toLowerCase().replace(/_/g, " ");
+  return { label, className: STATUS_CONFIG.IDEA.className };
+}
 
 export const FORMAT_OPTIONS = ["VIDEO", "PHOTO", "GRAPHIC", "CAROUSEL", "REEL", "STORY", "ANIMATION", "INFOGRAPHIC"];
 export const PLATFORM_OPTIONS = ["INSTAGRAM", "FACEBOOK", "YOUTUBE", "LINKEDIN", "TIKTOK", "TWITTER", "PINTEREST"];
@@ -106,7 +84,7 @@ export type PostRecord = {
   title?: string | null;
   rejectionNote?: string | null;
   customProperties?: { key: string; value: string }[] | null;
-  comments?: any[] | null;
+  comments?: ContentComment[] | null;
   ideationAssignedTo?: string | null;
   videographerId?: string | null;
   editorId?: string | null;
@@ -133,34 +111,23 @@ export type PostRecord = {
   internalApprovedAt?: string | null;
   isFastTrack?: string | boolean | null;
   createdAt?: string | null;
+  // Fields the list endpoint returns that the calendar/drawer read.
+  assigneeId?: string | null;
+  publisherId?: string | null;
+  taskDueDate?: string | null;
+  clientStatus?: string | null;
+  clientCategory?: string | null;
 };
 
-export function getPostAttachmentUrl(post: {
-  assetsLink?: string | null;
-  referenceUrl?: string | null;
-  mediaUrls?: string[] | null;
-} | null | undefined): string | null {
-  if (!post) return null;
-  if (post.mediaUrls && Array.isArray(post.mediaUrls) && post.mediaUrls.length > 0 && post.mediaUrls[0]) {
-    return post.mediaUrls[0];
-  }
-  if (post.assetsLink && post.assetsLink.trim()) {
-    return post.assetsLink.trim();
-  }
-  if (post.referenceUrl && post.referenceUrl.trim()) {
-    return post.referenceUrl.trim();
-  }
-  return null;
-}
-
 export function triggerFileDownload(url: string, filename?: string) {
-  if (!url) return;
+  const safe = safeHttpUrl(url);
+  if (!safe) return;
   const a = document.createElement("a");
-  a.href = url;
+  a.href = safe;
   if (filename) {
     a.download = filename;
   } else {
-    const parts = url.split("/");
+    const parts = safe.split("/");
     const last = parts[parts.length - 1];
     a.download = last && last.length > 0 ? last : "media-file";
   }
@@ -195,66 +162,10 @@ export function emptyDraft(defaultDate?: string, clientId = "") {
     approvalStatus: "PENDING" as string,
     rejectionNote: "",
     customProperties: [] as { key: string; value: string }[],
-    comments: [] as { id: string; text: string; createdAt: string }[],
+    comments: [] as ContentComment[],
   };
 }
 
-export function buildShareUrl(shareToken: string) {
-  const base = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
-  // Token in the path (not ?token=) so it is not leaked through Referer headers or logs.
-  return `${window.location.origin}${base}/share/content/${encodeURIComponent(shareToken)}`;
-}
+export type PostDraft = ReturnType<typeof emptyDraft>;
 
-export function getPostDateKey(scheduledAt: string | Date | null | undefined): string | null {
-  if (!scheduledAt) return null;
-  if (typeof scheduledAt === "string") {
-    const trimmed = scheduledAt.trim();
-    // Fast match for YYYY-MM-DD prefix (e.g. "2026-11-10", "2026-11-10T...", "2026-11-10 ...")
-    const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (match) {
-      return match[1];
-    }
-  }
-  const d = new Date(scheduledAt);
-  if (isNaN(d.getTime())) return null;
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-export function getTodayDateString(): string {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-export function isPastDate(val: string | Date | null | undefined): boolean {
-  if (!val) return false;
-  let targetDate: Date;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (!trimmed) return false;
-    const datePart = trimmed.split("T")[0];
-    const parts = datePart.split("-");
-    if (parts.length === 3) {
-      targetDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-    } else {
-      targetDate = new Date(trimmed);
-    }
-  } else if (val instanceof Date) {
-    targetDate = new Date(val);
-  } else {
-    targetDate = new Date(val);
-  }
-
-  if (isNaN(targetDate.getTime())) return false;
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  targetDate.setHours(0, 0, 0, 0);
-
-  return targetDate.getTime() < today.getTime();
-}
+export { buildShareUrl } from "@/lib/share-url";

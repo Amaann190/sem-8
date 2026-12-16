@@ -6,6 +6,7 @@ import { promisify } from "util";
 import { fileURLToPath } from "url";
 import { generateInvoiceMasterHtml } from "./invoiceMasterHtml";
 import type { CompanySettings } from "./companySettings";
+import { logger } from "./logger";
 
 const execFileAsync = promisify(execFile);
 const currentDir = typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
@@ -66,14 +67,15 @@ export async function generateInvoiceMasterPdf(inv: any, company: CompanySetting
     const pdfBuffer = await fs.promises.readFile(tempPdf);
     return pdfBuffer;
   } catch (err) {
-    console.warn("Headless PDF generation failed, returning null for fallback:", err);
+    logger.warn({ err }, "Headless PDF generation failed; the caller falls back to HTML");
     return null;
   } finally {
-    try {
-      if (fs.existsSync(tempHtml)) await fs.promises.unlink(tempHtml);
-    } catch {}
-    try {
-      if (fs.existsSync(tempPdf)) await fs.promises.unlink(tempPdf);
-    } catch {}
+    for (const tmp of [tempHtml, tempPdf]) {
+      try {
+        if (fs.existsSync(tmp)) await fs.promises.unlink(tmp);
+      } catch (err) {
+        logger.debug({ err, file: tmp }, "Could not remove temporary PDF file");
+      }
+    }
   }
 }

@@ -1,5 +1,4 @@
-import { getAuthToken } from "@/lib/auth-session";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/App";
@@ -11,6 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   CheckCircle2, XCircle, RotateCcw, Clock, ShieldCheck, AlertCircle, User, Calendar,
 } from "lucide-react";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
 
 interface ApprovalItem {
   id: string;
@@ -30,7 +32,7 @@ interface ApprovalItem {
   dueDate?: string | null;
   version: number;
   createdAt: string;
-  metadata?: Record<string, unknown>;
+  metadata?: { legacyLeave?: boolean } & Record<string, unknown>;
 }
 
 const ENTITY_TYPES = [
@@ -46,66 +48,73 @@ const ENTITY_TYPES = [
   "TASK",
 ];
 
-function authHeaders(): Record<string, string> {
-  const token = getAuthToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+type Decision = "APPROVED" | "REJECTED" | "CHANGES_REQUESTED";
+
+const DECISION_COPY: Record<Decision, { title: string; confirmLabel: string; destructive: boolean }> = {
+  APPROVED: { title: "Approve this request?", confirmLabel: "Approve", destructive: false },
+  REJECTED: { title: "Reject this request?", confirmLabel: "Reject", destructive: true },
+  CHANGES_REQUESTED: { title: "Ask for changes on this request?", confirmLabel: "Request changes", destructive: false },
+};
 
 export default function ApprovalsPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const confirmAction = useConfirm();
+  const inFlight = useRef(false); // a second click can land before the buttons re-render as disabled
   const [statusFilter, setStatusFilter] = useState("PENDING");
   const [entityFilter, setEntityFilter] = useState("ALL");
   const [comments, setComments] = useState<Record<string, string>>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
 
-  const { data: approvals = [], isLoading } = useQuery<ApprovalItem[]>({
+  const { data: approvals = [], isLoading, isError, error, refetch } = useQuery<ApprovalItem[]>({
     queryKey: ["/api/approvals", statusFilter, entityFilter],
-    queryFn: async () => {
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams({ status: statusFilter, entityType: entityFilter });
-      const res = await fetch(`/api/approvals?${params.toString()}`, { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to load approvals");
-      return res.json();
+      return apiJson<ApprovalItem[]>(`/api/approvals?${params.toString()}`, { signal });
     },
   });
 
-  async function handleDecision(item: ApprovalItem, decision: "APPROVED" | "REJECTED" | "CHANGES_REQUESTED") {
+  async function handleDecision(item: ApprovalItem, decision: Decision) {
+    if (inFlight.current) return;
+    const copy = DECISION_COPY[decision];
+    const comment = (comments[item.id] || "").trim();
+    const ok = await confirmAction({
+      title: copy.title,
+      description: item.title,
+      confirmLabel: copy.confirmLabel,
+      destructive: copy.destructive,
+    });
+    if (!ok || inFlight.current) return;
+
+    inFlight.current = true;
     setSubmittingId(item.id);
     try {
-      const isLegacyLeave = Boolean((item.metadata as any)?.legacyLeave);
-      const comment = (comments[item.id] || "").trim();
-
-      let res: Response;
-      if (isLegacyLeave) {
+      if (item.metadata?.legacyLeave) {
         const endpoint = decision === "APPROVED" ? "approve" : "reject";
-        res = await fetch(`/api/leaves/${item.entityId}/${endpoint}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify({ comment }),
-        });
+        await apiJson(`/api/leaves/${encodeURIComponent(item.entityId)}/${endpoint}`, { method: "POST", body: { comment } });
       } else {
-        res = await fetch(`/api/approvals/${item.id}/decide`, {
+        await apiJson(`/api/approvals/${encodeURIComponent(item.id)}/decide`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify({
+          body: {
             decision,
             comment,
             expectedVersion: item.version,
             idempotencyKey: `${item.id}-${item.version}-${decision}`,
-          }),
+          },
         });
       }
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to record decision");
-      }
-
-      toast.success(`Request marked ${decision}`);
+      toast.success(`Request marked ${decision.replace(/_/g, " ")}`);
+      setComments((p) => {
+        const { [item.id]: _done, ...rest } = p;
+        return rest;
+      });
       qc.invalidateQueries({ queryKey: ["/api/approvals"] });
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to submit decision");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to submit decision"));
+      // The item may have been decided by someone else (version mismatch): reload the list.
+      qc.invalidateQueries({ queryKey: ["/api/approvals"] });
     } finally {
+      inFlight.current = false;
       setSubmittingId(null);
     }
   }
@@ -152,9 +161,16 @@ export default function ApprovalsPage() {
       </div>
 
       {isLoading ? (
-        <Card>
-          <CardContent className="p-8 text-center text-sm text-muted-foreground">
-            Loading approval requests...
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
+        </div>
+      ) : isError ? (
+        <Card className="border-destructive/30">
+          <CardContent className="p-10 text-center space-y-2">
+            <AlertCircle className="h-8 w-8 text-destructive mx-auto" />
+            <div className="text-sm font-medium">Could not load approval requests</div>
+            <p className="text-xs text-muted-foreground">{errorMessage(error, "The server did not respond.")}</p>
+            <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => refetch()}>Try again</Button>
           </CardContent>
         </Card>
       ) : approvals.length === 0 ? (
@@ -244,7 +260,7 @@ export default function ApprovalsPage() {
                             size="sm"
                             variant="outline"
                             className="text-xs text-amber-600 border-amber-500/30 hover:bg-amber-500/10 gap-1"
-                            disabled={busy || Boolean((item.metadata as any)?.legacyLeave)}
+                            disabled={busy || Boolean(item.metadata?.legacyLeave)}
                             onClick={() => handleDecision(item, "CHANGES_REQUESTED")}
                           >
                             <RotateCcw className="h-3.5 w-3.5" /> Changes

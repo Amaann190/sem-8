@@ -9,21 +9,22 @@ export const paymentsTable = pgTable("payments", {
   invoiceId: text("invoice_id").notNull().references(() => invoicesTable.id, { onDelete: "restrict" }),
   amount: money("amount").notNull(),
   tdsAmount: money("tds_amount").default(0),
-  paymentDate: timestamp("payment_date").defaultNow().notNull(),
+  paymentDate: timestamp("payment_date", { withTimezone: true }).defaultNow().notNull(),
   paymentMethod: text("payment_method"), // e.g. "BANK_TRANSFER", "UPI", "CASH", "CARD"
   referenceNumber: text("reference_number"), // txn ID or check number
   status: text("status").notNull().default("SUCCESS"), // SUCCESS, PENDING, FAILED, REFUNDED
   notes: text("notes"),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   deletedBy: text("deleted_by"),
 }, (table) => [
   index("payments_invoice_id_idx").on(table.invoiceId),
+  index("payments_payment_date_idx").on(table.paymentDate),
 ]);
 
 export const insertPaymentSchema = createInsertSchema(paymentsTable).omit({ id: true, createdAt: true, updatedAt: true });

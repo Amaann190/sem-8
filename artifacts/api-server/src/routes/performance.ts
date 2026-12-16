@@ -4,15 +4,17 @@ import {
   attendanceTable,
   employeesTable,
   projectsTable,
+  taskEventsTable,
   tasksTable,
   timeEntriesTable,
   usersTable,
   workReportsTable,
 } from "@workspace/db/schema";
-import { and, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { requirePermission, isManagerRole } from "../middleware/auth";
 import { createError } from "../middleware/errorHandler";
+import { addDays, istDate, monthIST, startOfDayIST } from "../lib/ist";
 
 const router = Router();
 
@@ -21,6 +23,8 @@ function computeEmployeePerformance(emp: {
   completed: number;
   completedOnTime: number;
   delayed: number;
+  /** Finished tasks with no recorded completion time (cannot be judged on time or late). */
+  completedUnverified?: number;
   inProgress: number;
   overdue: number;
   todo: number;
@@ -41,27 +45,31 @@ function computeEmployeePerformance(emp: {
   };
   trackedMinutes: number;
 }) {
+  // Review 5.2-27: a component with no evidence is null (never a made-up 80/85) and the overall score is the
+  // weighted average of the components that have data. No data at all means no score and no grade.
   // 1. Work / Task Score (0-100)
-  let workScore = 80;
+  let workScore: number | null = null;
   if (emp.totalAssigned > 0) {
     const completionRate = emp.completed / emp.totalAssigned;
     const completedWithDue = emp.completedOnTime + emp.delayed;
-    const onTimeRate = completedWithDue > 0 ? emp.completedOnTime / completedWithDue : 1;
+    const base =
+      completedWithDue > 0
+        ? completionRate * 0.6 + (emp.completedOnTime / completedWithDue) * 0.4
+        : completionRate;
     const overduePenalty = (emp.overdue / emp.totalAssigned) * 0.35;
-    workScore = Math.max(0, Math.min(100, Math.round((completionRate * 0.6 + onTimeRate * 0.4 - overduePenalty) * 100)));
+    workScore = Math.max(0, Math.min(100, Math.round((base - overduePenalty) * 100)));
   }
 
   // 2. Attendance & Punctuality Score (0-100)
-  let attendanceScore = 85;
-  if (emp.attendance.records > 0) {
-    const rawRate = emp.attendance.attendanceRate ?? 80;
+  let attendanceScore: number | null = null;
+  if (emp.attendance.records > 0 && emp.attendance.attendanceRate !== null) {
     const latePenalty = Math.min(25, emp.attendance.lateDays * 3);
     const overtimeBonus = Math.min(10, Math.round(emp.attendance.overtimeMinutes / 60));
-    attendanceScore = Math.max(0, Math.min(100, Math.round(rawRate - latePenalty + overtimeBonus)));
+    attendanceScore = Math.max(0, Math.min(100, Math.round(emp.attendance.attendanceRate - latePenalty + overtimeBonus)));
   }
 
   // 3. Work Reports / Operational Discipline (0-100)
-  let reportingScore = 80;
+  let reportingScore: number | null = null;
   if (emp.workReports.total > 0) {
     const submitRate = emp.workReports.submitted / emp.workReports.total;
     const approveRate = emp.workReports.approved / (emp.workReports.submitted || 1);
@@ -70,23 +78,32 @@ function computeEmployeePerformance(emp: {
 
   // 4. Productivity & Logged Time (0-100)
   const trackedHours = emp.trackedMinutes / 60;
-  let productivityScore = 80;
+  let productivityScore: number | null = null;
   if (emp.attendance.presentDays > 0) {
     const expectedHours = emp.attendance.presentDays * 7.5;
     productivityScore = Math.max(20, Math.min(100, Math.round((trackedHours / expectedHours) * 100)));
   }
 
-  // Overall Composite Score (0-100)
-  const overallScore = Math.round(
-    workScore * 0.40 +
-    attendanceScore * 0.35 +
-    reportingScore * 0.15 +
-    productivityScore * 0.10
-  );
+  // Overall Composite Score (0-100): needs task or attendance evidence.
+  const weighted: Array<[number | null, number]> = [
+    [workScore, 0.4],
+    [attendanceScore, 0.35],
+    [reportingScore, 0.15],
+    [productivityScore, 0.1],
+  ];
+  const usable = weighted.filter((w): w is [number, number] => w[0] !== null);
+  const hasData = workScore !== null || attendanceScore !== null;
+  const totalWeight = usable.reduce((sum, [, w]) => sum + w, 0);
+  const overallScore: number | null = hasData && totalWeight > 0
+    ? Math.round(usable.reduce((sum, [v, w]) => sum + v * w, 0) / totalWeight)
+    : null;
 
   let grade = "B";
   let gradeLabel = "Good";
-  if (overallScore >= 92) {
+  if (overallScore === null) {
+    grade = "N/A";
+    gradeLabel = "Insufficient data";
+  } else if (overallScore >= 92) {
     grade = "A+";
     gradeLabel = "Outstanding";
   } else if (overallScore >= 82) {
@@ -134,16 +151,18 @@ function computeEmployeePerformance(emp: {
   if (emp.workReports.total > 0 && emp.workReports.submitted < emp.workReports.total) {
     improvements.push("Pending draft work reports to be submitted for manager review");
   }
-  if (strengths.length === 0) {
+  if (hasData && strengths.length === 0) {
     strengths.push("Active team contributor");
   }
-  if (improvements.length === 0) {
+  if (hasData && improvements.length === 0) {
     improvements.push("Maintain current delivery pace and punctuality");
   }
 
   let summary = "";
-  if (overallScore >= 85) {
-    summary = `High performer exhibiting strong consistency. Demonstrates ${emp.totalAssigned > 0 ? `${emp.completed} tasks delivered` : "solid operational support"} with ${emp.attendance.attendanceRate ?? 95}% attendance and disciplined execution.`;
+  if (overallScore === null) {
+    summary = "Not enough activity recorded this month (no assigned tasks or attendance) to score performance.";
+  } else if (overallScore >= 85) {
+    summary = `High performer exhibiting strong consistency. Demonstrates ${emp.totalAssigned > 0 ? `${emp.completed} tasks delivered` : "solid operational support"}${emp.attendance.attendanceRate !== null ? ` with ${emp.attendance.attendanceRate}% attendance` : ""} and disciplined execution.`;
   } else if (overallScore >= 70) {
     summary = `Dependable performance across the month. Maintains steady task progress (${emp.completed}/${emp.totalAssigned || 1} tasks) with reliable attendance (${emp.attendance.presentDays} days active).`;
   } else {
@@ -152,6 +171,7 @@ function computeEmployeePerformance(emp: {
 
   return {
     overallScore,
+    hasData,
     grade,
     gradeLabel,
     metrics: {
@@ -172,16 +192,17 @@ function computeEmployeePerformance(emp: {
  * Falls back to the current month if no param supplied.
  */
 router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (req, res) => {
-  const monthParam = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+  const monthParam = (req.query.month as string) || monthIST();
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) {
     throw createError("month must use YYYY-MM format", 400);
   }
   const [year, month] = monthParam.split("-").map(Number);
-  const start = new Date(Date.UTC(year, month - 1, 1));
-  const end = new Date(Date.UTC(year, month, 1));
+  // Month boundaries are IST midnights (review 5.2-12).
   const monthStart = `${monthParam}-01`;
-  const nextMonth = `${end.getUTCFullYear()}-${String(end.getUTCMonth() + 1).padStart(2, "0")}-01`;
-  const monthLastDay = new Date(end.getTime() - 1).toISOString().slice(0, 10);
+  const nextMonth = `${month === 12 ? year + 1 : year}-${String(month === 12 ? 1 : month + 1).padStart(2, "0")}-01`;
+  const monthLastDay = addDays(nextMonth, -1);
+  const start = startOfDayIST(monthStart);
+  const end = startOfDayIST(nextMonth);
   const configuredModules: string[] = (req as any).userConfiguredModules ?? [];
   const requesterSystemRole = (req as any).userSystemRole;
   const isDelegatedAdmin = Boolean((req as any).userIsDelegatedAdmin);
@@ -221,6 +242,7 @@ router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (re
     completed: 0,
     completedOnTime: 0,
     delayed: 0,
+    completedUnverified: 0,
     inProgress: 0,
     overdue: 0,
     todo: 0,
@@ -303,8 +325,22 @@ router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (re
         startDate: workReportsTable.startDate,
         endDate: workReportsTable.endDate,
         createdAt: workReportsTable.createdAt,
-      }).from(workReportsTable).where(inArray(workReportsTable.userId, employeeIds)),
+      }).from(workReportsTable).where(and(inArray(workReportsTable.userId, employeeIds), isNull(workReportsTable.deletedAt))),
     ]);
+
+    // When a task was really finished: its DONE/COMPLETED status event, never `updatedAt` (moved by any later edit).
+    const doneTaskIds = taskRows
+      .filter((r) => r.employeeId && ["DONE", "COMPLETED"].includes((r.status ?? "").toUpperCase()))
+      .map((r) => r.taskId);
+    const completedAt = new Map<string, Date>();
+    if (doneTaskIds.length > 0) {
+      const events = await db
+        .select({ taskId: taskEventsTable.taskId, at: sql<Date>`max(${taskEventsTable.occurredAt})` })
+        .from(taskEventsTable)
+        .where(and(inArray(taskEventsTable.taskId, doneTaskIds), inArray(taskEventsTable.toStatus, ["DONE", "COMPLETED"])))
+        .groupBy(taskEventsTable.taskId);
+      for (const e of events) completedAt.set(e.taskId, new Date(e.at));
+    }
 
     const now = new Date();
     for (const row of taskRows) {
@@ -314,13 +350,15 @@ router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (re
       employee.totalAssigned++;
       const due = row.dueDate ? new Date(row.dueDate) : null;
       const isDone = ["DONE", "COMPLETED"].includes((row.status ?? "").toUpperCase());
-      const isLate = Boolean(isDone && due && row.updatedAt &&
-        new Date(row.updatedAt).toISOString().slice(0, 10) > due.toISOString().slice(0, 10));
+      const doneAt = completedAt.get(row.taskId);
+      const isLate = Boolean(isDone && due && doneAt && istDate(doneAt) > istDate(due));
+      const verified = Boolean(doneAt) || !due;
       const isOverdue = Boolean(!isDone && due && due.getTime() < now.getTime());
 
       if (isDone) {
         employee.completed++;
         if (isLate) employee.delayed++;
+        else if (!verified) employee.completedUnverified++;
         else employee.completedOnTime++;
       } else if ((row.status ?? "").toUpperCase() === "IN_PROGRESS") {
         employee.inProgress++;
@@ -356,11 +394,11 @@ router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (re
       const attendance = employee.attendance;
       if (attendance.records > 0) {
         const scheduledDays = attendance.records - attendance.leaveDays;
-        attendance.attendanceRate = Math.round(
+        // Only leave days in the month: there was nothing scheduled, so there is no rate (not 0%).
+        attendance.attendanceRate =
           scheduledDays > 0
-            ? ((attendance.presentDays + attendance.halfDays * 0.5) / scheduledDays) * 100
-            : 0,
-        );
+            ? Math.round(((attendance.presentDays + attendance.halfDays * 0.5) / scheduledDays) * 100)
+            : null;
       }
     }
 
@@ -393,6 +431,7 @@ router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (re
       return {
         ...employee,
         overallScore: evaluation.overallScore,
+        hasData: evaluation.hasData,
         grade: evaluation.grade,
         gradeLabel: evaluation.gradeLabel,
         summary: evaluation.summary,
@@ -409,7 +448,7 @@ router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (re
         }),
       };
     })
-    .sort((a, b) => b.overallScore - a.overallScore || a.employeeName.localeCompare(b.employeeName));
+    .sort((a, b) => (b.overallScore ?? -1) - (a.overallScore ?? -1) || a.employeeName.localeCompare(b.employeeName));
 
   return res.json({
     month: monthParam,

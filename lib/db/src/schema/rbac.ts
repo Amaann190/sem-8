@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, primaryKey, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, primaryKey, boolean, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -10,11 +10,11 @@ export const rolesTable = pgTable("roles", {
   isSystem: boolean("is_system").notNull().default(false),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 });
 
 export const permissionsTable = pgTable("permissions", {
@@ -26,11 +26,11 @@ export const permissionsTable = pgTable("permissions", {
   description: text("description"),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 });
 
 export const rolePermissionsTable = pgTable("role_permissions", {
@@ -39,11 +39,12 @@ export const rolePermissionsTable = pgTable("role_permissions", {
   scope: text("scope").notNull().default("ORG"), // OWN | ASSIGNED | TEAM | DEPARTMENT | PROJECT | ORG
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
 }, (table) => {
   return {
     pk: primaryKey({ columns: [table.roleId, table.permissionId] }),
+    permissionIdx: index("role_permissions_permission_id_idx").on(table.permissionId),
   };
 });
 
@@ -52,11 +53,12 @@ export const userRolesTable = pgTable("user_roles", {
   roleId: text("role_id").notNull().references(() => rolesTable.id, { onDelete: "cascade" }),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
 }, (table) => {
   return {
     pk: primaryKey({ columns: [table.userId, table.roleId] }),
+    roleIdx: index("user_roles_role_id_idx").on(table.roleId),
   };
 });
 
@@ -65,10 +67,11 @@ export const userPermissionOverridesTable = pgTable("user_permission_overrides",
   permissionId: text("permission_id").notNull().references(() => permissionsTable.id, { onDelete: "cascade" }),
   scope: text("scope").notNull().default("ORG"),
   effect: text("effect").notNull().default("ALLOW"), // ALLOW | DENY
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
 }, (table) => ({
   pk: primaryKey({ columns: [table.userId, table.permissionId] }),
+  permissionIdx: index("user_permission_overrides_permission_id_idx").on(table.permissionId),
 }));
 
 export const insertRoleSchema = createInsertSchema(rolesTable).omit({ id: true, createdAt: true, updatedAt: true });

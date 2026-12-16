@@ -1,4 +1,4 @@
-import { getAuthToken, setAuthToken, serverLogoutAll } from "@/lib/auth-session";
+import { setAuthToken, serverLogoutAll } from "@/lib/auth-session";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import { useAuth, useTheme } from "@/App";
@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { User, Lock, Moon, Sun, Bell, Shield } from "lucide-react";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
 
 export default function EmployeeProfilePage() {
   const { user, logout } = useAuth();
@@ -41,30 +42,19 @@ export default function EmployeeProfilePage() {
     }
     setLoading(true);
     try {
-      const token = typeof window !== "undefined"
-        ? (getAuthToken())
-        : "";
-      const res = await fetch("/api/auth/change-password", {
+      const data = await apiJson<{ token?: string }>("/api/auth/change-password", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: { currentPassword, newPassword },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to update password");
-      }
       // The server revokes the old tokens and returns a fresh access token.
-      if (data.token) setAuthToken(data.token);
+      if (data?.token) setAuthToken(data.token);
       window.dispatchEvent(new Event("aos-password-changed"));
       toast.success("Password updated successfully");
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update password");
+    } catch (err: unknown) {
+      toast.error(errorMessage(err, "Failed to update password"));
     } finally {
       setLoading(false);
     }

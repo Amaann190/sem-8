@@ -48,7 +48,7 @@ if (fresh) await pg.createDatabase(database);
 console.log(`\nDev Postgres is running (data: ${dataDir}).`);
 console.log(`\n  DATABASE_URL=${url}\n`);
 console.log("Put that in .env (SSL off for local: DB_SSL=false), then in another terminal:");
-console.log("  npm run db:push   # create the tables");
+console.log("  npm run db:migrate   # create or upgrade the tables (the same code the API runs at startup)");
 console.log("  npm run dev");
 console.log("Press Ctrl+C to stop.\n");
 

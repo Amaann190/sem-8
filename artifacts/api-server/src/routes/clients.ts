@@ -22,6 +22,8 @@ import { canManageModuleSection, hasConfiguredModule } from "../middleware/modul
 import { assertClientAccess } from "../lib/clientAccess";
 import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
 import { round2, toMoney } from "../lib/money";
+import { validateBody } from "../middleware/validate";
+import { CreateClientBody, UpdateClientBody } from "@workspace/api-zod";
 
 // Columns a client create/update must never accept from the request body.
 const PROTECTED_CLIENT_FIELDS = ["portalToken", "deletedAt", "deletedBy", "createdBy", "updatedBy", "createdAt", "updatedAt"] as const;
@@ -161,7 +163,7 @@ router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res)
   return res.json(rows.map((row) => withoutPortalToken(req, row)));
 }));
 
-router.post("/", requirePermission("clients.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("clients.create"), validateBody(CreateClientBody), asyncHandler(async (req, res) => {
   if (!canManageClientSection(req)) {
     throw createError("Forbidden: Employees cannot create clients", 403);
   }
@@ -203,7 +205,7 @@ router.get("/:id", requirePermission("clients.view"), asyncHandler(async (req, r
   return res.json(withoutPortalToken(req, row));
 }));
 
-router.patch("/:id", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("clients.edit"), validateBody(UpdateClientBody), asyncHandler(async (req, res) => {
   if (!canManageClientSection(req)) {
     throw createError("Forbidden: Employees cannot edit clients", 403);
   }

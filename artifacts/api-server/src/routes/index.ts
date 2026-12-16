@@ -1,6 +1,5 @@
 import { Router, type IRouter } from "express";
 import crypto from "crypto";
-import healthRouter from "./health";
 import authRouter from "./auth";
 import clientsRouter from "./clients";
 import leadsRouter from "./leads";
@@ -47,7 +46,6 @@ import { runScheduledDailyOpsTick } from "../services/dailyOpsScheduler";
 
 const router: IRouter = Router();
 
-router.use(healthRouter);
 router.use(authRouter);
 
 // Scheduled daily 7:00 PM IST cron trigger (for serverless / external schedulers)

@@ -8,20 +8,19 @@ export const employeesTable = pgTable("employees", {
   userId: text("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   employeeCode: text("employee_code").unique(),
   designation: text("designation"),
-  joiningDate: timestamp("joining_date"),
+  joiningDate: timestamp("joining_date", { withTimezone: true }),
   /** @deprecated Never written by the app. Payroll reads users.monthly_salary; the API serves this field from there. */
   salary: numeric("salary", { precision: 14, scale: 2, mode: "number" }),
   managerId: text("manager_id").references(() => usersTable.id, { onDelete: "set null" }),
   emergencyContact: text("emergency_contact"),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
-  index("employees_user_id_idx").on(table.userId),
   uniqueIndex("employees_user_id_unique_idx").on(table.userId),
   index("employees_manager_id_idx").on(table.managerId),
 ]);

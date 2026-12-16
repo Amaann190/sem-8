@@ -1,7 +1,8 @@
 import React, { useState } from "react";
+import { withBase } from "@/lib/api-fetch";
 
-const logoSvgUrl = "/logo.png";
-const logoPngUrl = "/logo.png";
+// The bundled logo lives in `public/`, so it must follow the app's base path.
+const defaultLogoUrl = withBase("/logo.png");
 
 export interface CompanyLogoProps {
   /**
@@ -140,7 +141,7 @@ export const CompanyLogo: React.FC<CompanyLogoProps> = ({
     (variant === "login" ? 56 : variant === "sidebar" ? 36 : variant === "compact" ? 32 : 36);
 
   // Primary image source
-  const primarySrc = logoUrl && logoUrl.trim().length > 0 ? logoUrl : logoSvgUrl || logoPngUrl || "/logo.svg";
+  const primarySrc = logoUrl && logoUrl.trim().length > 0 ? logoUrl : defaultLogoUrl;
 
   const handleImageError = () => {
     if (process.env.NODE_ENV === "development") {

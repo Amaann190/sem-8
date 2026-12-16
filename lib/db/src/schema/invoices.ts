@@ -10,7 +10,7 @@ export const invoicesTable = pgTable("invoices", {
   number: text("number"),
   invoiceType: text("invoice_type").default("TAX_INVOICE"),
   originalProformaNumber: text("original_proforma_number"),
-  proformaConvertedAt: timestamp("proforma_converted_at"),
+  proformaConvertedAt: timestamp("proforma_converted_at", { withTimezone: true }),
   // Finance rows are never orphaned by a client delete (clients are soft-deleted; hard delete is blocked).
   clientId: text("client_id").references(() => clientsTable.id, { onDelete: "restrict" }),
   status: text("status").default("DRAFT"),
@@ -65,10 +65,10 @@ export const invoicesTable = pgTable("invoices", {
   discountType: text("discount_type").default("FIXED"),
   discountAmount: money("discount_amount").default(0),
   total: money("total").default(0),
-  paidAt: timestamp("paid_at"),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
 
   // Cancellation (issued invoices are cancelled, never deleted)
-  cancelledAt: timestamp("cancelled_at"),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
   cancelReason: text("cancel_reason"),
   cancelledBy: text("cancelled_by"),
 
@@ -88,17 +88,19 @@ export const invoicesTable = pgTable("invoices", {
   }>>(),
 
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   deletedBy: text("deleted_by"),
 }, (table) => [
   index("invoices_client_id_idx").on(table.clientId),
   index("invoices_status_idx").on(table.status),
   index("invoices_number_idx").on(table.number),
   index("invoices_due_date_idx").on(table.dueDate),
+  index("invoices_invoice_date_idx").on(table.invoiceDate),
+  index("invoices_payment_status_idx").on(table.paymentStatus),
   // One number per financial year. Soft-deleted rows keep their number, so a number is never reused.
   uniqueIndex("invoices_fy_number_unique").on(table.financialYear, table.number).where(sql`${table.number} IS NOT NULL`),
   // Idempotent monthly retainer generation: one retainer invoice per client and period.
@@ -122,11 +124,11 @@ export const invoiceItemsTable = pgTable("invoice_items", {
   taxAmount: money("tax_amount").default(0),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("invoice_items_invoice_id_idx").on(table.invoiceId),
 ]);

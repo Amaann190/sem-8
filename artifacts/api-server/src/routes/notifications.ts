@@ -2,18 +2,26 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { notifications } from "@workspace/db/schema";
 import { eq, and, sql, ilike, or } from "drizzle-orm";
-import { requireAuth, requirePermission } from "../middleware/auth";
+import { requirePermission } from "../middleware/auth";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
+import { assertOneOf } from "../lib/stateMachine";
+import { parsePagination, setTotalCount } from "../lib/pagination";
 
 const router = Router();
 
+// Every route in this file is mounted behind the global `requireAuth` (routes/index.ts), so none repeats it here.
+
+const ANNOUNCEMENT_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
+const MAX_ANNOUNCEMENT_TITLE = 200;
+const MAX_ANNOUNCEMENT_MESSAGE = 2000;
+
 // GET /notifications - List notifications for logged in user with filters
-router.get("/", requireAuth, asyncHandler(async (req, res) => {
+router.get("/", asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
-  const { type, priority, isRead, search, limit = "100" } = req.query as Record<string, string>;
+  const { type, priority, isRead, search } = req.query as Record<string, string>;
 
   const conditions = [eq(notifications.userId, userId)];
 
@@ -48,22 +56,22 @@ router.get("/", requireAuth, asyncHandler(async (req, res) => {
     );
   }
 
-  const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
+  // Without `limit` the old default (100, max 200) applies. `limit`/`offset` (or `page`) select a slice and
+  // `X-Total-Count` always carries the number of rows matching the filters.
+  const page = parsePagination(req, { defaultLimit: 100, maxLimit: 200 });
+  const where = and(...conditions);
 
-  const userNotifications = await db
-    .select()
-    .from(notifications)
-    .where(and(...conditions))
-    .orderBy(sql`created_at desc`)
-    .limit(parsedLimit);
-
-  // Compute unread count for user across all notifications
-  const allUserNotifications = await db
-    .select({ id: notifications.id, isRead: notifications.isRead, readAt: notifications.readAt })
-    .from(notifications)
-    .where(eq(notifications.userId, userId));
-
-  const unreadCount = allUserNotifications.filter((n) => !n.isRead && !n.readAt).length;
+  const [userNotifications, [{ total }], [{ unread }]] = await Promise.all([
+    db.select().from(notifications).where(where).orderBy(sql`created_at desc`).limit(page.limit).offset(page.offset),
+    db.select({ total: sql<number>`count(*)::int` }).from(notifications).where(where),
+    // Unread count across all of the user's notifications (not just the filtered slice).
+    db
+      .select({ unread: sql<number>`count(*)::int` })
+      .from(notifications)
+      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false), sql`read_at IS NULL`)),
+  ]);
+  const unreadCount = Number(unread) || 0;
+  setTotalCount(res, Number(total) || 0);
 
   return res.json({
     notifications: userNotifications.map((n) => ({
@@ -77,7 +85,7 @@ router.get("/", requireAuth, asyncHandler(async (req, res) => {
 }));
 
 // PATCH /notifications/read-all - Mark all notifications as read
-router.patch("/read-all", requireAuth, asyncHandler(async (req, res) => {
+router.patch("/read-all", asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
 
   await db
@@ -89,7 +97,7 @@ router.patch("/read-all", requireAuth, asyncHandler(async (req, res) => {
 }));
 
 // DELETE /notifications/clear-all - Delete all notifications for user
-router.delete("/clear-all", requireAuth, asyncHandler(async (req, res) => {
+router.delete("/clear-all", asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
 
   await db
@@ -100,7 +108,7 @@ router.delete("/clear-all", requireAuth, asyncHandler(async (req, res) => {
 }));
 
 // PATCH /notifications/:id/read - Mark single notification as read
-router.patch("/:id/read", requireAuth, asyncHandler(async (req, res) => {
+router.patch("/:id/read", asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const id = String(req.params.id ?? "");
 
@@ -123,15 +131,18 @@ router.patch("/:id/read", requireAuth, asyncHandler(async (req, res) => {
 }));
 
 // DELETE /notifications/:id - Delete single notification
-router.delete("/:id", requireAuth, asyncHandler(async (req, res) => {
+router.delete("/:id", asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const id = String(req.params.id ?? "");
 
   if (!isValidUUID(id)) throw createError("Invalid notification ID", 400);
 
-  await db
+  const deleted = await db
     .delete(notifications)
-    .where(and(eq(notifications.id, id), eq(notifications.userId, userId)));
+    .where(and(eq(notifications.id, id), eq(notifications.userId, userId)))
+    .returning({ id: notifications.id });
+
+  if (deleted.length === 0) throw createError("Notification not found", 404);
 
   return res.json({ success: true, message: "Notification deleted" });
 }));
@@ -140,18 +151,30 @@ router.delete("/:id", requireAuth, asyncHandler(async (req, res) => {
 router.post("/announcement", requirePermission("users.manage"), asyncHandler(async (req, res) => {
   const requesterId = (req as any).userId;
 
-  const { title, message, priority = "HIGH", targetRole = null } = req.body;
+  const { title, message, priority = "HIGH", targetRole = null } = req.body ?? {};
 
-  if (!title || !message) {
+  if (typeof title !== "string" || typeof message !== "string" || !title.trim() || !message.trim()) {
     throw createError("Title and message are required", 400);
+  }
+  if (title.trim().length > MAX_ANNOUNCEMENT_TITLE) {
+    throw createError(`title must be at most ${MAX_ANNOUNCEMENT_TITLE} characters`, 400, undefined, "title");
+  }
+  if (message.trim().length > MAX_ANNOUNCEMENT_MESSAGE) {
+    throw createError(`message must be at most ${MAX_ANNOUNCEMENT_MESSAGE} characters`, 400, undefined, "message");
+  }
+  assertOneOf(priority, ANNOUNCEMENT_PRIORITIES, "priority");
+  if (targetRole !== null && targetRole !== undefined && targetRole !== "") {
+    if (typeof targetRole !== "string" || targetRole.length > 64 || !/^[A-Za-z0-9_ -]+$/.test(targetRole)) {
+      throw createError("targetRole must be a role name", 400, undefined, "targetRole");
+    }
   }
 
   const createdNotifications = await NotificationService.sendBroadcast({
-    title: `📣 ${title}`,
-    message,
+    title: `📣 ${title.trim()}`,
+    message: message.trim(),
     type: "ANNOUNCEMENT",
-    priority: priority as any,
-    targetRole,
+    priority,
+    targetRole: targetRole || null,
     referenceType: "ANNOUNCEMENT",
     createdBy: requesterId,
   });

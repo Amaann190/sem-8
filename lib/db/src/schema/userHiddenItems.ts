@@ -1,8 +1,9 @@
 import { pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { usersTable } from "./users";
 
 export const userHiddenItemsTable = pgTable("user_hidden_items", {
   id: text("id").primaryKey(),
-  userId: text("user_id").notNull(),
+  userId: text("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   entityType: text("entity_type").notNull(),
   entityId: text("entity_id").notNull(),
   hiddenAt: timestamp("hidden_at", { withTimezone: true }).defaultNow().notNull(),

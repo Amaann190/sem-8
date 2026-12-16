@@ -1,33 +1,26 @@
-import { useEffect, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
+import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import {
   Calendar as CalendarIcon, Instagram, Youtube, Facebook, Linkedin,
-  CheckCircle2, XCircle, MessageSquare, AlertTriangle, Plus, Send,
-  Clock, Sparkles, ExternalLink, Paperclip, Tag, ChevronLeft, ChevronRight,
-  FileText, Check, X, ShieldAlert, Image as ImageIcon, Video, Layers
+  CheckCircle2, XCircle, AlertTriangle, Clock, Sparkles, ChevronLeft, ChevronRight, ShieldAlert,
 } from "lucide-react";
 import { format, addMonths, subMonths, getDaysInMonth, startOfMonth, getDay } from "date-fns";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { errorMessage } from "@/lib/api-fetch";
+import { currentMonthIST } from "@/lib/ist";
 import { PublicCalendarDialogs } from "@/components/calendar/public-calendar-dialogs";
-import { getPostDateKey } from "@/components/content/content-constants";
-
-const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
-  IDEA: { label: "Idea", className: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200" },
-  SCRIPTING: { label: "Scripting", className: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border-blue-200" },
-  DESIGNING: { label: "Designing", className: "bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300 border-violet-200" },
-  IN_REVIEW: { label: "In Review", className: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200" },
-  ADMIN_APPROVED: { label: "Approved", className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200" },
-  SCHEDULED: { label: "Scheduled", className: "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-300 border-cyan-200" },
-  PUBLISHED: { label: "Published", className: "bg-green-50 text-green-700 dark:bg-green-950/50 dark:text-green-300 border-green-200" },
-};
+import {
+  APPROVAL_LEGEND, APPROVAL_TONES, approvalTone, extractHashtags, formatScheduleTime, groupByDay, pickInitialMonth,
+  unscheduledPosts,
+  type PublicPost,
+} from "@/components/calendar/public-calendar-utils";
+import {
+  usePublicCalendar, type ChangeRequestForm, type IdeaForm,
+} from "@/components/calendar/use-public-calendar";
+import { monthKeyToDate } from "@/components/content/page/month";
 
 const APPROVAL_CONFIG: Record<string, { label: string; className: string; icon: React.ReactNode }> = {
   APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300", icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
@@ -60,36 +53,31 @@ const CATEGORY_OPTIONS = [
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-interface SharedCalendarData {
-  label: string;
-  clientId: string;
-  clientName: string;
-  clientLogo?: string | null;
-  expiresAt?: string | null;
-  posts: any[];
-}
+const EMPTY_CHANGE_FORM: ChangeRequestForm = { subject: "", category: "Caption", description: "", priority: "NORMAL", attachmentUrl: "" };
+const EMPTY_IDEA_FORM: IdeaForm = { title: "", description: "", platform: "INSTAGRAM", contentType: "POST", category: "General" };
 
 export default function PublicCalendarPage({ params }: { params?: { shareToken?: string; token?: string } }) {
   const queryToken = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("token") : null;
   const shareToken = params?.shareToken || params?.token || queryToken || "";
-  const [data, setData] = useState<SharedCalendarData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [currentMonth, setCurrentMonth] = useState(new Date());
+  const confirmAction = useConfirm();
+  const { data, error, isLoading, reload, approve, requestChanges, reject, submitIdea } = usePublicCalendar(shareToken);
+  const [currentMonth, setCurrentMonth] = useState<Date>(() => monthKeyToDate(currentMonthIST()));
+
+  // Open on a month that has posts (once per loaded calendar) instead of an empty current month.
+  const monthPickedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!data || monthPickedFor.current === shareToken) return;
+    monthPickedFor.current = shareToken;
+    setCurrentMonth(monthKeyToDate(pickInitialMonth(data.posts, currentMonthIST())));
+  }, [data, shareToken]);
 
   // Client Detail View Modal
-  const [viewPost, setViewPost] = useState<any | null>(null);
-  const [hoveredPost, setHoveredPost] = useState<any | null>(null);
+  const [viewPost, setViewPost] = useState<PublicPost | null>(null);
+  const [hoveredPost, setHoveredPost] = useState<PublicPost | null>(null);
 
   // Request Changes Modal
   const [showChangeModal, setShowChangeModal] = useState(false);
-  const [changeForm, setChangeForm] = useState({
-    subject: "",
-    category: "Caption",
-    description: "",
-    priority: "NORMAL",
-    attachmentUrl: "",
-  });
+  const [changeForm, setChangeForm] = useState<ChangeRequestForm>(EMPTY_CHANGE_FORM);
   const [isSubmittingChange, setIsSubmittingChange] = useState(false);
 
   // Reject Modal
@@ -99,42 +87,11 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
 
   // Suggest Ideas Modal
   const [showIdeaModal, setShowIdeaModal] = useState(false);
-  const [ideaForm, setIdeaForm] = useState({
-    title: "",
-    description: "",
-    platform: "INSTAGRAM",
-    contentType: "POST",
-    category: "General",
-  });
+  const [ideaForm, setIdeaForm] = useState<IdeaForm>(EMPTY_IDEA_FORM);
   const [isSubmittingIdea, setIsSubmittingIdea] = useState(false);
 
   // Status mutation state
   const [isSubmittingApprove, setIsSubmittingApprove] = useState(false);
-
-  const fetchCalendar = () => {
-    setIsLoading(true);
-    // The token travels in the path only (never re-sent as ?token= to avoid Referer/log leaks).
-    fetch(`/public/calendar/${encodeURIComponent(shareToken)}`)
-      .then((res) => {
-        if (!res.ok) {
-          if (res.status === 410) throw new Error("This share link has expired or been revoked.");
-          throw new Error("Could not load shared content calendar. The link may be invalid.");
-        }
-        return res.json();
-      })
-      .then((d) => {
-        setData(d);
-        setIsLoading(false);
-      })
-      .catch((e) => {
-        setError(e.message);
-        setIsLoading(false);
-      });
-  };
-
-  useEffect(() => {
-    fetchCalendar();
-  }, [shareToken]);
 
   if (isLoading) {
     return (
@@ -147,7 +104,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
     );
   }
 
-  if (error) {
+  if (error || !data) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
         <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-border p-8 text-center space-y-4">
@@ -155,58 +112,41 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
             <ShieldAlert className="h-8 w-8" />
           </div>
           <h2 className="text-xl font-bold font-heading">Link Unavailable</h2>
-          <p className="text-sm text-muted-foreground">{error}</p>
-          <Button variant="outline" className="w-full mt-2" onClick={() => window.location.reload()}>
-            Try Again
-          </Button>
+          <p className="text-sm text-muted-foreground">{error ?? "Could not load the shared content calendar."}</p>
+          {shareToken && (
+            <Button variant="outline" className="w-full mt-2" onClick={reload}>
+              Try Again
+            </Button>
+          )}
         </div>
       </div>
     );
   }
 
-  if (!data) return null;
-
   const daysInMonth = getDaysInMonth(currentMonth);
   const firstDayOfWeek = getDay(startOfMonth(currentMonth));
 
-  // Organize posts by date key (yyyy-MM-dd)
-  const postsByDay: Record<string, any[]> = {};
-  (data.posts ?? []).forEach((p) => {
-    if (p.scheduledAt) {
-      const dateKey = getPostDateKey(p.scheduledAt);
-      if (dateKey) {
-        if (!postsByDay[dateKey]) postsByDay[dateKey] = [];
-        postsByDay[dateKey]!.push(p);
-      }
-    }
-  });
-
-  // Extract Hashtags from caption if available
-  const extractHashtags = (caption?: string | null) => {
-    if (!caption) return [];
-    const tags = caption.match(/#[a-zA-Z0-9_]+/g);
-    return tags ? Array.from(new Set(tags)) : [];
-  };
+  // Organize posts by date key (yyyy-MM-dd); posts with no date (client ideas, drafts) are listed under the grid.
+  const postsByDay = groupByDay(data.posts ?? []);
+  const unscheduled = unscheduledPosts(data.posts ?? []);
 
   // Approval Handlers
   const handleApprove = async (postId: string) => {
+    if (isSubmittingApprove) return;
+    const ok = await confirmAction({
+      title: "Approve this content?",
+      description: "The agency will treat this item as approved by you.",
+      confirmLabel: "Approve",
+      destructive: false,
+    });
+    if (!ok) return;
     setIsSubmittingApprove(true);
     try {
-      const res = await fetch(`/public/calendar/${shareToken}/approve/${postId}`, {
-        method: "POST",
-      });
-      if (!res.ok) throw new Error("Failed to approve content");
-      const updated = await res.json();
+      const updated = await approve(postId);
       toast.success("Content approved successfully!");
-      
-      // Update local data
-      setData((prev) => prev ? {
-        ...prev,
-        posts: prev.posts.map((p) => p.id === postId ? updated : p),
-      } : null);
-      if (viewPost?.id === postId) setViewPost(updated);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to approve content");
+      setViewPost((current) => (current?.id === postId ? updated : current));
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to approve content"));
     } finally {
       setIsSubmittingApprove(false);
     }
@@ -214,27 +154,16 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
 
   const handleRequestChanges = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!viewPost) return;
+    if (!viewPost || isSubmittingChange) return;
     setIsSubmittingChange(true);
     try {
-      const res = await fetch(`/public/calendar/${shareToken}/request-changes/${viewPost.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(changeForm),
-      });
-      if (!res.ok) throw new Error("Failed to submit change request");
-      const updated = await res.json();
+      const updated = await requestChanges(viewPost.id, changeForm);
       toast.success("Change request submitted to the agency team!");
-      
-      setData((prev) => prev ? {
-        ...prev,
-        posts: prev.posts.map((p) => p.id === viewPost.id ? updated : p),
-      } : null);
-      if (viewPost?.id === viewPost.id) setViewPost(updated);
+      setViewPost(updated);
       setShowChangeModal(false);
-      setChangeForm({ subject: "", category: "Caption", description: "", priority: "NORMAL", attachmentUrl: "" });
-    } catch (err: any) {
-      toast.error(err.message || "Failed to submit change request");
+      setChangeForm(EMPTY_CHANGE_FORM);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to submit change request"));
     } finally {
       setIsSubmittingChange(false);
     }
@@ -242,27 +171,16 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
 
   const handleReject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!viewPost) return;
+    if (!viewPost || isSubmittingReject) return;
     setIsSubmittingReject(true);
     try {
-      const res = await fetch(`/public/calendar/${shareToken}/reject/${viewPost.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: rejectReason }),
-      });
-      if (!res.ok) throw new Error("Failed to submit rejection");
-      const updated = await res.json();
+      const updated = await reject(viewPost.id, rejectReason);
       toast.success("Rejection recorded and agency notified.");
-      
-      setData((prev) => prev ? {
-        ...prev,
-        posts: prev.posts.map((p) => p.id === viewPost.id ? updated : p),
-      } : null);
-      if (viewPost?.id === viewPost.id) setViewPost(updated);
+      setViewPost(updated);
       setShowRejectModal(false);
       setRejectReason("");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to record rejection");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to record rejection"));
     } finally {
       setIsSubmittingReject(false);
     }
@@ -270,25 +188,15 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
 
   const handleSubmitIdea = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingIdea) return;
     setIsSubmittingIdea(true);
     try {
-      const res = await fetch(`/public/calendar/${shareToken}/ideas`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(ideaForm),
-      });
-      if (!res.ok) throw new Error("Failed to submit content idea");
-      const newPost = await res.json();
-      toast.success("Idea submitted! Agency team has been notified.");
-
-      setData((prev) => prev ? {
-        ...prev,
-        posts: [...prev.posts, newPost],
-      } : null);
+      await submitIdea(ideaForm);
+      toast.success("Idea submitted! Agency team has been notified. You can find it under \"Ideas & unscheduled items\" below the calendar.");
       setShowIdeaModal(false);
-      setIdeaForm({ title: "", description: "", platform: "INSTAGRAM", contentType: "POST", category: "General" });
-    } catch (err: any) {
-      toast.error(err.message || "Failed to submit content idea");
+      setIdeaForm(EMPTY_IDEA_FORM);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to submit content idea"));
     } finally {
       setIsSubmittingIdea(false);
     }
@@ -368,16 +276,12 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 text-xs flex-wrap">
-            <span className="flex items-center gap-1 text-emerald-600 font-medium">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" /> Approved
-            </span>
-            <span className="flex items-center gap-1 text-amber-600 font-medium">
-              <span className="h-2 w-2 rounded-full bg-amber-500" /> Pending Review
-            </span>
-            <span className="flex items-center gap-1 text-red-600 font-medium">
-              <span className="h-2 w-2 rounded-full bg-red-500" /> Changes Requested
-            </span>
+          <div className="flex items-center gap-3 text-xs flex-wrap">
+            {APPROVAL_LEGEND.map(({ key, label }) => (
+              <span key={key} className={cn("flex items-center gap-1 font-medium", APPROVAL_TONES[key].legend)}>
+                <span className={cn("h-2 w-2 rounded-full", APPROVAL_TONES[key].dot)} /> {label}
+              </span>
+            ))}
           </div>
         </div>
 
@@ -446,11 +350,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
                           onMouseLeave={() => setHoveredPost(null)}
                           className={cn(
                             "group/item relative p-1.5 rounded-lg border text-xs cursor-pointer transition-all duration-200 hover:shadow-md",
-                            post.approvalStatus === "APPROVED"
-                              ? "bg-emerald-50/80 hover:bg-emerald-100/90 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800"
-                              : post.approvalStatus === "NEEDS_CHANGES" || post.approvalStatus === "REJECTED"
-                              ? "bg-amber-50/80 hover:bg-amber-100/90 border-amber-200 dark:bg-amber-950/40 dark:border-amber-800"
-                              : "bg-blue-50/80 hover:bg-blue-100/90 border-blue-200 dark:bg-blue-950/40 dark:border-blue-800"
+                            approvalTone(post.approvalStatus).tile,
                           )}
                         >
                           <div className="flex items-center justify-between gap-1">
@@ -465,8 +365,8 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
 
                           <div className="flex items-center justify-between gap-1 mt-1 text-[10px] text-muted-foreground">
                             <span className="truncate uppercase tracking-wider font-semibold">{post.contentType || "POST"}</span>
-                            {post.scheduledAt && (
-                              <span>{format(new Date(post.scheduledAt), "hh:mm a")}</span>
+                            {formatScheduleTime(post.scheduledAt) && (
+                              <span>{formatScheduleTime(post.scheduledAt)}</span>
                             )}
                           </div>
 
@@ -499,6 +399,43 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
             })}
           </div>
         </div>
+
+        {/* ─── Ideas & unscheduled items (no calendar cell) ─────── */}
+        {unscheduled.length > 0 && (
+          <section className="bg-white dark:bg-slate-900 border border-border rounded-2xl shadow-sm p-4 sm:p-5 space-y-3">
+            <div>
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" /> Ideas & unscheduled items ({unscheduled.length})
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Content ideas and drafts that have no posting date yet. Ideas you submit appear here.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {unscheduled.map((post) => {
+                const tone = approvalTone(post.approvalStatus);
+                const cfg = APPROVAL_CONFIG[post.approvalStatus ?? "PENDING"] ?? APPROVAL_CONFIG.PENDING;
+                return (
+                  <button
+                    key={post.id}
+                    type="button"
+                    onClick={() => setViewPost(post)}
+                    className={cn("text-left p-2.5 rounded-lg border text-xs transition-all hover:shadow-md", tone.tile)}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold truncate">{post.title || post.caption?.slice(0, 40) || "Untitled idea"}</span>
+                      <span className="shrink-0">{cfg.icon}</span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">
+                      <span>{post.platform} • {post.contentType || "POST"}</span>
+                      <span>{cfg.label}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </main>
 
       {/* ─── Calendar Dialogs ─── */}

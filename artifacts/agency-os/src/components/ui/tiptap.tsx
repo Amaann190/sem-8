@@ -1,4 +1,5 @@
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useEffect } from "react";
+import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Bold, Italic, Strikethrough, List, ListOrdered, Heading1, Heading2, Quote } from "lucide-react";
@@ -12,7 +13,7 @@ interface TiptapProps {
   className?: string;
 }
 
-const MenuBar = ({ editor }: { editor: any }) => {
+const MenuBar = ({ editor }: { editor: Editor | null }) => {
   if (!editor) {
     return null;
   }
@@ -81,6 +82,11 @@ const MenuBar = ({ editor }: { editor: any }) => {
   );
 };
 
+/** An editor with no text serialises as `<p></p>`; treat that and "" as the same empty value. */
+function isEmptyHtml(html: string): boolean {
+  return html.replace(/<p>\s*<\/p>/g, "").trim() === "";
+}
+
 export function TiptapEditor({ value, onChange, placeholder = "Start writing...", className }: TiptapProps) {
   const editor = useEditor({
     extensions: [
@@ -111,6 +117,16 @@ export function TiptapEditor({ value, onChange, placeholder = "Start writing..."
       },
     },
   });
+
+  // `value` is controlled from outside (a form reset, another record selected). Push it into the editor only when
+  // it really differs from what the editor already holds, so typing never resets the cursor.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const next = value ?? "";
+    const current = editor.getHTML();
+    if (next === current || (isEmptyHtml(next) && isEmptyHtml(current))) return;
+    editor.commands.setContent(next, { emitUpdate: false });
+  }, [value, editor]);
 
   return (
     <div className="w-full flex flex-col">

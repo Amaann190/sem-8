@@ -5,6 +5,9 @@ import {
   useCreateQuotation, useUpdateQuotation,
   useListClients, getListQuotationsQueryKey,
 } from "@workspace/api-client-react";
+import type { QuotationInput } from "@workspace/api-client-react";
+import { errorMessage } from "@/lib/api-fetch";
+import { CURRENCIES, currencyOptionLabel } from "@/lib/currencies";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -45,6 +48,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+type SavedLine = { itemName?: string | null; description?: string | null; hsnSac?: string | null; taxPercent?: unknown; qty?: unknown; unitPrice?: unknown };
+
 export function QuotationEditor({
   existing,
   onBack,
@@ -57,7 +62,7 @@ export function QuotationEditor({
   const { user } = useAuth();
   const qc = useQueryClient();
   const { data: clients } = useListClients(undefined, {
-    query: { enabled: canManageModule(user, "clients") } as any,
+    query: { enabled: canManageModule(user, "clients") } as never,
   });
 
   const createMutation = useCreateQuotation({
@@ -67,7 +72,7 @@ export function QuotationEditor({
         qc.invalidateQueries({ queryKey: getListQuotationsQueryKey() });
         onSaved();
       },
-      onError: () => toast.error("Failed to create quotation"),
+      onError: (err: unknown) => toast.error(errorMessage(err, "Failed to create quotation")),
     },
   });
 
@@ -78,7 +83,7 @@ export function QuotationEditor({
         qc.invalidateQueries({ queryKey: getListQuotationsQueryKey() });
         onSaved();
       },
-      onError: () => toast.error("Failed to update quotation"),
+      onError: (err: unknown) => toast.error(errorMessage(err, "Failed to update quotation")),
     },
   });
 
@@ -97,8 +102,8 @@ export function QuotationEditor({
     clientState: (existing?.clientState as string) ?? "",
     // The table column is `client_postal`
     clientPostalCode: ((existing?.clientPostal ?? existing?.clientPostalCode) as string) ?? "",
-    lineItems: Array.isArray(existing?.lineItems) && (existing!.lineItems as any[]).length > 0
-      ? (existing!.lineItems as any[]).map((l) => ({
+    lineItems: Array.isArray(existing?.lineItems) && (existing!.lineItems as SavedLine[]).length > 0
+      ? (existing!.lineItems as SavedLine[]).map((l) => ({
           itemName: l.itemName ?? l.description ?? "",
           description: l.itemName ? (l.description ?? "") : "",
           hsnSac: l.hsnSac ?? "",
@@ -180,7 +185,8 @@ export function QuotationEditor({
     // Totals are not sent: the server computes them from the items. Only fields the quotation
     // table really stores are sent (no title, no business* fields; postal code is `clientPostal`).
     const { clientPostalCode, ...rest } = values;
-    const payload = {
+    if (isPending) return;
+    const payload: QuotationInput = {
       ...rest,
       clientPostal: clientPostalCode,
       lineItems: values.lineItems.map((l) => ({
@@ -196,9 +202,9 @@ export function QuotationEditor({
     };
 
     if (existing?.id) {
-      updateMutation.mutate({ id: existing.id as string, data: payload as any });
+      updateMutation.mutate({ id: existing.id as string, data: payload });
     } else {
-      createMutation.mutate({ data: payload as any });
+      createMutation.mutate({ data: payload });
     }
   }
 
@@ -242,10 +248,11 @@ export function QuotationEditor({
                   <Select value={field.value} onValueChange={field.onChange}>
                     <SelectTrigger className="text-sm"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="INR">INR (₹)</SelectItem>
-                      <SelectItem value="USD">USD ($)</SelectItem>
-                      <SelectItem value="EUR">EUR (€)</SelectItem>
-                      <SelectItem value="GBP">GBP (£)</SelectItem>
+                      {CURRENCIES.map((c) => (
+
+                        <SelectItem key={c.code} value={c.code}>{currencyOptionLabel(c)}</SelectItem>
+
+                      ))}
                     </SelectContent>
                   </Select>
                 )}
@@ -269,12 +276,12 @@ export function QuotationEditor({
                     value={field.value}
                     onValueChange={(val: string) => {
                       field.onChange(val);
-                      const c = clients?.find((cl) => cl.id === val) as any;
+                      const c = clients?.find((cl) => cl.id === val);
                       if (c) {
                         if (c.phone) setValue("clientPhone", c.phone);
                         if (c.email) setValue("clientEmail", c.email);
                         if (c.gstin) setValue("clientGstin", c.gstin);
-                        if (c.billingAddress || c.address) setValue("clientAddress", c.billingAddress || c.address);
+                        if (c.billingAddress) setValue("clientAddress", c.billingAddress);
                         if (c.city) setValue("clientCity", c.city);
                         if (c.state) setValue("clientState", c.state);
                         if (c.postalCode) setValue("clientPostalCode", c.postalCode);

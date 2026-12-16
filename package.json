@@ -8,16 +8,17 @@
     "lib/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@workspace/api-zod && npm run build --workspace=@workspace/db && npm run build --workspace=@workspace/agency-os && npm run build --workspace=@workspace/api-server && node -e \"const fs=require('fs'); fs.mkdirSync('dist', {recursive: true}); fs.cpSync('artifacts/api-server/dist', 'dist', {recursive: true}); if (fs.existsSync('artifacts/agency-os/dist')) fs.cpSync('artifacts/agency-os/dist', 'dist/public', {recursive: true});\"",
+    "build": "npm run build --workspace=@workspace/api-zod && npm run build --workspace=@workspace/db && npm run build --workspace=@workspace/agency-os && npm run build --workspace=@workspace/api-server && node -e \"const fs=require('fs'); fs.mkdirSync('dist', {recursive: true}); fs.cpSync('artifacts/api-server/dist', 'dist', {recursive: true}); fs.cpSync('lib/db/drizzle', 'dist/drizzle', {recursive: true}); if (fs.existsSync('artifacts/agency-os/dist')) fs.cpSync('artifacts/agency-os/dist', 'dist/public', {recursive: true});\"",
     "start": "node scripts/start.mjs",
     "dev": "node scripts/start.mjs --dev",
     "lint": "npm run typecheck",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc -b lib/api-zod lib/db lib/money lib/api-client-react && npm run typecheck --workspace=@workspace/agency-os && npm run typecheck --workspace=@workspace/api-server",
+    "typecheck": "tsc -b lib/api-zod lib/db lib/money lib/permissions lib/api-client-react && npm run typecheck --workspace=@workspace/agency-os && npm run typecheck --workspace=@workspace/api-server",
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "db:dev": "node scripts/dev-db.mjs",
-    "db:push": "npm run push --workspace=@workspace/db"
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:generate": "npm run generate --workspace=@workspace/db"
   },
   "private": true,
   "devDependencies": {

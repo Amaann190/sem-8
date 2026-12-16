@@ -10,15 +10,26 @@ import {
   projectMilestonesTable,
 } from "@workspace/db/schema";
 import { eq, aliasedTable, sql, desc, asc, and, isNull } from "drizzle-orm";
+import { logger } from "../lib/logger";
+import { assertOneOf } from "../lib/stateMachine";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { sanitizeAndValidate } from "../lib/validation";
+import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission, requireAnyPermission, canManageProjectWorkspace, isManagerRole } from "../middleware/auth";
 import { NotificationService } from "../services/notificationService";
 
 const router = Router();
 
 const assignedUserTable = aliasedTable(usersTable, "assignedUser");
+
+/** True when the user is the project's assignee or one of its co-assignees / team members (matched by id). */
+function isAssignedToProject(project: any, userId: string): boolean {
+  if (!project || !userId) return false;
+  if (project.assignedTo && project.assignedTo === userId) return true;
+  if (Array.isArray(project.coAssignees) && project.coAssignees.includes(userId)) return true;
+  if (Array.isArray(project.teamMembers) && project.teamMembers.includes(userId)) return true;
+  return false;
+}
 
 function sanitizeProject(body: any, isUpdate = false) {
   const {
@@ -50,6 +61,7 @@ function sanitizeProject(body: any, isUpdate = false) {
 
   const result = sanitizeAndValidate(rest, {
     uuids: ["clientId", "assignedTo"],
+    numbers: ["completionPercentage"],
     dates: ["startDate", "dueDate", "endDate", "assignmentActionAt", "startedAt", "completedAt"],
     enums: {
       status: ["NOT_STARTED", "PLANNING", "IN_PROGRESS", "UNDER_REVIEW", "COMPLETED", "ON_HOLD", "CANCELLED"],
@@ -57,6 +69,12 @@ function sanitizeProject(body: any, isUpdate = false) {
       assignmentStatus: ["PENDING", "ACCEPTED", "REJECTED", "pending", "accepted", "rejected"],
     },
   });
+  if (result.completionPercentage !== undefined && result.completionPercentage !== null) {
+    const pct = result.completionPercentage;
+    if (!Number.isInteger(pct) || pct < 0 || pct > 100) {
+      throw createError("completionPercentage must be a whole number between 0 and 100", 400, undefined, "completionPercentage");
+    }
+  }
   if (rest.coAssignees !== undefined) {
     result.coAssignees = Array.isArray(rest.coAssignees) ? rest.coAssignees : [];
   }
@@ -157,12 +175,127 @@ router.post("/", requirePermission("projects.create"), asyncHandler(async (req, 
         actionUrl: `/projects/${row.id}`,
       });
     } catch (e) {
-      console.warn("Failed to create project creation notification:", e);
+      logger.warn({ err: e }, "Failed to create project creation notification");
     }
   }
 
   return res.status(201).json(row);
 }));
+
+// ─── Static routes: must be registered BEFORE "/:id" so they are not shadowed (5.2-1) ───
+
+// Get all subprojects across all projects
+router.get("/subprojects", requireAnyPermission("projects.view", "tasks.view", "tasks.create", "tasks.edit"), asyncHandler(async (req, res) => {
+  const projectId = typeof req.query.projectId === "string" ? req.query.projectId : undefined;
+  if (projectId && projectId !== "all" && projectId !== "none" && !isValidUUID(projectId)) {
+    throw createError("projectId must be a valid id", 400, undefined, "projectId");
+  }
+  const conditions = projectId && projectId !== "all" && projectId !== "none"
+    ? [eq(subprojectsTable.projectId, projectId)]
+    : [];
+
+  const subprojects = await db
+    .select({
+      id: subprojectsTable.id,
+      projectId: subprojectsTable.projectId,
+      projectName: projectsTable.name,
+      name: subprojectsTable.name,
+      status: subprojectsTable.status,
+      priority: subprojectsTable.priority,
+      description: subprojectsTable.description,
+      objective: subprojectsTable.objective,
+      requirements: subprojectsTable.requirements,
+      deliverables: subprojectsTable.deliverables,
+      notes: subprojectsTable.notes,
+      startDate: subprojectsTable.startDate,
+      dueDate: subprojectsTable.dueDate,
+      assignedTo: subprojectsTable.assignedTo,
+      assignedEmployeeName: assignedUserTable.name,
+      createdAt: subprojectsTable.createdAt,
+      updatedAt: subprojectsTable.updatedAt,
+      createdBy: subprojectsTable.createdBy,
+    })
+    .from(subprojectsTable)
+    .leftJoin(projectsTable, eq(subprojectsTable.projectId, projectsTable.id))
+    .leftJoin(assignedUserTable, eq(subprojectsTable.assignedTo, assignedUserTable.id))
+    .where(conditions.length > 0 ? conditions[0] : undefined);
+
+  return res.json(subprojects);
+}));
+
+// Get all project requests (for Admins / Managers) or filtered
+router.get("/requests/all", requirePermission("projects.view"), asyncHandler(async (req, res) => {
+  const requesterId = (req as any).userId;
+  const isPrivileged = canManageProjectWorkspace(
+    (req as any).userSystemRole,
+    (req as any).userConfiguredModules,
+  );
+
+  const requesterUserTable = aliasedTable(usersTable, "requesterUser");
+
+  let query = db
+    .select({
+      id: projectRequestsTable.id,
+      projectId: projectRequestsTable.projectId,
+      projectName: projectsTable.name,
+      requestedBy: projectRequestsTable.requestedBy,
+      requesterName: requesterUserTable.name,
+      requesterEmail: requesterUserTable.email,
+      requestType: projectRequestsTable.requestType,
+      title: projectRequestsTable.title,
+      description: projectRequestsTable.description,
+      status: projectRequestsTable.status,
+      adminNotes: projectRequestsTable.adminNotes,
+      createdAt: projectRequestsTable.createdAt,
+      updatedAt: projectRequestsTable.updatedAt,
+    })
+    .from(projectRequestsTable)
+    .innerJoin(projectsTable, eq(projectRequestsTable.projectId, projectsTable.id))
+    .innerJoin(requesterUserTable, eq(projectRequestsTable.requestedBy, requesterUserTable.id));
+
+  let requests;
+  if (isPrivileged) {
+    requests = await query;
+  } else {
+    requests = await query.where(eq(projectRequestsTable.requestedBy, requesterId));
+  }
+
+  return res.json(requests);
+}));
+
+// Approve or Reject a project request (Admin or Super Admin only)
+router.patch("/requests/:requestId/status", requirePermission("projects.view"), asyncHandler(async (req, res) => {
+  const { requestId } = req.params;
+  const { status, adminNotes } = req.body || {};
+  const systemRole = (req as any).userSystemRole;
+  const isPrivileged = canManageProjectWorkspace(systemRole, (req as any).userConfiguredModules);
+
+  if (!isPrivileged) {
+    throw createError("Forbidden: Only administrators can approve or reject project requests", 403);
+  }
+
+  if (!["APPROVED", "REJECTED"].includes(status)) {
+    throw createError("Status must be APPROVED or REJECTED", 400);
+  }
+  if (!isValidUUID(requestId as string)) throw createError("Invalid request id", 400, undefined, "requestId");
+
+  const [existing] = await db.select().from(projectRequestsTable).where(eq(projectRequestsTable.id, requestId as string));
+  if (!existing) throw createError("Project request not found", 404);
+
+  const [updated] = await db
+    .update(projectRequestsTable)
+    .set({
+      status,
+      adminNotes: adminNotes || null,
+      updatedAt: new Date(),
+    })
+    .where(eq(projectRequestsTable.id, requestId as string))
+    .returning();
+
+  return res.json(updated);
+}));
+
+// ─── Parameterised project routes ───
 
 router.get("/:id", requirePermission("projects.view"), asyncHandler(async (req, res) => {
   const [row] = await db
@@ -230,13 +363,9 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
       throw createError("Forbidden: Employees cannot directly edit project metadata (client, assigned employee, due dates).", 403);
     }
 
-    const [updaterUserCheck] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, requesterId));
-    const isAssigned =
-      !project.assignedTo ||
-      project.assignedTo === requesterId ||
-      (updaterUserCheck?.name && project.assignedTo.toLowerCase() === updaterUserCheck.name.toLowerCase()) ||
-      (Array.isArray((project as any).coAssignees) && (project as any).coAssignees.includes(requesterId)) ||
-      (Array.isArray((project as any).teamMembers) && (project as any).teamMembers.includes(requesterId));
+    // Employees may only touch projects they are assigned to (or co-assigned on). An unassigned project is not
+    // editable by an employee, and the assignee is matched by user id only (never by display name).
+    const isAssigned = isAssignedToProject(project, requesterId);
 
     if (!isAssigned) {
       throw createError("Forbidden: You are not assigned to this project.", 403);
@@ -572,7 +701,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
       }
     }
   } catch (e) {
-    console.warn("Error sending project notification:", e);
+    logger.warn({ err: e }, "Error sending project notification");
   }
 
   return res.json(row);
@@ -588,13 +717,9 @@ router.post("/:id/complete", requirePermission("projects.edit"), asyncHandler(as
   const isPrivileged = canManageProjectWorkspace(systemRole, (req as any).userConfiguredModules, userRoleText) || isManagerRole(userRoleText);
 
   if (!isPrivileged) {
-    const [updaterUserCheck] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, requesterId));
-    const isAssigned =
-      !project.assignedTo ||
-      project.assignedTo === requesterId ||
-      (updaterUserCheck?.name && project.assignedTo.toLowerCase() === updaterUserCheck.name.toLowerCase()) ||
-      (Array.isArray((project as any).coAssignees) && (project as any).coAssignees.includes(requesterId)) ||
-      (Array.isArray((project as any).teamMembers) && (project as any).teamMembers.includes(requesterId));
+    // Employees may only touch projects they are assigned to (or co-assigned on). An unassigned project is not
+    // editable by an employee, and the assignee is matched by user id only (never by display name).
+    const isAssigned = isAssignedToProject(project, requesterId);
 
     if (!isAssigned) {
       throw createError("Forbidden: You are not assigned to this project.", 403);
@@ -643,7 +768,7 @@ router.post("/:id/complete", requirePermission("projects.edit"), asyncHandler(as
       actionUrl: `/projects/${row.id}`,
     });
   } catch (e) {
-    console.warn("Error sending project completed notification:", e);
+    logger.warn({ err: e }, "Error sending project completed notification");
   }
 
   return res.json(row);
@@ -692,7 +817,7 @@ router.delete("/:id", requirePermission("projects.delete"), asyncHandler(async (
         });
       }
     } catch (e) {
-      console.warn("Failed to send project deletion notification:", e);
+      logger.warn({ err: e }, "Failed to send project deletion notification");
     }
   }
 
@@ -722,42 +847,6 @@ function sanitizeSubproject(body: any, isUpdate = false) {
     },
   });
 }
-
-// Get all subprojects across all projects
-router.get("/subprojects", requireAnyPermission("projects.view", "tasks.view", "tasks.create", "tasks.edit"), asyncHandler(async (req, res) => {
-  const { projectId } = req.query as { projectId?: string };
-  const conditions = projectId && projectId !== "all" && projectId !== "none"
-    ? [eq(subprojectsTable.projectId, projectId)]
-    : [];
-
-  const subprojects = await db
-    .select({
-      id: subprojectsTable.id,
-      projectId: subprojectsTable.projectId,
-      projectName: projectsTable.name,
-      name: subprojectsTable.name,
-      status: subprojectsTable.status,
-      priority: subprojectsTable.priority,
-      description: subprojectsTable.description,
-      objective: subprojectsTable.objective,
-      requirements: subprojectsTable.requirements,
-      deliverables: subprojectsTable.deliverables,
-      notes: subprojectsTable.notes,
-      startDate: subprojectsTable.startDate,
-      dueDate: subprojectsTable.dueDate,
-      assignedTo: subprojectsTable.assignedTo,
-      assignedEmployeeName: assignedUserTable.name,
-      createdAt: subprojectsTable.createdAt,
-      updatedAt: subprojectsTable.updatedAt,
-      createdBy: subprojectsTable.createdBy,
-    })
-    .from(subprojectsTable)
-    .leftJoin(projectsTable, eq(subprojectsTable.projectId, projectsTable.id))
-    .leftJoin(assignedUserTable, eq(subprojectsTable.assignedTo, assignedUserTable.id))
-    .where(conditions.length > 0 ? conditions[0] : undefined);
-
-  return res.json(subprojects);
-}));
 
 // Get subprojects for a project
 router.get("/:id/subprojects", requireAnyPermission("projects.view", "tasks.view", "tasks.create", "tasks.edit"), asyncHandler(async (req, res) => {
@@ -815,18 +904,20 @@ router.post("/:id/subprojects", requirePermission("projects.create"), asyncHandl
 
 // Update subproject
 router.patch("/:projectId/subprojects/:subprojectId", requirePermission("projects.edit"), asyncHandler(async (req, res) => {
-  const { subprojectId } = req.params;
-  const { id: _id, createdAt: _ts, ...body } = req.body;
+  const { subprojectId, projectId } = req.params;
+  const { id: _id, createdAt: _ts, projectId: _pid, ...body } = req.body || {};
   const sanitized = sanitizeSubproject(body, true);
   const requesterId = (req as any).userId;
 
-  const [existing] = await db.select().from(subprojectsTable).where(eq(subprojectsTable.id, subprojectId as string));
+  // The subproject must belong to the project in the URL.
+  const scope = and(eq(subprojectsTable.id, subprojectId as string), eq(subprojectsTable.projectId, projectId as string));
+  const [existing] = await db.select().from(subprojectsTable).where(scope);
   if (!existing) throw createError("Subproject not found", 404);
 
   const [row] = await db
     .update(subprojectsTable)
     .set({ ...sanitized, updatedBy: requesterId, updatedAt: new Date() })
-    .where(eq(subprojectsTable.id, subprojectId as string))
+    .where(scope)
     .returning();
 
   return res.json(row);
@@ -834,12 +925,13 @@ router.patch("/:projectId/subprojects/:subprojectId", requirePermission("project
 
 // Delete subproject
 router.delete("/:projectId/subprojects/:subprojectId", requirePermission("projects.delete"), asyncHandler(async (req, res) => {
-  const { subprojectId } = req.params;
+  const { subprojectId, projectId } = req.params;
 
-  const [existing] = await db.select().from(subprojectsTable).where(eq(subprojectsTable.id, subprojectId as string));
+  const scope = and(eq(subprojectsTable.id, subprojectId as string), eq(subprojectsTable.projectId, projectId as string));
+  const [existing] = await db.select().from(subprojectsTable).where(scope);
   if (!existing) throw createError("Subproject not found", 404);
 
-  await db.delete(subprojectsTable).where(eq(subprojectsTable.id, subprojectId as string));
+  await db.delete(subprojectsTable).where(scope);
 
   return res.status(204).send();
 }));
@@ -848,13 +940,41 @@ router.delete("/:projectId/subprojects/:subprojectId", requirePermission("projec
 // PROJECT MILESTONES (PROGRESS & DELIVERABLE GATES)
 // ==========================================
 
+const MILESTONE_STATUSES = ["PENDING", "IN_PROGRESS", "COMPLETED"] as const;
+
+/** Loads the project a milestone/sub-resource hangs off: 400 on a malformed id, 404 when it does not exist. */
+async function loadProjectOr404(projectId: string) {
+  if (!isValidUUID(projectId)) throw createError("Invalid project id", 400, undefined, "projectId");
+  const [project] = await db.select().from(projectsTable).where(eq(projectsTable.id, projectId));
+  if (!project) throw createError("Project not found", 404);
+  return project;
+}
+
+/** Managers/admins may edit any project; everyone else only a project they are assigned to (never an unassigned one). */
+function assertCanEditProject(req: any, project: any) {
+  const privileged =
+    canManageProjectWorkspace(req.userSystemRole, req.userConfiguredModules, req.userRoleText) ||
+    isManagerRole(req.userRoleText);
+  if (privileged) return;
+  if (!isAssignedToProject(project, req.userId)) {
+    throw createError("Forbidden: You are not assigned to this project.", 403);
+  }
+}
+
+function parseOptionalDate(value: unknown, field: string): Date | null {
+  if (value === undefined || value === null || value === "") return null;
+  const d = new Date(value as any);
+  if (isNaN(d.getTime())) throw createError(`Invalid date for field: ${field}`, 400, undefined, field);
+  return d;
+}
+
 // GET /api/projects/:id/milestones — get milestones for project
 router.get("/:id/milestones", requirePermission("projects.view"), asyncHandler(async (req, res) => {
-  const projectId = req.params.id as string;
+  const project = await loadProjectOr404(req.params.id as string);
   const rows = await db
     .select()
     .from(projectMilestonesTable)
-    .where(eq(projectMilestonesTable.projectId, projectId))
+    .where(eq(projectMilestonesTable.projectId, project.id))
     .orderBy(asc(projectMilestonesTable.orderIndex), asc(projectMilestonesTable.createdAt));
 
   return res.json(rows);
@@ -862,21 +982,24 @@ router.get("/:id/milestones", requirePermission("projects.view"), asyncHandler(a
 
 // POST /api/projects/:id/milestones — create milestone
 router.post("/:id/milestones", requirePermission("projects.edit"), asyncHandler(async (req, res) => {
-  const projectId = req.params.id as string;
+  const project = await loadProjectOr404(req.params.id as string);
+  assertCanEditProject(req, project);
   const { title, description, dueDate, orderIndex = 0 } = req.body || {};
 
   if (!title || typeof title !== "string" || !title.trim()) {
-    throw createError("Milestone title is required", 400);
+    throw createError("Milestone title is required", 400, undefined, "title");
   }
+  const order = Number(orderIndex);
+  if (!Number.isInteger(order)) throw createError("orderIndex must be a whole number", 400, undefined, "orderIndex");
 
   const [milestone] = await db
     .insert(projectMilestonesTable)
     .values({
-      projectId,
+      projectId: project.id,
       title: title.trim(),
       description: description || null,
-      dueDate: dueDate ? new Date(dueDate) : null,
-      orderIndex: Number(orderIndex) || 0,
+      dueDate: parseOptionalDate(dueDate, "dueDate"),
+      orderIndex: order,
       status: "PENDING",
     })
     .returning();
@@ -886,23 +1009,32 @@ router.post("/:id/milestones", requirePermission("projects.edit"), asyncHandler(
 
 // PATCH /api/projects/:projectId/milestones/:milestoneId — update milestone
 router.patch("/:projectId/milestones/:milestoneId", requirePermission("projects.edit"), asyncHandler(async (req, res) => {
+  const project = await loadProjectOr404(req.params.projectId as string);
+  assertCanEditProject(req, project);
   const milestoneId = req.params.milestoneId as string;
+  if (!isValidUUID(milestoneId)) throw createError("Invalid milestone id", 400, undefined, "milestoneId");
   const { title, description, dueDate, status, orderIndex } = req.body || {};
 
-  const completedAt = status === "COMPLETED" ? new Date() : null;
+  if (title !== undefined && (typeof title !== "string" || !title.trim())) {
+    throw createError("Milestone title cannot be empty", 400, undefined, "title");
+  }
+  if (status !== undefined) assertOneOf(status, MILESTONE_STATUSES, "status");
+  if (orderIndex !== undefined && !Number.isInteger(Number(orderIndex))) {
+    throw createError("orderIndex must be a whole number", 400, undefined, "orderIndex");
+  }
+  const parsedDue = dueDate !== undefined ? parseOptionalDate(dueDate, "dueDate") : undefined;
 
   const [updated] = await db
     .update(projectMilestonesTable)
     .set({
       ...(title !== undefined && { title: title.trim() }),
       ...(description !== undefined && { description }),
-      ...(dueDate !== undefined && { dueDate: dueDate ? new Date(dueDate) : null }),
-      ...(status !== undefined && { status }),
-      ...(status !== undefined && { completedAt }),
+      ...(parsedDue !== undefined && { dueDate: parsedDue }),
+      ...(status !== undefined && { status, completedAt: status === "COMPLETED" ? new Date() : null }),
       ...(orderIndex !== undefined && { orderIndex: Number(orderIndex) }),
       updatedAt: new Date(),
     })
-    .where(eq(projectMilestonesTable.id, milestoneId))
+    .where(and(eq(projectMilestonesTable.id, milestoneId), eq(projectMilestonesTable.projectId, project.id)))
     .returning();
 
   if (!updated) throw createError("Milestone not found", 404);
@@ -911,10 +1043,13 @@ router.patch("/:projectId/milestones/:milestoneId", requirePermission("projects.
 
 // DELETE /api/projects/:projectId/milestones/:milestoneId — delete milestone
 router.delete("/:projectId/milestones/:milestoneId", requirePermission("projects.edit"), asyncHandler(async (req, res) => {
+  const project = await loadProjectOr404(req.params.projectId as string);
+  assertCanEditProject(req, project);
   const milestoneId = req.params.milestoneId as string;
+  if (!isValidUUID(milestoneId)) throw createError("Invalid milestone id", 400, undefined, "milestoneId");
   const [deleted] = await db
     .delete(projectMilestonesTable)
-    .where(eq(projectMilestonesTable.id, milestoneId))
+    .where(and(eq(projectMilestonesTable.id, milestoneId), eq(projectMilestonesTable.projectId, project.id)))
     .returning({ id: projectMilestonesTable.id });
 
   if (!deleted) throw createError("Milestone not found", 404);
@@ -924,46 +1059,6 @@ router.delete("/:projectId/milestones/:milestoneId", requirePermission("projects
 // ==========================================
 // PROJECT REQUEST FEATURE (RESOURCE/MODIFICATION REQUESTS)
 // ==========================================
-
-// Get all project requests (for Admins / Managers) or filtered
-router.get("/requests/all", requirePermission("projects.view"), asyncHandler(async (req, res) => {
-  const requesterId = (req as any).userId;
-  const isPrivileged = canManageProjectWorkspace(
-    (req as any).userSystemRole,
-    (req as any).userConfiguredModules,
-  );
-
-  const requesterUserTable = aliasedTable(usersTable, "requesterUser");
-
-  let query = db
-    .select({
-      id: projectRequestsTable.id,
-      projectId: projectRequestsTable.projectId,
-      projectName: projectsTable.name,
-      requestedBy: projectRequestsTable.requestedBy,
-      requesterName: requesterUserTable.name,
-      requesterEmail: requesterUserTable.email,
-      requestType: projectRequestsTable.requestType,
-      title: projectRequestsTable.title,
-      description: projectRequestsTable.description,
-      status: projectRequestsTable.status,
-      adminNotes: projectRequestsTable.adminNotes,
-      createdAt: projectRequestsTable.createdAt,
-      updatedAt: projectRequestsTable.updatedAt,
-    })
-    .from(projectRequestsTable)
-    .innerJoin(projectsTable, eq(projectRequestsTable.projectId, projectsTable.id))
-    .innerJoin(requesterUserTable, eq(projectRequestsTable.requestedBy, requesterUserTable.id));
-
-  let requests;
-  if (isPrivileged) {
-    requests = await query;
-  } else {
-    requests = await query.where(eq(projectRequestsTable.requestedBy, requesterId));
-  }
-
-  return res.json(requests);
-}));
 
 // Submit project request (Employee or Admin)
 router.post("/:id/requests", requirePermission("projects.view"), asyncHandler(async (req, res) => {
@@ -1001,7 +1096,7 @@ router.post("/:id/requests", requirePermission("projects.view"), asyncHandler(as
     action: "PROJECT_REQUEST",
     actionUrl: `/projects?tab=requests`,
     createdBy: requesterId,
-  }).catch(() => {});
+  }).catch((e) => logger.warn({ err: e }, "Failed to send project request notification"));
 
   return res.status(201).json(newRequest);
 }));
@@ -1009,6 +1104,7 @@ router.post("/:id/requests", requirePermission("projects.view"), asyncHandler(as
 // Get requests for a specific project
 router.get("/:id/requests", requirePermission("projects.view"), asyncHandler(async (req, res) => {
   const projectId = req.params.id as string;
+  await loadProjectOr404(projectId);
   const requesterUserTable = aliasedTable(usersTable, "requesterUser");
 
   const requests = await db
@@ -1030,37 +1126,6 @@ router.get("/:id/requests", requirePermission("projects.view"), asyncHandler(asy
     .where(eq(projectRequestsTable.projectId, projectId));
 
   return res.json(requests);
-}));
-
-// Approve or Reject a project request (Admin or Super Admin only)
-router.patch("/requests/:requestId/status", requirePermission("projects.view"), asyncHandler(async (req, res) => {
-  const { requestId } = req.params;
-  const { status, adminNotes } = req.body || {};
-  const systemRole = (req as any).userSystemRole;
-  const isPrivileged = canManageProjectWorkspace(systemRole, (req as any).userConfiguredModules);
-
-  if (!isPrivileged) {
-    throw createError("Forbidden: Only administrators can approve or reject project requests", 403);
-  }
-
-  if (!["APPROVED", "REJECTED"].includes(status)) {
-    throw createError("Status must be APPROVED or REJECTED", 400);
-  }
-
-  const [existing] = await db.select().from(projectRequestsTable).where(eq(projectRequestsTable.id, requestId as string));
-  if (!existing) throw createError("Project request not found", 404);
-
-  const [updated] = await db
-    .update(projectRequestsTable)
-    .set({
-      status,
-      adminNotes: adminNotes || null,
-      updatedAt: new Date(),
-    })
-    .where(eq(projectRequestsTable.id, requestId as string))
-    .returning();
-
-  return res.json(updated);
 }));
 
 export default router;

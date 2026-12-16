@@ -1,3 +1,4 @@
+import { downloadBlob } from "@/lib/download";
 import ExcelJS from "exceljs";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
@@ -60,12 +61,7 @@ async function downloadWorkbook(sheets: SheetDef[], filename: string) {
     worksheet.autoFilter = { from: "A1", to: `${String.fromCharCode(65 + Math.min(sheet.headers.length - 1, 25))}1` };
   }
   const buffer = await workbook.xlsx.writeBuffer();
-  const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename);
 }
 
 function downloadSingle(sheetDef: SheetDef) {
@@ -149,7 +145,7 @@ function ExportCard({ sheet }: { sheet: SheetDef }) {
 export default function ExcelReportsPage() {
   const { user } = useAuth();
   const canViewFinance = canManageModule(user, "finance");
-  const { data: invoices, isLoading: loadInv } = useListInvoices({ query: { enabled: canViewFinance } as any });
+  const { data: invoices, isLoading: loadInv } = useListInvoices(undefined, { query: { enabled: canViewFinance } as any });
   const { data: quotations, isLoading: loadQt } = useListQuotations({ query: { enabled: canViewFinance } as any });
   const { data: purchaseOrders, isLoading: loadPO } = useListPurchaseOrders({ query: { enabled: canViewFinance } as any });
   const { data: proposals, isLoading: loadProp } = useListProposals({ query: { enabled: canViewFinance } as any });

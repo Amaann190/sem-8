@@ -1,10 +1,10 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   useListClients, useCreateClient, useUpdateClient, useDeleteClient, useListUsers,
-  getListClientsQueryKey,
+  getListClientsQueryKey, getListUsersQueryKey,
 } from "@workspace/api-client-react";
-import type { ClientInput } from "@workspace/api-client-react";
+import type { Client, ClientInput } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { toast } from "sonner";
@@ -23,24 +23,19 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { WriteWithAI } from "@/components/common/WriteWithAI";
 import { useForm, Controller } from "react-hook-form";
-import { Plus, Phone, Mail, Building2, Trash2, Pencil, Users, AlertTriangle, HeartHandshake, PauseCircle, PlayCircle, RefreshCw, Calendar, Clock, DollarSign } from "lucide-react";
+import { Plus, Phone, Mail, Building2, Trash2, Pencil, Users, AlertTriangle, HeartHandshake, PauseCircle, PlayCircle, Calendar, Clock } from "lucide-react";
 import { SearchBar } from "@/components/common/SearchBar";
 import { cn, extractClientFields } from "@/lib/utils";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
-import { authHeaders } from "@/components/invoices/invoice-helpers";
+import { apiJson } from "@/lib/api-fetch";
+import { serverMessage } from "@/lib/server-error";
+import { clientCategoryLabel } from "@/components/clients/client-labels";
 
 const HEALTH_MAP: Record<string, { label: string; className: string }> = {
   GREEN: { label: "Healthy", className: "bg-emerald-100 text-emerald-700 border-emerald-200" },
   YELLOW: { label: "At Risk", className: "bg-amber-100 text-amber-700 border-amber-200" },
   RED: { label: "Critical", className: "bg-rose-100 text-rose-700 border-rose-200" },
-};
-
-const CATEGORY_MAP: Record<string, string> = {
-  RETAINER: "Retainer",
-  ONE_TIME: "One-Time",
-  LEAD: "Lead",
-  CHURNED: "Churned",
 };
 
 const CONTRACT_STATUS_MAP: Record<string, { label: string; className: string }> = {
@@ -56,6 +51,25 @@ const PAYMENT_BEHAVIOR_MAP: Record<string, { label: string; className: string }>
   FREQUENT_DELAYED:  { label: "Frequent Delayer",    className: "text-rose-700 bg-rose-50 border-rose-200" },
 };
 
+interface ClientFormValues {
+  companyName: string;
+  contactPerson: string;
+  phone: string;
+  email: string;
+  category: string;
+  health: string;
+  serviceType: string;
+  platforms: string;
+  targetAudience: string;
+  notes: string;
+  assignedTo: string;
+}
+
+const EMPTY_CLIENT_FORM: ClientFormValues = {
+  companyName: "", contactPerson: "", phone: "", email: "", category: "RETAINER", health: "GREEN",
+  serviceType: "Social Media", platforms: "", targetAudience: "", notes: "", assignedTo: "",
+};
+
 export default function ClientsPage() {
   const { user } = useAuth();
   const isAdmin = canManageModule(user, "clients");
@@ -65,52 +79,55 @@ export default function ClientsPage() {
   const [health, setHealth] = useState("ALL");
   const [contractFilter, setContractFilter] = useState("ALL");
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editClientState, setEditClient] = useState<{ id: string } & ClientInput | null>(null);
-  const [serviceType, setServiceType] = useState("SOCIAL_MEDIA");
+  const [editClientState, setEditClient] = useState<Client | null>(null);
 
   // Contract Lifecycle Dialog state
   const [closeDialogOpen, setCloseDialogOpen] = useState(false);
-  const [closeTargetClient, setCloseTargetClient] = useState<any>(null);
+  const [closeTargetClient, setCloseTargetClient] = useState<Client | null>(null);
+  const [contractBusy, setContractBusy] = useState(false);
   const [closeAction, setCloseAction] = useState<"PAUSE" | "CLOSE">("PAUSE");
   const [closeReason, setCloseReason] = useState("Budget Freeze");
   const [targetRevivalDate, setTargetRevivalDate] = useState("");
   const [contractNotes, setContractNotes] = useState("");
 
   const handleCloseContract = async () => {
-    if (!closeTargetClient) return;
+    if (!closeTargetClient || contractBusy) return;
+    setContractBusy(true);
     try {
-      const res = await fetch(`/api/clients/${closeTargetClient.id}/close-contract`, {
+      await apiJson(`/api/clients/${closeTargetClient.id}/close-contract`, {
         method: "POST",
-        headers: authHeaders(true),
-        body: JSON.stringify({
+        body: {
           action: closeAction,
           reason: closeReason,
           targetRevivalDate: targetRevivalDate || undefined,
           notes: contractNotes || undefined,
-        }),
+        },
       });
-      if (!res.ok) throw new Error();
       toast.success(closeAction === "PAUSE" ? "Client contract paused" : "Client contract closed (preserved for future revival)");
       setCloseDialogOpen(false);
       setCloseTargetClient(null);
       qc.invalidateQueries({ queryKey: getListClientsQueryKey() });
-    } catch {
-      toast.error("Failed to update contract status");
+    } catch (err) {
+      toast.error(serverMessage(err, "Failed to update contract status"));
+    } finally {
+      setContractBusy(false);
     }
   };
 
-  const handleReviveClient = async (client: any) => {
+  const handleReviveClient = async (client: Client) => {
+    if (contractBusy) return;
+    setContractBusy(true);
     try {
-      const res = await fetch(`/api/clients/${client.id}/revive`, {
+      await apiJson(`/api/clients/${client.id}/revive`, {
         method: "POST",
-        headers: authHeaders(true),
-        body: JSON.stringify({ notes: "Revived from dashboard" }),
+        body: { notes: "Revived from dashboard" },
       });
-      if (!res.ok) throw new Error();
       toast.success(`Client ${client.companyName} revived and restored to Active!`);
       qc.invalidateQueries({ queryKey: getListClientsQueryKey() });
-    } catch {
-      toast.error("Failed to revive client");
+    } catch (err) {
+      toast.error(serverMessage(err, "Failed to revive client"));
+    } finally {
+      setContractBusy(false);
     }
   };
 
@@ -119,10 +136,10 @@ export default function ClientsPage() {
     category: category !== "ALL" ? category : undefined,
   });
   const { data: users } = useListUsers({
-    query: { enabled: canManageModule(user, "team") } as any,
+    query: { enabled: canManageModule(user, "team"), queryKey: getListUsersQueryKey() },
   });
 
-  const editClient = editClientState ? (clients ?? []).find((c) => c.id === editClientState.id) as any || editClientState : null;
+  const editClient: Client | null = editClientState ? (clients ?? []).find((c) => c.id === editClientState.id) ?? editClientState : null;
 
   const createMutation = useCreateClient({
     mutation: {
@@ -131,7 +148,7 @@ export default function ClientsPage() {
         qc.invalidateQueries({ queryKey: getListClientsQueryKey() });
         setDialogOpen(false);
       },
-      onError: () => toast.error("Failed to create client"),
+      onError: (err: unknown) => toast.error(serverMessage(err, "Failed to create client")),
     },
   });
 
@@ -143,7 +160,7 @@ export default function ClientsPage() {
         setDialogOpen(false);
         setEditClient(null);
       },
-      onError: () => toast.error("Failed to update client"),
+      onError: (err: unknown) => toast.error(serverMessage(err, "Failed to update client")),
     },
   });
 
@@ -154,33 +171,21 @@ export default function ClientsPage() {
         toast.success("Client deleted");
         qc.invalidateQueries({ queryKey: getListClientsQueryKey() });
       },
-      onError: () => toast.error("Failed to delete client"),
+      onError: (err: unknown) => toast.error(serverMessage(err, "Failed to delete client")),
     },
   });
 
-  const { register, handleSubmit, control, reset, setValue, formState: { errors } } = useForm<any>({
-    defaultValues: { companyName: "", category: "RETAINER", health: "GREEN", notes: "" },
+  const { register, handleSubmit, control, reset, setValue, formState: { errors } } = useForm<ClientFormValues>({
+    defaultValues: EMPTY_CLIENT_FORM,
   });
 
   const openAdd = () => {
-    reset({
-      companyName: "",
-      contactPerson: "",
-      phone: "",
-      email: "",
-      category: "RETAINER",
-      health: "GREEN",
-      serviceType: "Social Media",
-      platforms: "",
-      targetAudience: "",
-      notes: "",
-      assignedTo: "",
-    });
+    reset(EMPTY_CLIENT_FORM);
     setEditClient(null);
     setDialogOpen(true);
   };
 
-  const openEdit = (c: any) => {
+  const openEdit = (c: Client) => {
     setEditClient(c);
     const parsed = extractClientFields(c);
     reset({
@@ -199,25 +204,22 @@ export default function ClientsPage() {
     setDialogOpen(true);
   };
 
-  const handleFileUpload = (e: any) => {
-    if (e.target.files.length > 0) {
-      toast.success(`Uploaded ${e.target.files.length} file(s) securely.`);
-    }
-  };
-
-  const onSubmit = (data: any) => {
-    const payload: ClientInput & { assignedTo?: string; serviceType?: string; platforms?: string; targetAudience?: string } = {
-      companyName: data.companyName,
-      contactPerson: data.contactPerson || undefined,
-      phone: data.phone || undefined,
-      email: data.email || undefined,
+  const onSubmit = (data: ClientFormValues) => {
+    const clearing = Boolean(editClient);
+    // Optional fields: empty string means "clear" when editing (null) and "not provided" when creating.
+    const opt = (v: string): string | null | undefined => (v?.trim() ? v.trim() : clearing ? null : undefined);
+    const payload: ClientInput = {
+      companyName: data.companyName.trim(),
+      contactPerson: opt(data.contactPerson),
+      phone: opt(data.phone),
+      email: opt(data.email),
       category: data.category,
       health: data.health || "GREEN",
-      serviceType: data.serviceType || undefined,
-      platforms: data.platforms || undefined,
-      targetAudience: data.targetAudience || undefined,
-      notes: data.notes || undefined,
-      assignedTo: (data.assignedTo && data.assignedTo !== "UNASSIGNED") ? data.assignedTo : undefined,
+      serviceType: opt(data.serviceType),
+      platforms: opt(data.platforms),
+      targetAudience: opt(data.targetAudience),
+      notes: opt(data.notes),
+      assignedTo: data.assignedTo && data.assignedTo !== "UNASSIGNED" ? data.assignedTo : clearing ? null : undefined,
     };
 
     if (editClient) {
@@ -227,7 +229,7 @@ export default function ClientsPage() {
     }
   };
 
-  const filtered = (clients ?? []).filter((c: any) => {
+  const filtered = (clients ?? []).filter((c) => {
     if (health !== "ALL" && c.health !== health) return false;
     const st = c.status || "ACTIVE";
     if (contractFilter === "ACTIVE" && st !== "ACTIVE") return false;
@@ -237,10 +239,10 @@ export default function ClientsPage() {
     return true;
   });
 
-  const totalActive    = (clients ?? []).filter((c: any) => !c.status || c.status === "ACTIVE").length;
-  const totalPaused    = (clients ?? []).filter((c: any) => c.status === "CONTRACT_PAUSED").length;
-  const totalClosed    = (clients ?? []).filter((c: any) => c.status === "CONTRACT_CLOSED").length;
-  const totalRevival   = (clients ?? []).filter((c: any) => (c.status === "CONTRACT_PAUSED" || c.status === "CONTRACT_CLOSED") && Boolean(c.targetRevivalDate)).length;
+  const totalActive    = (clients ?? []).filter((c) => !c.status || c.status === "ACTIVE").length;
+  const totalPaused    = (clients ?? []).filter((c) => c.status === "CONTRACT_PAUSED").length;
+  const totalClosed    = (clients ?? []).filter((c) => c.status === "CONTRACT_CLOSED").length;
+  const totalRevival   = (clients ?? []).filter((c) => (c.status === "CONTRACT_PAUSED" || c.status === "CONTRACT_CLOSED") && Boolean(c.targetRevivalDate)).length;
 
   const statChips = [
     { label: "Total Clients",     value: clients?.length ?? 0, accent: "border-l-primary",      icon: <Building2 className="h-4 w-4" /> },
@@ -344,7 +346,9 @@ export default function ClientsPage() {
             <SelectItem value="ALL">All Billings</SelectItem>
             <SelectItem value="RETAINER">Retainer</SelectItem>
             <SelectItem value="ONE_TIME">One-Time</SelectItem>
+            <SelectItem value="PARTNER">Partner</SelectItem>
             <SelectItem value="LEAD">Lead</SelectItem>
+            <SelectItem value="INACTIVE">Inactive</SelectItem>
             <SelectItem value="CHURNED">Churned</SelectItem>
           </SelectContent>
         </Select>
@@ -425,13 +429,14 @@ export default function ClientsPage() {
                     </div>
                     {isAdmin && (
                       <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                        {(c as any).status === "CONTRACT_PAUSED" || (c as any).status === "CONTRACT_CLOSED" ? (
+                        {c.status === "CONTRACT_PAUSED" || c.status === "CONTRACT_CLOSED" ? (
                           <Button
                             size="sm"
                             variant="outline"
                             className="h-7 text-xs gap-1 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
                             title="Revive Client Contract"
                             onClick={() => handleReviveClient(c)}
+                            disabled={contractBusy}
                           >
                             <PlayCircle className="h-3.5 w-3.5" /> Revive
                           </Button>
@@ -466,8 +471,8 @@ export default function ClientsPage() {
                   {/* Status, Billing, and Payment Behavior Badges */}
                   <div className="flex flex-wrap gap-1.5 mb-2.5">
                     {(() => {
-                      const contractSt = CONTRACT_STATUS_MAP[(c as any).status || "ACTIVE"] || CONTRACT_STATUS_MAP.ACTIVE;
-                      const paymentBeh = PAYMENT_BEHAVIOR_MAP[(c as any).paymentBehavior || "ON_TIME"] || PAYMENT_BEHAVIOR_MAP.ON_TIME;
+                      const contractSt = CONTRACT_STATUS_MAP[c.status || "ACTIVE"] || CONTRACT_STATUS_MAP.ACTIVE;
+                      const paymentBeh = PAYMENT_BEHAVIOR_MAP[c.paymentBehavior || "ON_TIME"] || PAYMENT_BEHAVIOR_MAP.ON_TIME;
                       return (
                         <>
                           <Badge variant="outline" className={cn("text-[11px] border font-medium", contractSt.className)}>
@@ -480,7 +485,7 @@ export default function ClientsPage() {
                             {healthInfo.label}
                           </Badge>
                           <Badge variant="secondary" className="text-[11px]">
-                            {CATEGORY_MAP[c.category ?? "RETAINER"] ?? c.category}
+                            {clientCategoryLabel(c.category)}
                           </Badge>
                         </>
                       );
@@ -488,26 +493,27 @@ export default function ClientsPage() {
                   </div>
 
                   {/* Paused / Closed Contract Information & Revival Banner */}
-                  {((c as any).status === "CONTRACT_PAUSED" || (c as any).status === "CONTRACT_CLOSED") && (
+                  {(c.status === "CONTRACT_PAUSED" || c.status === "CONTRACT_CLOSED") && (
                     <div className="mb-3 p-2.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/60 text-xs space-y-1">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-amber-800 dark:text-amber-300">
-                          {(c as any).status === "CONTRACT_PAUSED" ? "Contract Paused" : "Contract Closed"}
+                          {c.status === "CONTRACT_PAUSED" ? "Contract Paused" : "Contract Closed"}
                         </span>
-                        {(c as any).targetRevivalDate && (
+                        {c.targetRevivalDate && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-1.5 py-0.5 rounded">
-                            <Calendar className="h-3 w-3" /> Target: {(c as any).targetRevivalDate}
+                            <Calendar className="h-3 w-3" /> Target: {c.targetRevivalDate}
                           </span>
                         )}
                       </div>
-                      {(c as any).closeReason && (
-                        <p className="text-muted-foreground text-[11px]">Reason: {(c as any).closeReason}</p>
+                      {c.closeReason && (
+                        <p className="text-muted-foreground text-[11px]">Reason: {c.closeReason}</p>
                       )}
                       <Button
                         size="sm"
                         variant="outline"
                         className="w-full mt-1.5 h-6 text-xs text-emerald-700 bg-white hover:bg-emerald-50 border-emerald-300 gap-1.5 shadow-xs"
                         onClick={() => handleReviveClient(c)}
+                        disabled={contractBusy}
                       >
                         <PlayCircle className="h-3.5 w-3.5" /> 1-Click Revive Client
                       </Button>
@@ -545,12 +551,11 @@ export default function ClientsPage() {
             <WriteWithAI
               context="client"
               onFill={(fields) => {
-                if (fields.companyName) setValue("companyName", fields.companyName, { shouldDirty: true });
-                if (fields.contactPerson) setValue("contactPerson", fields.contactPerson, { shouldDirty: true });
-                if (fields.email) setValue("email", fields.email, { shouldDirty: true });
-                if (fields.phone) setValue("phone", fields.phone, { shouldDirty: true });
-                if (fields.notes) setValue("notes", fields.notes, { shouldDirty: true });
-                if (fields.category) setValue("category", fields.category, { shouldDirty: true });
+                const fill = (key: keyof ClientFormValues) => {
+                  const v = fields[key];
+                  if (typeof v === "string" && v) setValue(key, v, { shouldDirty: true });
+                };
+                (["companyName", "contactPerson", "email", "phone", "notes", "category"] as const).forEach(fill);
               }}
             />
             
@@ -558,10 +563,11 @@ export default function ClientsPage() {
             <div className="space-y-1.5">
               <Label>Client Name *</Label>
               <Input
-                {...register("companyName", { required: "Required" })}
+                {...register("companyName", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })}
                 placeholder="Acme Corp"
+                aria-invalid={!!errors.companyName}
               />
-              {errors.companyName && <p className="text-xs text-destructive">{(errors.companyName as any).message}</p>}
+              {errors.companyName && <p className="text-xs text-destructive">{errors.companyName.message}</p>}
             </div>
 
             {/* Contact Person & Billing Category */}
@@ -581,7 +587,9 @@ export default function ClientsPage() {
                       <SelectContent>
                         <SelectItem value="RETAINER">Retainer</SelectItem>
                         <SelectItem value="ONE_TIME">One-Time</SelectItem>
+                        <SelectItem value="PARTNER">Partner</SelectItem>
                         <SelectItem value="LEAD">Lead</SelectItem>
+                        <SelectItem value="INACTIVE">Inactive</SelectItem>
                         <SelectItem value="CHURNED">Churned</SelectItem>
                       </SelectContent>
                     </Select>
@@ -594,7 +602,7 @@ export default function ClientsPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Email</Label>
-                <Input {...register("email")} type="email" placeholder="contact@client.com" />
+                <Input {...register("email")} type="email" placeholder="contact@client.com" aria-invalid={!!errors.email} />
               </div>
               <div className="space-y-1.5">
                 <Label>Phone</Label>
@@ -628,14 +636,6 @@ export default function ClientsPage() {
                 placeholder="Client instructions, brand guidelines, important reminders, internal comments, meeting notes..."
                 rows={3}
               />
-            </div>
-
-            {/* Optional Attachments */}
-            <div className="space-y-1.5 pt-2">
-              <Label className="flex items-center gap-2 text-xs">Upload Files / Resources <Badge variant="secondary" className="text-[10px]">Optional</Badge></Label>
-              <div className="flex items-center gap-2">
-                <Input type="file" multiple className="cursor-pointer text-xs file:text-primary file:bg-primary/10 file:border-0 file:rounded file:px-2 file:py-1 file:mr-2 hover:file:bg-primary/20" onChange={handleFileUpload} />
-              </div>
             </div>
 
             {isAdmin && (
@@ -693,7 +693,7 @@ export default function ClientsPage() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Action *</Label>
-              <Select value={closeAction} onValueChange={(v: "PAUSE" | "CLOSE") => setCloseAction(v)}>
+              <Select value={closeAction} onValueChange={(v) => setCloseAction(v === "CLOSE" ? "CLOSE" : "PAUSE")}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="PAUSE">Pause Contract (Temporary Hold / Seasonal Break)</SelectItem>
@@ -704,7 +704,7 @@ export default function ClientsPage() {
 
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Reason *</Label>
-              <Select value={closeReason} onValueChange={setCloseReason}>
+              <Select value={closeReason} onValueChange={(v) => setCloseReason(v ?? "Other")}>
                 <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Budget Freeze">Client Budget Freeze</SelectItem>
@@ -748,6 +748,7 @@ export default function ClientsPage() {
             <Button
               className="bg-amber-600 hover:bg-amber-700 text-white font-medium shadow-xs"
               onClick={handleCloseContract}
+              disabled={contractBusy}
             >
               {closeAction === "PAUSE" ? "Pause Contract" : "Conclude Contract"}
             </Button>

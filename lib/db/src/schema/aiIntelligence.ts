@@ -29,7 +29,7 @@ export const aiSettingsTable = pgTable("ai_settings", {
   weightReliability: integer("weight_reliability").notNull().default(15),
   weightFamiliarity: integer("weight_familiarity").notNull().default(10),
   updatedBy: text("updated_by"),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const aiConversationsTable = pgTable(
@@ -45,12 +45,15 @@ export const aiConversationsTable = pgTable(
     activeProjectId: text("active_project_id").references(() => projectsTable.id, { onDelete: "set null" }),
     activeShootId: text("active_shoot_id").references(() => shootsTable.id, { onDelete: "set null" }),
     contextSummary: text("context_summary"),
-    lastMessageAt: timestamp("last_message_at").defaultNow().notNull(),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index("ai_conversations_channel_chat_idx").on(table.channel, table.externalChatId),
     index("ai_conversations_user_idx").on(table.userId),
+    index("ai_conversations_active_client_idx").on(table.activeClientId),
+    index("ai_conversations_active_project_idx").on(table.activeProjectId),
+    index("ai_conversations_active_shoot_idx").on(table.activeShootId),
   ]
 );
 
@@ -70,7 +73,7 @@ export const aiMessagesTable = pgTable(
     modelUsed: text("model_used"),
     providerUsed: text("provider_used"),
     latencyMs: integer("latency_ms"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("ai_messages_conv_idx").on(table.conversationId, table.createdAt)]
 );
@@ -94,9 +97,9 @@ export const aiEmployeeProfilesTable = pgTable(
     deadlineReliabilityPct: real("deadline_reliability_pct").default(0),
     approvedSamplesCount: integer("approved_samples_count").notNull().default(0),
     evidenceSummary: jsonb("evidence_summary").$type<Record<string, any>>().default({}),
-    lastComputedAt: timestamp("last_computed_at").defaultNow().notNull(),
+    lastComputedAt: timestamp("last_computed_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("ai_employee_profiles_user_idx").on(table.userId)]
+  // user_id is UNIQUE (that index serves lookups); no second index.
 );
 
 export const aiActionBatchesTable = pgTable(
@@ -120,13 +123,18 @@ export const aiActionBatchesTable = pgTable(
     version: integer("version").notNull().default(1),
     idempotencyKey: text("idempotency_key").unique(),
     executionSummary: jsonb("execution_summary").$type<Record<string, any>>().default({}),
-    executedAt: timestamp("executed_at"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    executedAt: timestamp("executed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index("ai_action_batches_status_idx").on(table.status),
     index("ai_action_batches_client_idx").on(table.clientId),
+    index("ai_action_batches_conversation_idx").on(table.conversationId),
+    index("ai_action_batches_project_idx").on(table.projectId),
+    index("ai_action_batches_shoot_idx").on(table.shootId),
+    index("ai_action_batches_proposed_by_idx").on(table.proposedByUserId),
+    index("ai_action_batches_approved_by_idx").on(table.approvedByUserId),
   ]
 );
 
@@ -151,9 +159,14 @@ export const aiActionBatchItemsTable = pgTable(
     status: text("status").notNull().default("PENDING"), // PENDING | APPROVED | REJECTED | EXECUTED | FAILED | ROLLED_BACK
     createdTaskId: text("created_task_id"),
     errorMessage: text("error_message"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("ai_action_batch_items_batch_idx").on(table.batchId)]
+  (table) => [
+    index("ai_action_batch_items_batch_idx").on(table.batchId),
+    index("ai_action_batch_items_recommended_assignee_idx").on(table.recommendedAssigneeId),
+    index("ai_action_batch_items_approved_assignee_idx").on(table.approvedAssigneeId),
+    index("ai_action_batch_items_created_task_idx").on(table.createdTaskId),
+  ]
 );
 
 export const aiExecutionsTable = pgTable(
@@ -171,8 +184,8 @@ export const aiExecutionsTable = pgTable(
     actorId: text("actor_id"),
     createdTaskIds: jsonb("created_task_ids").$type<string[]>().default([]),
     errorMessage: text("error_message"),
-    startedAt: timestamp("started_at").defaultNow().notNull(),
-    completedAt: timestamp("completed_at"),
+    startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
   },
   (table) => [index("ai_executions_batch_idx").on(table.batchId)]
 );
@@ -190,7 +203,7 @@ export const aiMemoryTable = pgTable(
     content: text("content").notNull(),
     tags: jsonb("tags").$type<string[]>().default([]),
     createdBy: text("created_by"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index("ai_memory_client_idx").on(table.clientId),
@@ -208,7 +221,7 @@ export const aiWorkflowRulesTable = pgTable("ai_workflow_rules", {
   actionText: text("action_text").notNull(),
   isActive: boolean("is_active").notNull().default(true),
   createdBy: text("created_by"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export type AiSettings = typeof aiSettingsTable.$inferSelect;

@@ -24,6 +24,7 @@ import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { canManageEnabledSection, requirePermission } from "../middleware/auth";
 import { NotificationService } from "../services/notificationService";
 import { loadAccessibleLead, PROTECTED_LEAD_FIELDS } from "../lib/leadAccess";
+import { logger } from "../lib/logger";
 
 const router = Router();
 
@@ -429,7 +430,9 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
         documentType: createDocument,
       },
     });
-  } catch (_) {}
+  } catch (err) {
+    logger.warn({ err, leadId: lead.id }, "Lead conversion succeeded but the activity log entry failed");
+  }
 
   // Notify Admins
   try {
@@ -439,7 +442,9 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
       message: `Converted to client "${createdClient?.companyName || lead.title}" with ${createdTasks.length} onboarding SOP tasks created.`,
       actionUrl: createdClient ? `/clients/${createdClient.id}` : "/sales",
     }, requesterId);
-  } catch (_) {}
+  } catch (err) {
+    logger.warn({ err, leadId: lead.id }, "Lead conversion succeeded but the admin notification failed");
+  }
 
   return res.status(200).json({
     success: true,

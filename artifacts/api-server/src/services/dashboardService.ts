@@ -9,6 +9,7 @@ import { round2, toMoney } from "../lib/money";
 import { getEffectiveModules } from "../middleware/moduleAccess";
 import { isManagerRole } from "../middleware/auth";
 import { projectClientAlive, taskClientAlive } from "../lib/clientAlive";
+import { isTaskDone, isProjectCompleted, PROJECT_STALLED_STATUSES } from "../lib/statusConstants";
 
 function toIso(val: any): string | null {
   if (!val) return null;
@@ -118,8 +119,8 @@ export async function getDashboardStatsService(userId: string) {
     const myProjectsWithCompletion = myProjects.map((p) => {
       const projectTasks = allProjectTasks.filter((t) => t.projectId === p.id);
       const totalTasks = projectTasks.length;
-      const completedTasks = projectTasks.filter((t) => t.status === "COMPLETED" || t.status === "DONE").length;
-      const completion = p.status === "COMPLETED" ? 100 : totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+      const completedTasks = projectTasks.filter((t) => isTaskDone(t.status)).length;
+      const completion = isProjectCompleted(p.status) ? 100 : totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
       return {
         id: p.id,
         name: p.name,
@@ -139,7 +140,7 @@ export async function getDashboardStatsService(userId: string) {
     const approvedTasksCount = activeEmployeeTasks.length;
     const runningTasksCount = activeEmployeeTasks.filter((t) => t.status === "IN_PROGRESS").length;
     const completedTasksCount = activeEmployeeTasks.filter(
-      (t) => t.status === "DONE" || t.status === "COMPLETED"
+      (t) => isTaskDone(t.status)
     ).length;
 
     const todayStart = new Date();
@@ -148,13 +149,13 @@ export async function getDashboardStatsService(userId: string) {
     todayEnd.setHours(23, 59, 59, 999);
 
     const tasksDueTodayCount = activeEmployeeTasks.filter((t) => {
-      if (t.status === "COMPLETED" || t.status === "DONE" || !t.dueDate) return false;
+      if (isTaskDone(t.status) || !t.dueDate) return false;
       const d = new Date(t.dueDate);
       return d >= todayStart && d <= todayEnd;
     }).length;
 
     const overdueTasksCount = activeEmployeeTasks.filter((t) => {
-      if (t.status === "COMPLETED" || t.status === "DONE" || !t.dueDate) return false;
+      if (isTaskDone(t.status) || !t.dueDate) return false;
       return new Date(t.dueDate) < now;
     }).length;
 
@@ -175,7 +176,7 @@ export async function getDashboardStatsService(userId: string) {
     // Upcoming Deadlines
     const upcomingDeadlines: any[] = [];
     for (const t of activeEmployeeTasks) {
-      if (t.dueDate && t.status !== "COMPLETED" && t.status !== "DONE") {
+      if (t.dueDate && !isTaskDone(t.status)) {
         const iso = toIso(t.dueDate);
         if (iso) {
           upcomingDeadlines.push({
@@ -192,7 +193,7 @@ export async function getDashboardStatsService(userId: string) {
     }
 
     for (const p of myProjectsWithCompletion) {
-      if (p.dueDate && p.status !== "COMPLETED") {
+      if (p.dueDate && !isProjectCompleted(p.status)) {
         upcomingDeadlines.push({
           id: `project-${p.id}`,
           type: "project",
@@ -412,7 +413,7 @@ export async function getDashboardStatsService(userId: string) {
   const poTotal = purchaseOrders.length;
   const poPending = purchaseOrders.filter((p) => p.status === "PENDING" || p.status === "SUBMITTED" || p.status === "SENT" || p.status === "ORDERED").length;
   const poApproved = purchaseOrders.filter((p) => p.status === "APPROVED").length;
-  const poCompleted = purchaseOrders.filter((p) => p.status === "RECEIVED" || p.status === "COMPLETED").length;
+  const poCompleted = purchaseOrders.filter((p) => p.status === "RECEIVED" || isProjectCompleted(p.status)).length;
 
   // Business summary metrics
   const totalClients = clients.length;
@@ -421,15 +422,15 @@ export async function getDashboardStatsService(userId: string) {
 
   const totalProjects = projects.length;
   const runningProjects = projects.filter((p) => p.status === "IN_PROGRESS" || p.status === "PLANNING").length;
-  const completedProjects = projects.filter((p) => p.status === "COMPLETED").length;
+  const completedProjects = projects.filter((p) => isProjectCompleted(p.status)).length;
   const startedProjectsThisMonth = projects.filter((p) => p.createdAt && new Date(p.createdAt) >= startOfMonth).length;
-  const overdueProjects = projects.filter((p) => p.status !== "COMPLETED" && p.dueDate && new Date(p.dueDate) < now).length;
+  const overdueProjects = projects.filter((p) => !isProjectCompleted(p.status) && p.dueDate && new Date(p.dueDate) < now).length;
 
   const totalTasks = tasks.length;
   const pendingTasks = tasks.filter((t) => t.status === "TODO").length;
   const inProgressTasks = tasks.filter((t) => t.status === "IN_PROGRESS").length;
-  const completedTasks = tasks.filter((t) => t.status === "COMPLETED" || t.status === "DONE").length;
-  const overdueTasks = tasks.filter((t) => t.status !== "COMPLETED" && t.status !== "DONE" && t.dueDate && new Date(t.dueDate) < now).length;
+  const completedTasks = tasks.filter((t) => isTaskDone(t.status)).length;
+  const overdueTasks = tasks.filter((t) => !isTaskDone(t.status) && t.dueDate && new Date(t.dueDate) < now).length;
 
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
@@ -437,7 +438,7 @@ export async function getDashboardStatsService(userId: string) {
   todayEnd.setHours(23, 59, 59, 999);
 
   const tasksDueToday = tasks.filter((t) => {
-    if (t.status === "COMPLETED" || t.status === "DONE" || !t.dueDate) return false;
+    if (isTaskDone(t.status) || !t.dueDate) return false;
     const d = new Date(t.dueDate);
     return d >= todayStart && d <= todayEnd;
   }).length;
@@ -450,7 +451,7 @@ export async function getDashboardStatsService(userId: string) {
         projectTasksMap[t.projectId] = { total: 0, incomplete: 0 };
       }
       projectTasksMap[t.projectId].total++;
-      if (t.status !== "COMPLETED") {
+      if (!isTaskDone(t.status)) {
         projectTasksMap[t.projectId].incomplete++;
       }
     }
@@ -464,11 +465,11 @@ export async function getDashboardStatsService(userId: string) {
   const projectHealthProjects = projects;
   for (const p of projectHealthProjects) {
     const status = p.status ?? "";
-    if (status === "COMPLETED") {
+    if (isProjectCompleted(status)) {
       projectHealthCompleted++;
       continue;
     }
-    if (status === "CANCELLED" || status === "ON_HOLD") {
+    if (PROJECT_STALLED_STATUSES.includes(status)) {
       projectHealthDelayed++;
       continue;
     }
@@ -559,16 +560,16 @@ export async function getDashboardStatsService(userId: string) {
   const pipelineStages = Object.values(pipelineStagesMap);
 
   // Monthly comparison indicators
-  const projectsCompletedThisMonth = projects.filter((p) => p.status === "COMPLETED" && p.updatedAt && new Date(p.updatedAt) >= startOfMonth).length;
+  const projectsCompletedThisMonth = projects.filter((p) => isProjectCompleted(p.status) && p.updatedAt && new Date(p.updatedAt) >= startOfMonth).length;
   const invoicesGeneratedThisMonth = invoices.filter((i) => i.createdAt && new Date(i.createdAt) >= startOfMonth).length;
   const quotationsGeneratedThisMonth = quotations.filter((q) => q.createdAt && new Date(q.createdAt) >= startOfMonth).length;
   const purchaseOrdersCreatedThisMonth = purchaseOrders.filter((po) => po.createdAt && new Date(po.createdAt) >= startOfMonth).length;
-  const tasksCompletedThisMonth = tasks.filter((t) => (t.status === "COMPLETED" || t.status === "DONE") && t.updatedAt && new Date(t.updatedAt) >= startOfMonth).length;
+  const tasksCompletedThisMonth = tasks.filter((t) => (isTaskDone(t.status)) && t.updatedAt && new Date(t.updatedAt) >= startOfMonth).length;
 
   // Upcoming Deadlines
   const upcomingDeadlines: any[] = [];
     for (const p of projects) {
-      if (p.dueDate && p.status !== "COMPLETED") {
+      if (p.dueDate && !isProjectCompleted(p.status)) {
         const d = new Date(p.dueDate);
         if (!isNaN(d.getTime())) {
           upcomingDeadlines.push({
@@ -585,7 +586,7 @@ export async function getDashboardStatsService(userId: string) {
     }
 
     for (const t of tasks) {
-      if (t.dueDate && t.status !== "COMPLETED" && t.status !== "DONE") {
+      if (t.dueDate && !isTaskDone(t.status)) {
         const d = new Date(t.dueDate);
         if (!isNaN(d.getTime())) {
           upcomingDeadlines.push({

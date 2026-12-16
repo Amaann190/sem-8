@@ -10,23 +10,29 @@ import {
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, lte, inArray } from "drizzle-orm";
 import { inclusiveDayCount, isValidDateString, parseWeeklyWorkingDays, workingDatesInRange } from "../lib/payroll-calc";
-import { requirePermission } from "../middleware/auth";
+import { hasPermission, isManagerRole, requirePermission } from "../middleware/auth";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { notificationLogger } from "../lib/logger";
+import { validateBody } from "../middleware/validate";
+import { CreateLeaveRequestBody } from "@workspace/api-zod";
 
 const router = Router();
 
 router.get("/leaves", requirePermission("leave.view"), asyncHandler(async (req, res) => {
   const { userId, status } = req.query as Record<string, string>;
   const requesterId = (req as any).userId;
-  const requesterRole = (req as any).userRole;
 
-  const isEmployee = ["EMPLOYEE", "TEAM_MEMBER", "EXTERNAL"].includes(String(requesterRole || "").toUpperCase());
+  // Manager-class roles (root, managers, HR, ...), delegated admins and anyone holding leave.approve see other
+  // people's leaves. Everyone else gets their own, whatever role label they carry, and `?userId=` cannot widen it.
+  const canSeeAll =
+    isManagerRole((req as any).userSystemRole) ||
+    Boolean((req as any).userIsDelegatedAdmin) ||
+    hasPermission(req, "leave.approve");
   const conditions = [];
-  if (isEmployee) {
+  if (!canSeeAll) {
     conditions.push(eq(leaveRequests.userId, requesterId));
   } else if (userId) {
     if (!isValidUUID(userId)) {
@@ -82,7 +88,7 @@ async function workingDaysFor(executor: typeof db, start: string, end: string): 
   return workingDatesInRange(start, end, weekly, holidayRows.map((h) => h.date));
 }
 
-router.post("/leaves", requirePermission("leave.apply"), asyncHandler(async (req, res) => {
+router.post("/leaves", requirePermission("leave.apply"), validateBody(CreateLeaveRequestBody), asyncHandler(async (req, res) => {
   const { type, startDate, endDate, reason } = (req.body || {}) as {
     type?: string;
     startDate?: string;

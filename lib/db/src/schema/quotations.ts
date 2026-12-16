@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { clientsTable } from "./clients";
+import { invoicesTable } from "./invoices";
 import { money, rate, qty } from "./_money";
 
 export const quotationsTable = pgTable("quotations", {
@@ -11,7 +12,8 @@ export const quotationsTable = pgTable("quotations", {
   isProforma: text("is_proforma").default("false"),
   proformaNumber: text("proforma_number"),
   /** Set when the quotation was converted to an invoice / proforma: a second conversion is refused. */
-  convertedInvoiceId: text("converted_invoice_id"),
+  // Finance rows are never orphaned: the converted invoice cannot be hard-deleted while this points at it.
+  convertedInvoiceId: text("converted_invoice_id").references(() => invoicesTable.id, { onDelete: "restrict" }),
   clientId: text("client_id").references(() => clientsTable.id, { onDelete: "restrict" }),
   status: text("status").default("DRAFT"),
   quotationDate: text("quotation_date"),
@@ -68,16 +70,17 @@ export const quotationsTable = pgTable("quotations", {
   }>>(),
 
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   deletedBy: text("deleted_by"),
 }, (table) => [
   index("quotations_client_id_idx").on(table.clientId),
   index("quotations_status_idx").on(table.status),
   index("quotations_number_idx").on(table.number),
+  index("quotations_converted_invoice_id_idx").on(table.convertedInvoiceId),
   uniqueIndex("quotations_fy_number_unique").on(table.financialYear, table.number).where(sql`${table.number} IS NOT NULL`),
 ]);
 
@@ -96,11 +99,11 @@ export const quotationItemsTable = pgTable("quotation_items", {
   taxAmount: money("tax_amount").default(0),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("quotation_items_quotation_id_idx").on(table.quotationId),
 ]);

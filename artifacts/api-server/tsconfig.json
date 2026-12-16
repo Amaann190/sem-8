@@ -29,6 +29,9 @@
     },
     {
       "path": "../../lib/money"
+    },
+    {
+      "path": "../../lib/permissions"
     }
   ],
   "files": []

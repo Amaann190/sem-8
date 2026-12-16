@@ -15,6 +15,7 @@ import {
 import { canEmployeeAccessTask } from "../middleware/taskAccess";
 import { NotificationService } from "../services/notificationService";
 import { logger, notificationLogger } from "../lib/logger";
+import { istDate } from "../lib/ist";
 import { hideItemForUser, getHiddenEntityIds, deleteHiddenItemsForEntity } from "../services/hiddenItemsService";
 
 const requesterTable = alias(usersTable, "requester_users");
@@ -119,6 +120,14 @@ function sanitizeTask(body: any, isUpdate = false) {
   if (body.assignmentNote !== undefined) result.assignmentNote = String(body.assignmentNote || "").slice(0, 2000);
   if (body.coAssignees !== undefined) result.coAssignees = Array.isArray(body.coAssignees) ? body.coAssignees : [];
   return result;
+}
+
+/** True when `next` is a real change from `current`: both dates compared by instant, null/undefined = no date. */
+export function dueDateChanged(next: Date | string | null | undefined, current: Date | string | null | undefined): boolean {
+  if (!next) return false;
+  const a = new Date(next).getTime();
+  const b = current ? new Date(current).getTime() : null;
+  return Number.isFinite(a) && a !== b;
 }
 
 router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
@@ -904,11 +913,13 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
     }
 
     // 4. Due date changed
-    if (sanitized.dueDate && sanitized.dueDate !== task.dueDate && row.assigneeId && row.assigneeId !== requesterId) {
+    // Dates are compared by value (getTime), never by reference: a Date parsed from the request is a new object
+    // every time, so `!==` would notify on every save that merely repeats the current deadline.
+    if (dueDateChanged(sanitized.dueDate, task.dueDate) && row.assigneeId && row.assigneeId !== requesterId) {
       await NotificationService.createNotification({
         userId: row.assigneeId,
         title: "⏰ Task Deadline Changed",
-        message: `Deadline for task "${row.title}" changed to ${sanitized.dueDate}`,
+        message: `Deadline for task "${row.title}" changed to ${istDate(sanitized.dueDate)}`,
         type: "TASK",
         priority: "MEDIUM",
         referenceId: row.id,

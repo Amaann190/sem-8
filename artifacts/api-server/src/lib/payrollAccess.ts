@@ -1,5 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { hasPermission, requirePermission, type Permission } from "../middleware/auth";
+import { hasPermission, requirePermission } from "../middleware/auth";
+import { PAYROLL_MANAGER_ROLES, normalizeRoleKey, type Permission } from "@workspace/permissions";
 
 /**
  * "Payroll manage": the only people who may see everyone's salary, bank and PAN details, finalize payroll
@@ -10,26 +11,14 @@ import { hasPermission, requirePermission, type Permission } from "../middleware
  * managers) are NOT payroll managers; the old behaviour of letting them (and any `finance` module holder)
  * see salary, IFSC and PAN was review finding 5.1-17 / B-29.
  */
-const PAYROLL_MANAGER_ROLES: ReadonlySet<string> = new Set([
-  "SUPER_ADMIN",
-  "ADMIN",
-  "HR",
-  "FOUNDER",
-  "CEO",
-  "COO",
-  "DIRECTOR",
-]);
-
-function norm(v: unknown): string {
-  return String(v ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
-}
+const norm = normalizeRoleKey;
 
 /** True when the request (already passed through requirePermission) belongs to a payroll manager. */
 export function canManagePayroll(req: Request): boolean {
   const r = req as any;
   if (r.userIsDelegatedAdmin) return true;
   if (PAYROLL_MANAGER_ROLES.has(norm(r.userSystemRole)) || PAYROLL_MANAGER_ROLES.has(norm(r.userRoleText))) return true;
-  return hasPermission(req, "payroll.manage" as Permission);
+  return hasPermission(req, "payroll.manage");
 }
 
 /** Salary, bank, PAN and IFSC are visible to payroll managers and to the employee themself. */

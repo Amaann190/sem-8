@@ -12,7 +12,7 @@ import router from "./routes";
 import v1Router from "./routes/v1";
 import { logger, accessLogger } from "./lib/logger";
 import publicRouter from "./routes/publicCalendar";
-import { errorHandler } from "./middleware/errorHandler";
+import { errorHandler, errorShape } from "./middleware/errorHandler";
 import { serveUploadedFile } from "./routes/uploads";
 
 const app: Express = express();
@@ -152,6 +152,8 @@ app.use(
 app.use(cookieParser());
 app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || "2mb" }));
 app.use(express.urlencoded({ extended: true }));
+// Every 4xx/5xx JSON body leaves the API as { error: { code, message, details? }, message, code } (middleware/errorHandler.ts).
+app.use(errorShape);
 
 const uploadsDir = process.env.UPLOADS_DIR || (process.env.VERCEL ? "/tmp/uploads" : path.resolve(process.cwd(), "uploads"));
 try {
@@ -273,6 +275,11 @@ app.use((req, res, next) => {
     }
   }
   next();
+});
+
+// Unknown API addresses answer in the API's JSON error shape, never Express's HTML "Cannot GET" page.
+app.use(["/api", "/public/calendar"], (req, res) => {
+  res.status(404).json({ error: { code: "NOT_FOUND", message: `No API route for ${req.method} ${req.baseUrl}${req.path}` } });
 });
 
 app.use(errorHandler);

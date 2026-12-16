@@ -9,12 +9,14 @@ import {
   contentPostsTable,
   workflowOutboxTable,
 } from "@workspace/db/schema";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission, isManagerRole, canManageTaskWorkspace } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
+import { istDate, todayIST } from "../lib/ist";
+import { logger } from "../lib/logger";
 
 const router = Router();
 
@@ -31,31 +33,35 @@ function canManageWorkload(req: any): boolean {
 router.get("/summary", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
   // Managers see the whole team; everyone else only their own load (no peer emails / hours).
   const isManager = canManageWorkload(req);
-  const [users, tasks, timeEntries] = await Promise.all([
-    db
-      .select()
-      .from(usersTable)
-      .where(and(
-        eq(usersTable.isActive, true),
-        isNull(usersTable.deletedAt),
-        isManager ? undefined : eq(usersTable.id, (req as any).userId),
-      )),
-    db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
-    db.select().from(timeEntriesTable),
-  ]);
+  const users = await db
+    .select()
+    .from(usersTable)
+    .where(and(
+      eq(usersTable.isActive, true),
+      isNull(usersTable.deletedAt),
+      isManager ? undefined : eq(usersTable.id, (req as any).userId),
+    ));
+  const userIds = users.map((u) => u.id);
+  // Only the listed people's rows: never the whole task and time-entry tables.
+  const [tasks, timeEntries] = userIds.length === 0
+    ? [[], []]
+    : await Promise.all([
+        db.select().from(tasksTable).where(and(isNull(tasksTable.deletedAt), inArray(tasksTable.assigneeId, userIds))),
+        db.select().from(timeEntriesTable).where(and(inArray(timeEntriesTable.userId, userIds), isNull(timeEntriesTable.deletedAt))),
+      ]);
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = todayIST();
 
   const employees = users.map((u) => {
     const myTasks = tasks.filter((t) => t.assigneeId === u.id && t.status !== "CANCELLED");
     const activeTasks = myTasks.filter((t) => !["DONE", "COMPLETED"].includes(String(t.status || "")));
     const pendingTasks = activeTasks.filter((t) => t.status === "TODO").length;
-    const overdueTasks = activeTasks.filter((t) => t.dueDate && t.dueDate.toISOString().split("T")[0] < todayStr).length;
+    const overdueTasks = activeTasks.filter((t) => t.dueDate && istDate(t.dueDate) < todayStr).length;
     const upcomingDeadlines = activeTasks
-      .filter((t) => t.dueDate && t.dueDate.toISOString().split("T")[0] >= todayStr)
+      .filter((t) => t.dueDate && istDate(t.dueDate) >= todayStr)
       .sort((a, b) => (a.dueDate?.getTime() || 0) - (b.dueDate?.getTime() || 0))
       .slice(0, 3)
-      .map((t) => ({ id: t.id, title: t.title, dueDate: t.dueDate?.toISOString().split("T")[0] }));
+      .map((t) => ({ id: t.id, title: t.title, dueDate: t.dueDate ? istDate(t.dueDate) : undefined }));
 
     const estimatedHours = activeTasks.reduce((s, t) => s + (Number(t.estimatedHours) || 2), 0);
     const actualHours = timeEntries
@@ -149,6 +155,9 @@ router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (re
       entityType: "TASK",
       entityId: row.id,
       payload: { taskId: row.id, newAssigneeId, reason: String(reason).trim(), actorId },
+      // Applied in this same transaction; the assignee is notified right after it.
+      status: "PROCESSED",
+      processedAt: new Date(),
       idempotencyKey: `task_reassign:${row.id}:${crypto.randomUUID()}`,
     });
 
@@ -165,7 +174,7 @@ router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (re
       referenceId: updated.id,
       referenceType: "TASK",
       actionUrl: "/tasks",
-    }).catch(() => {});
+    }).catch((err) => logger.warn({ err, taskId: updated.id }, "task reassignment notification failed"));
   }
 
   return res.json(updated);

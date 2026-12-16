@@ -1,4 +1,3 @@
-import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { Sparkles, Loader2, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +10,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
 
 export type WriteWithAIContext =
   | "quotation"
@@ -65,11 +65,6 @@ const CONTEXT_CONFIG: Record<WriteWithAIContext, { label: string; placeholder: s
   },
 };
 
-function getToken() {
-  if (typeof window === "undefined") return "";
-  return getAuthToken();
-}
-
 interface WriteWithAIProps {
   context: WriteWithAIContext;
   onFill: (fields: Record<string, any>) => void;
@@ -89,28 +84,18 @@ export function WriteWithAI({ context, onFill }: WriteWithAIProps) {
     }
     setLoading(true);
     try {
-      const token = getToken();
-      const res = await fetch("/api/ai/fill-form", {
+      const data = await apiJson<{ fields?: Record<string, unknown> }>("/api/ai/fill-form", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ prompt, context }),
+        body: { prompt, context },
       });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body?.error || "AI request failed");
-      }
-      const data = await res.json();
       const fields = data.fields || {};
       const filled = Object.keys(fields).filter(k => fields[k] !== null && fields[k] !== undefined && fields[k] !== "");
       onFill(fields);
       toast.success(`${config.label} filled — ${filled.length} field${filled.length !== 1 ? "s" : ""} populated`);
       setOpen(false);
       setPrompt("");
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to generate content");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to generate content"));
     } finally {
       setLoading(false);
     }

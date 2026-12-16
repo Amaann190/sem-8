@@ -33,11 +33,12 @@ export const shootsTable = pgTable("shoots", {
   equipmentList: jsonb("equipment_list").$type<string[]>().default([]),
   shotList: jsonb("shot_list").$type<ShotItem[]>().default([]),
   callSheetNotes: text("call_sheet_notes"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
 }, (table) => [
   index("shoots_client_id_idx").on(table.clientId),
+  index("shoots_project_id_idx").on(table.projectId),
   index("shoots_shoot_date_idx").on(table.shootDate),
   index("shoots_status_idx").on(table.status),
 ]);

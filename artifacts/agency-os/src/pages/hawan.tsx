@@ -1,7 +1,8 @@
 import { safeHttpUrl } from "@/lib/pdf-utils";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect, useRef } from "react";
+import { Redirect } from "wouter";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
 import { SearchBar } from "@/components/common/SearchBar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,12 +18,14 @@ import { toast } from "sonner";
 import { useListClients } from "@workspace/api-client-react";
 import {
   Instagram, Facebook, Youtube, Linkedin, Link as LinkIcon, CheckCircle2,
-  BarChart3, UploadCloud, Send, FileOutput, Flame, Plus, Trash2,
+  UploadCloud, Flame, Plus, Trash2,
   Twitter, Globe, X as XIcon, ImageIcon, VideoIcon, FileVideo,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isPastDate, getTodayDateString } from "@/components/content/content-constants";
 import { canManageModule } from "@/lib/permissions";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { ENABLE_HAWAN_HUB } from "@/lib/constants";
 
 const PLATFORMS = [
   { id: "INSTAGRAM", label: "Instagram", icon: <Instagram className="h-4 w-4 text-pink-500" />, color: "bg-pink-50 border-pink-200 dark:bg-pink-950/20" },
@@ -41,7 +44,6 @@ type SocialAccount = {
   handle: string | null;
   pageId: string | null;
   profileUrl: string | null;
-  accessToken: string | null;
   isActive: string | null;
 };
 
@@ -62,12 +64,19 @@ function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Route guard. The route registry already hides Hawan Hub while the flag is off; this keeps a direct render safe too.
+ *  `Redirect` is relative to the router base, so it works under a sub-path deployment. */
 export default function HawanHubPage() {
+  if (!ENABLE_HAWAN_HUB) return <Redirect to="/dashboard" />;
+  return <HawanHubContent />;
+}
+
+function HawanHubContent() {
   const { user } = useAuth();
+  const qc = useQueryClient();
   const [activeTab, setActiveTab] = useState("accounts");
   const [activeClientId, setActiveClientId] = useState<string>("");
-  const [accounts, setAccounts] = useState<SocialAccount[]>([]);
-  const [loadingAccounts, setLoadingAccounts] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   const [addOpen, setAddOpen] = useState(false);
@@ -76,6 +85,7 @@ export default function HawanHubPage() {
   const [addProfileUrl, setAddProfileUrl] = useState("");
   const [addPageId, setAddPageId] = useState("");
   const [addSaving, setAddSaving] = useState(false);
+  const [addTried, setAddTried] = useState(false);
 
   const [postTitle, setPostTitle] = useState("");
   const [postCaption, setPostCaption] = useState("");
@@ -90,76 +100,74 @@ export default function HawanHubPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: clients } = useListClients(undefined, {
-    query: { enabled: canManageModule(user, "clients") } as any,
+    query: { enabled: canManageModule(user, "clients") } as never,
   });
 
-  const token = typeof window !== "undefined" ? getAuthToken() : null;
-
-  function authHeaders() {
-    return { Authorization: `Bearer ${token}` };
-  }
-
-  async function loadAccounts(clientId: string) {
-    if (!clientId) { setAccounts([]); return; }
-    setLoadingAccounts(true);
-    try {
-      const res = await fetch(`/api/social-accounts?clientId=${clientId}`, {
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
-      });
-      if (!res.ok) throw new Error();
-      setAccounts(await res.json());
-    } catch {
-      toast.error("Failed to load social accounts");
-    } finally {
-      setLoadingAccounts(false);
-    }
-  }
+  const accountsQuery = useQuery({
+    queryKey: ["social-accounts", activeClientId],
+    enabled: Boolean(activeClientId),
+    queryFn: ({ signal }) =>
+      apiJson<SocialAccount[]>(`/api/social-accounts?clientId=${encodeURIComponent(activeClientId)}`, { signal }),
+  });
+  const accounts: SocialAccount[] = Array.isArray(accountsQuery.data) ? accountsQuery.data : [];
+  const loadingAccounts = accountsQuery.isLoading;
 
   useEffect(() => {
     if (clients && clients.length > 0 && !activeClientId) {
       setActiveClientId(clients[0]!.id);
     }
-  }, [clients]);
+  }, [clients, activeClientId]);
 
-  useEffect(() => {
-    loadAccounts(activeClientId);
-  }, [activeClientId]);
+  const addHandleMissing = !addHandle.trim() && !addProfileUrl.trim();
+  const addUrlInvalid = addProfileUrl.trim() !== "" && !safeHttpUrl(addProfileUrl.trim());
 
   async function handleAddAccount() {
-    if (!activeClientId || !addPlatform) return;
+    if (addSaving || !activeClientId || !addPlatform) return;
+    setAddTried(true);
+    if (addHandleMissing) { toast.error("Enter a handle or a profile URL"); return; }
+    if (addUrlInvalid) { toast.error("The profile URL must start with http:// or https://"); return; }
     setAddSaving(true);
     try {
-      const res = await fetch("/api/social-accounts", {
+      await apiJson("/api/social-accounts", {
         method: "POST",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: {
           clientId: activeClientId,
           platform: addPlatform,
-          handle: addHandle || undefined,
-          profileUrl: addProfileUrl || undefined,
-          pageId: addPageId || undefined,
-        }),
+          handle: addHandle.trim() || undefined,
+          profileUrl: addProfileUrl.trim() || undefined,
+          pageId: addPageId.trim() || undefined,
+        },
       });
-      if (!res.ok) throw new Error();
       toast.success("Social account added");
       setAddOpen(false);
+      setAddTried(false);
       setAddHandle(""); setAddProfileUrl(""); setAddPageId("");
-      await loadAccounts(activeClientId);
-    } catch {
-      toast.error("Failed to add account");
+      await qc.invalidateQueries({ queryKey: ["social-accounts", activeClientId] });
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to add account"));
     } finally {
       setAddSaving(false);
     }
   }
 
   const confirmAction = useConfirm();
-  async function handleDeleteAccount(id: string) {
+  async function handleDeleteAccount(acc: SocialAccount) {
+    if (deletingId) return;
+    const ok = await confirmAction({
+      title: `Remove ${acc.handle || acc.platform} account?`,
+      description: "This removes the connected social account from the workspace. Posts already in the Content Calendar stay.",
+      confirmLabel: "Remove",
+    });
+    if (!ok) return;
+    setDeletingId(acc.id);
     try {
-      await fetch(`/api/social-accounts/${id}`, { method: "DELETE", headers: { ...authHeaders(), "Content-Type": "application/json" } });
-      setAccounts((prev) => prev.filter((a) => a.id !== id));
+      await apiJson(`/api/social-accounts/${encodeURIComponent(acc.id)}`, { method: "DELETE" });
       toast.success("Removed");
-    } catch {
-      toast.error("Failed to remove");
+      await qc.invalidateQueries({ queryKey: ["social-accounts", activeClientId] });
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to remove"));
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -170,6 +178,7 @@ export default function HawanHubPage() {
   }
 
   async function uploadFile(file: File) {
+    if (isUploading) return;
     const MAX_SIZE = 100 * 1024 * 1024;
     if (file.size > MAX_SIZE) { toast.error("File too large — max 100 MB"); return; }
     const isImage = file.type.startsWith("image/");
@@ -180,17 +189,12 @@ export default function HawanHubPage() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch("/api/uploads", {
-        method: "POST",
-        headers: authHeaders(),
-        body: formData,
-      });
-      if (!res.ok) throw new Error();
-      const data: UploadedMedia = await res.json();
+      const data = await apiJson<UploadedMedia>("/api/uploads", { method: "POST", body: formData });
+      if (!data?.url) throw new Error("The upload did not return a file link");
       setUploadedMedia(data);
       toast.success(`${isImage ? "Image" : "Video"} uploaded!`);
-    } catch {
-      toast.error("Upload failed — please try again");
+    } catch (err) {
+      toast.error(errorMessage(err, "Upload failed — please try again"));
     } finally {
       setIsUploading(false);
     }
@@ -198,14 +202,15 @@ export default function HawanHubPage() {
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (file) uploadFile(file);
+    if (file) void uploadFile(file);
+    e.target.value = "";
   }
 
   function handleDrop(e: React.DragEvent) {
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) uploadFile(file);
+    if (file && !isUploading) void uploadFile(file);
   }
 
   async function handleIgnite() {
@@ -216,27 +221,27 @@ export default function HawanHubPage() {
       toast.error("Post Date cannot be earlier than today's date. Please select today or a future date.");
       return;
     }
+    if (isIgniting) return;
     setIsIgniting(true);
     try {
-      const res = await fetch("/api/social-accounts/ignite", {
+      const data = await apiJson<{ created?: number }>("/api/social-accounts/ignite", {
         method: "POST",
-        headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: {
           clientId: activeClientId,
-          caption: postCaption,
+          caption: postCaption.trim(),
           platforms: selectedPlatforms,
           scheduledAt: postDate || undefined,
-          title: postTitle || undefined,
+          title: postTitle.trim() || undefined,
           assetsLink: uploadedMedia?.url || undefined,
-        }),
+        },
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || data.message || "Failed to schedule posts");
-      toast.success(`🔥 ${data.created} posts added to Content Calendar!`);
+      const created = data?.created ?? selectedPlatforms.length;
+      toast.success(`${created} post${created === 1 ? "" : "s"} added to the Content Calendar`);
+      void qc.invalidateQueries({ queryKey: ["content"] });
       setPostCaption(""); setPostTitle(""); setPostDate(""); setSelectedPlatforms([]);
       setUploadedMedia(null);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to schedule posts");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to schedule posts"));
     } finally {
       setIsIgniting(false);
     }
@@ -279,9 +284,6 @@ export default function HawanHubPage() {
               )}
             </>
           )}
-          <Button variant="outline" className="gap-2" onClick={() => toast.info("Report generation coming soon")}>
-            <FileOutput className="h-4 w-4" /> Export Report
-          </Button>
         </div>
       </div>
 
@@ -308,12 +310,11 @@ export default function HawanHubPage() {
 
       {/* Stat chips — platform coverage summary */}
       {activeClientId && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
             { label: "Total Platforms", value: PLATFORMS.length,               accent: "border-l-primary",     icon: <Globe className="h-4 w-4" /> },
             { label: "Connected",       value: connectedPlatformIds.size,       accent: "border-l-emerald-500", icon: <CheckCircle2 className="h-4 w-4" /> },
             { label: "Not Connected",   value: PLATFORMS.length - connectedPlatformIds.size, accent: "border-l-slate-400",   icon: <LinkIcon className="h-4 w-4" /> },
-            { label: "Posts (All Time)", value: "—",                            accent: "border-l-orange-400",  icon: <BarChart3 className="h-4 w-4" /> },
           ].map(({ label, value, accent, icon }) => (
             <div key={label} className={cn("bg-card border border-l-[3px] rounded-xl p-4 scale-hover shadow-xs", accent)}>
               <div className="flex items-start justify-between">
@@ -347,6 +348,12 @@ export default function HawanHubPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {[1, 2, 3].map((i) => <div key={i} className="h-20 bg-muted animate-pulse rounded-xl" />)}
             </div>
+          ) : accountsQuery.isError ? (
+            <div role="alert" className="text-center py-14 border-2 border-dashed border-destructive/40 rounded-xl">
+              <p className="font-medium text-destructive">Could not load social accounts</p>
+              <p className="text-sm mt-1 text-muted-foreground">{errorMessage(accountsQuery.error, "Check your connection and try again.")}</p>
+              <Button size="sm" variant="outline" className="mt-3" onClick={() => void accountsQuery.refetch()}>Retry</Button>
+            </div>
           ) : clientAccounts.length === 0 ? (
             <div className="text-center py-14 border-2 border-dashed border-border rounded-xl text-muted-foreground">
               <Flame className="h-10 w-10 mx-auto mb-3 text-orange-300 opacity-50" />
@@ -377,8 +384,12 @@ export default function HawanHubPage() {
                       </div>
                     </div>
                     <button
-                      className="text-muted-foreground hover:text-destructive transition-colors p-1"
-                      onClick={async () => { if (await confirmAction({ title: `Remove ${acc.handle || acc.platform} account?`, description: "This removes the connected social account from the workspace.", confirmLabel: "Remove" })) handleDeleteAccount(acc.id); }}
+                      type="button"
+                      className="text-muted-foreground hover:text-destructive transition-colors p-1 disabled:opacity-50"
+                      disabled={deletingId === acc.id}
+                      title="Remove account"
+                      aria-label={`Remove ${acc.handle || meta.label} account`}
+                      onClick={() => void handleDeleteAccount(acc)}
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -482,6 +493,9 @@ export default function HawanHubPage() {
                           <Badge variant="secondary" className="text-xs shrink-0">{formatBytes(uploadedMedia.size)}</Badge>
                         </div>
                         <button
+                          type="button"
+                          title="Remove media"
+                          aria-label="Remove media"
                           className="text-muted-foreground hover:text-destructive transition-colors p-1"
                           onClick={() => { setUploadedMedia(null); if (fileInputRef.current) fileInputRef.current.value = ""; }}
                         >
@@ -548,6 +562,8 @@ export default function HawanHubPage() {
                       return (
                         <button
                           key={p.id}
+                          type="button"
+                          aria-pressed={isSelected}
                           onClick={() => togglePlatform(p.id)}
                           className={cn(
                             "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-all",
@@ -577,7 +593,7 @@ export default function HawanHubPage() {
                   <span className="shrink-0 mt-0.5">ℹ️</span>
                   <span>
                     Posts are added to your <strong>Content Calendar</strong> as "Scheduled" so your team can track them.
-                    For <strong>automatic publishing</strong> to the actual platforms, connect each platform's API key in the handle settings.
+                    Hawan Hub does not publish to the platforms itself: your team publishes each post from the calendar.
                   </span>
                 </div>
 
@@ -598,7 +614,7 @@ export default function HawanHubPage() {
       </Tabs>
 
       {/* Add Handle Dialog */}
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+      <Dialog open={addOpen} onOpenChange={(o) => { setAddOpen(o); if (!o) setAddTried(false); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Add Social Handle</DialogTitle>
@@ -619,11 +635,11 @@ export default function HawanHubPage() {
             </div>
             <div className="space-y-1.5">
               <Label>Handle / Username</Label>
-              <Input placeholder="@username or page name" value={addHandle} onChange={(e) => setAddHandle(e.target.value)} />
+              <Input placeholder="@username or page name" value={addHandle} onChange={(e) => setAddHandle(e.target.value)} aria-invalid={addTried && addHandleMissing} />
             </div>
             <div className="space-y-1.5">
               <Label>Profile URL (optional)</Label>
-              <Input placeholder="https://instagram.com/yourpage" value={addProfileUrl} onChange={(e) => setAddProfileUrl(e.target.value)} />
+              <Input placeholder="https://instagram.com/yourpage" value={addProfileUrl} onChange={(e) => setAddProfileUrl(e.target.value)} aria-invalid={addUrlInvalid || (addTried && addHandleMissing)} />
             </div>
             <div className="space-y-1.5">
               <Label>Page / Channel ID (optional)</Label>

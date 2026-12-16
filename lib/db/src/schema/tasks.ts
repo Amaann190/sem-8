@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, index, jsonb, real, integer, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, index, uniqueIndex, check, jsonb, real, integer, boolean } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { projectsTable, subprojectsTable } from "./projects";
@@ -12,8 +13,8 @@ export const tasksTable = pgTable("tasks", {
   projectId: text("project_id").references(() => projectsTable.id, { onDelete: "set null" }),
   subprojectId: text("subproject_id").references(() => subprojectsTable.id, { onDelete: "set null" }),
   assigneeId: text("assignee_id").references(() => usersTable.id, { onDelete: "set null" }),
-  startDate: timestamp("start_date"),
-  dueDate: timestamp("due_date"),
+  startDate: timestamp("start_date", { withTimezone: true }),
+  dueDate: timestamp("due_date", { withTimezone: true }),
   description: text("description"),
   objective: text("objective"),
   requirements: text("requirements"),
@@ -25,15 +26,15 @@ export const tasksTable = pgTable("tasks", {
   approvalStatus: text("approval_status"),
   requestedBy: text("requested_by").references(() => usersTable.id, { onDelete: "set null" }),
   approvedBy: text("approved_by").references(() => usersTable.id, { onDelete: "set null" }),
-  approvedAt: timestamp("approved_at"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
   rejectionReason: text("rejection_reason"),
-  requestedAt: timestamp("requested_at"),
+  requestedAt: timestamp("requested_at", { withTimezone: true }),
   
   // Extended workflow fields (added via bootstrap; must mirror DB columns)
   coAssignees: jsonb("co_assignees").default([]),
   assignmentNote: text("assignment_note"),
   managerApprovedBy: text("manager_approved_by").references(() => usersTable.id, { onDelete: "set null" }),
-  managerApprovedAt: timestamp("manager_approved_at"),
+  managerApprovedAt: timestamp("manager_approved_at", { withTimezone: true }),
 
   // Phase 5: Workload, Reviewer & Recurrence
   reviewerId: text("reviewer_id").references(() => usersTable.id, { onDelete: "set null" }),
@@ -44,11 +45,11 @@ export const tasksTable = pgTable("tasks", {
   recurrenceRule: text("recurrence_rule"),
 
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
   index("tasks_project_id_idx").on(table.projectId),
   index("tasks_subproject_id_idx").on(table.subprojectId),
@@ -56,6 +57,10 @@ export const tasksTable = pgTable("tasks", {
   index("tasks_status_idx").on(table.status),
   index("tasks_due_date_idx").on(table.dueDate),
   index("tasks_parent_id_idx").on(table.parentId),
+  index("tasks_reviewer_id_idx").on(table.reviewerId),
+  index("tasks_requested_by_idx").on(table.requestedBy),
+  index("tasks_approved_by_idx").on(table.approvedBy),
+  index("tasks_manager_approved_by_idx").on(table.managerApprovedBy),
 ]);
 
 export const insertTaskSchema = createInsertSchema(tasksTable).omit({ id: true, createdAt: true, updatedAt: true });
@@ -68,11 +73,14 @@ export const taskDependenciesTable = pgTable("task_dependencies", {
   dependsOnTaskId: text("depends_on_task_id").notNull().references(() => tasksTable.id, { onDelete: "cascade" }),
   overrideReason: text("override_reason"),
   overriddenBy: text("overridden_by").references(() => usersTable.id, { onDelete: "set null" }),
-  overriddenAt: timestamp("overridden_at"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  overriddenAt: timestamp("overridden_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("task_deps_task_idx").on(table.taskId),
   index("task_deps_predecessor_idx").on(table.dependsOnTaskId),
+  index("task_deps_overridden_by_idx").on(table.overriddenBy),
+  uniqueIndex("task_deps_pair_unique").on(table.taskId, table.dependsOnTaskId),
+  check("task_deps_no_self_dependency", sql`${table.taskId} <> ${table.dependsOnTaskId}`),
 ]);
 
 export const taskChecklistsTable = pgTable("task_checklists", {
@@ -81,11 +89,12 @@ export const taskChecklistsTable = pgTable("task_checklists", {
   title: text("title").notNull(),
   isCompleted: boolean("is_completed").notNull().default(false),
   completedBy: text("completed_by").references(() => usersTable.id, { onDelete: "set null" }),
-  completedAt: timestamp("completed_at"),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
   sortOrder: integer("sort_order").notNull().default(0),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("task_checklists_task_idx").on(table.taskId),
+  index("task_checklists_completed_by_idx").on(table.completedBy),
 ]);
 
 export type TaskDependency = typeof taskDependenciesTable.$inferSelect;

@@ -14,18 +14,20 @@ export const approvalRequestsTable = pgTable("approval_requests", {
   status: text("status").notNull().default("PENDING"), // PENDING | APPROVED | REJECTED | CHANGES_REQUESTED | CANCELLED
   decisionComment: text("decision_comment"),
   decidedBy: text("decided_by").references(() => usersTable.id, { onDelete: "set null" }),
-  decidedAt: timestamp("decided_at"),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
   dueDate: text("due_date"),
   version: integer("version").notNull().default(1),
   idempotencyKey: text("idempotency_key").unique(),
   metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("approval_requests_entity_idx").on(table.entityType, table.entityId),
   index("approval_requests_status_idx").on(table.status),
   index("approval_requests_approver_idx").on(table.approverId),
   index("approval_requests_requester_idx").on(table.requesterId),
+  index("approval_requests_decided_by_idx").on(table.decidedBy),
+  index("approval_requests_delegated_to_idx").on(table.delegatedToId),
 ]);
 
 export const workflowOutboxTable = pgTable("workflow_outbox", {
@@ -38,8 +40,8 @@ export const workflowOutboxTable = pgTable("workflow_outbox", {
   attempts: integer("attempts").notNull().default(0),
   lastError: text("last_error"),
   idempotencyKey: text("idempotency_key").unique(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  processedAt: timestamp("processed_at"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  processedAt: timestamp("processed_at", { withTimezone: true }),
 }, (table) => [
   index("workflow_outbox_status_idx").on(table.status),
   index("workflow_outbox_entity_idx").on(table.entityType, table.entityId),

@@ -1,4 +1,5 @@
-import { pgTable, text, timestamp, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, jsonb, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -13,11 +14,11 @@ export const clientsTable = pgTable("clients", {
   category: text("category").default("RETAINER"),
   health: text("health").default("GREEN"),
   status: text("status").notNull().default("ACTIVE"),
-  statusChangedAt: timestamp("status_changed_at").defaultNow().notNull(),
-  closedAt: timestamp("closed_at"),
+  statusChangedAt: timestamp("status_changed_at", { withTimezone: true }).defaultNow().notNull(),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
   closeReason: text("close_reason"),
   targetRevivalDate: text("target_revival_date"),
-  revivedAt: timestamp("revived_at"),
+  revivedAt: timestamp("revived_at", { withTimezone: true }),
   contractNotes: text("contract_notes"),
   paymentBehavior: text("payment_behavior").default("ON_TIME"),
   gracePeriodDays: text("grace_period_days").default("7"),
@@ -43,7 +44,7 @@ export const clientsTable = pgTable("clients", {
   deliverableQuotas: jsonb("deliverable_quotas").$type<{ type: string; label: string; monthlyQuota: number }[]>().default([]),
   brandKit: jsonb("brand_kit").$type<Record<string, any>>().default({}),
   portalToken: text("portal_token"),
-  portalTokenExpiresAt: timestamp("portal_token_expires_at"),
+  portalTokenExpiresAt: timestamp("portal_token_expires_at", { withTimezone: true }),
   gstin: text("gstin"),
   state: text("state"),
   billingAddress: text("billing_address"),
@@ -53,16 +54,19 @@ export const clientsTable = pgTable("clients", {
   shippingAddress: text("shipping_address"),
   
   // Audit fields
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
-  deletedAt: timestamp("deleted_at"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   deletedBy: text("deleted_by"),
 }, (table) => [
   index("clients_company_name_idx").on(table.companyName),
   index("clients_category_idx").on(table.category),
   index("clients_assigned_to_idx").on(table.assignedTo),
+  index("clients_status_idx").on(table.status),
+  // The public portal looks a client up by this token without any other key.
+  uniqueIndex("clients_portal_token_unique").on(table.portalToken).where(sql`${table.portalToken} IS NOT NULL`),
 ]);
 
 export const insertClientSchema = createInsertSchema(clientsTable).omit({ id: true, createdAt: true, updatedAt: true });

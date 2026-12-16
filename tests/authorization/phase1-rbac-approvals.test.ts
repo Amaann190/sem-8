@@ -2,7 +2,7 @@ import { describe, expect, it, afterAll } from "vitest";
 import request from "supertest";
 import app from "../../artifacts/api-server/src/app";
 import { db } from "@workspace/db";
-import { usersTable, leaveRequestsTable, approvalRequestsTable } from "@workspace/db/schema";
+import { usersTable, leaveRequestsTable, approvalRequestsTable, clientsTable, contentIdeasTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { signToken } from "../../artifacts/api-server/src/lib/jwt";
 import { getTestAdmin } from "../test-helper";
@@ -66,7 +66,7 @@ describe("Phase 1: RBAC, Session Revocation, Self-Approval & Optimistic Concurre
       .set("Authorization", `Bearer ${managerToken}`);
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/own leave/i);
+    expect(res.body.error.message).toMatch(/own leave/i);
   });
 
   it("blocks self-approval and enforces optimistic concurrency & idempotency in Approval Centre", async () => {
@@ -78,14 +78,19 @@ describe("Phase 1: RBAC, Session Revocation, Self-Approval & Optimistic Concurre
     const app1Token = signToken(approver1.id, approver1.tokenVersion);
     const app2Token = signToken(approver2.id, approver2.tokenVersion);
 
-    // 1. Create approval request idempotently
+    // 1. Create approval request idempotently (phase 5: the entity must exist, so seed a real idea first)
+    const [ideaClient] = await db.insert(clientsTable).values({ companyName: "Approvals Test Client", status: "ACTIVE" }).returning();
+    const [idea] = await db
+      .insert(contentIdeasTable)
+      .values({ clientId: ideaClient.id, month: "2027-01", title: "Approval test idea", status: "SUBMITTED_FOR_REVIEW", createdBy: requester.id, assignedIdeatorId: requester.id })
+      .returning();
     const idemKey = `test-idem-${crypto.randomUUID()}`;
     const createRes1 = await request(app)
       .post("/api/approvals")
       .set("Authorization", `Bearer ${reqToken}`)
       .send({
         entityType: "IDEATION",
-        entityId: crypto.randomUUID(),
+        entityId: idea.id,
         title: "January Reel 01 Ideation",
         approverId: approver1.id,
         idempotencyKey: idemKey,

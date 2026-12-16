@@ -11,41 +11,120 @@ import {
   timeEntriesTable,
   projectsTable,
   clientsTable,
+  auditLogsTable,
 } from "@workspace/db/schema";
-import { eq, desc, and, or, inArray, gte, lte, sql, isNull } from "drizzle-orm";
+import { eq, desc, and, or, gte, lt, sql, isNull, isNotNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission, isManagerRole } from "../middleware/auth";
 import { parseConfiguredModules } from "../middleware/moduleAccess";
 import { sendSandboxedHtml, safeHttpUrl } from "../lib/htmlSafety";
 import { getCompanySettings } from "../lib/companySettings";
+import { assertTransition, assertOneOf, type TransitionTable } from "../lib/stateMachine";
+import { parsePagination, setTotalCount } from "../lib/pagination";
+import { addDays, startOfDayIST, todayIST } from "../lib/ist";
+import { logger } from "../lib/logger";
 
 const router = Router();
 router.use(requirePermission("reports.view"));
 
-// Hydrate req.user from req.userId
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type WorkReportRow = typeof workReportsTable.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// State machine
+// ---------------------------------------------------------------------------
+
+const STATUS = {
+  DRAFT: "Draft",
+  SUBMITTED: "Submitted",
+  RESUBMITTED: "Resubmitted",
+  UNDER_REVIEW: "Under Review",
+  NEEDS_CHANGES: "Needs Changes",
+  APPROVED: "Approved",
+  ARCHIVED: "Archived",
+} as const;
+type ReportStatus = (typeof STATUS)[keyof typeof STATUS];
+
+/**
+ * The only status moves a work report may make (submit / review-status / request-changes / approve /
+ * review-reopen / archive / restore). Anything else is a 409 INVALID_TRANSITION.
+ */
+export const REPORT_TRANSITIONS: TransitionTable<ReportStatus> = {
+  Draft: ["Submitted", "Resubmitted"],
+  Submitted: ["Under Review", "Needs Changes", "Approved"],
+  Resubmitted: ["Under Review", "Needs Changes", "Approved"],
+  "Under Review": ["Needs Changes", "Approved"],
+  "Needs Changes": ["Resubmitted"],
+  Approved: ["Needs Changes", "Archived"],
+  Archived: ["Draft", "Submitted", "Resubmitted", "Under Review", "Needs Changes", "Approved"],
+};
+
+type ReportAction =
+  | "submit"
+  | "review-status"
+  | "request-changes"
+  | "approve"
+  | "reopen-approve"
+  | "archive"
+  | "restore";
+
+/** Statuses each action may start from. The table above then checks the target. */
+export const ACTION_FROM: Record<ReportAction, readonly ReportStatus[]> = {
+  submit: ["Draft", "Needs Changes"],
+  "review-status": ["Submitted", "Resubmitted"],
+  "request-changes": ["Submitted", "Resubmitted", "Under Review"],
+  approve: ["Submitted", "Resubmitted", "Under Review"],
+  "reopen-approve": ["Approved"],
+  archive: ["Approved"],
+  restore: ["Archived"],
+};
+
+function applyTransition(action: ReportAction, from: string, to: ReportStatus): void {
+  if (!(ACTION_FROM[action] as readonly string[]).includes(from)) {
+    throw createError(
+      `A work report in "${from}" status cannot be moved with "${action}"`,
+      409,
+      "INVALID_TRANSITION",
+      "status",
+      { from, to, action, allowedFrom: [...ACTION_FROM[action]] },
+    );
+  }
+  assertTransition(REPORT_TRANSITIONS, from as ReportStatus, to, "work report");
+}
+
+/** Approving, requesting changes on, or deciding a reopen of your own report is not allowed. */
+function assertNotOwnReport(report: WorkReportRow, user: any, what: string): void {
+  if (report.userId === user?.id) {
+    throw createError(`You cannot ${what} your own report.`, 403, "SELF_APPROVAL_FORBIDDEN");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+// Hydrate req.user from req.userId. Fails closed: no user row means no access.
 router.use(asyncHandler(async (req: any, _res, next) => {
   const userId = req.userId || req.user?.id;
-  if (userId) {
-    const [u] = await db
-      .select({
-        id: usersTable.id,
-        name: usersTable.name,
-        email: usersTable.email,
-        role: usersTable.role,
-        systemRole: usersTable.systemRole,
-        allowedModules: usersTable.allowedModules,
-      })
-      .from(usersTable)
-      .where(eq(usersTable.id, userId));
+  if (!userId) throw createError("Unauthorized", 401);
 
-    req.user = u || {
-      id: userId,
-      name: "System User",
-      role: req.userSystemRole || "ADMIN",
-      systemRole: req.userSystemRole || "ADMIN",
-    };
-  }
+  const [u] = await db
+    .select({
+      id: usersTable.id,
+      name: usersTable.name,
+      email: usersTable.email,
+      role: usersTable.role,
+      systemRole: usersTable.systemRole,
+      allowedModules: usersTable.allowedModules,
+      isDelegatedAdmin: usersTable.isDelegatedAdmin,
+      isActive: usersTable.isActive,
+    })
+    .from(usersTable)
+    .where(eq(usersTable.id, userId));
+
+  if (!u || u.isActive === false) throw createError("Unauthorized", 401);
+  req.user = u;
   next();
 }));
 
@@ -66,8 +145,21 @@ function assertReportAccess(report: any, user: any): void {
   }
 }
 
-// Helper to log audit events
-async function logAuditEvent({
+// ---------------------------------------------------------------------------
+// Helpers (audit / version rows run inside the caller's transaction)
+// ---------------------------------------------------------------------------
+
+async function lockReport(tx: Tx, id: string): Promise<WorkReportRow> {
+  const [row] = await tx
+    .select()
+    .from(workReportsTable)
+    .where(and(eq(workReportsTable.id, id), isNull(workReportsTable.deletedAt)))
+    .for("update");
+  if (!row) throw createError("Work report not found", 404);
+  return row;
+}
+
+async function logAuditEvent(tx: Tx, {
   reportId,
   actorId,
   actorName,
@@ -84,24 +176,19 @@ async function logAuditEvent({
   fieldsChanged?: Array<{ field: string; oldValue: any; newValue: any }>;
   managerComments?: string | null;
 }) {
-  try {
-    await db.insert(workReportAuditLogsTable).values({
-      id: crypto.randomUUID(),
-      reportId,
-      actorId,
-      actorName: actorName || "System User",
-      actorRole: actorRole || "User",
-      action,
-      fieldsChanged,
-      managerComments,
-    });
-  } catch (err) {
-    console.error("[WorkReport AuditLog Error]:", err);
-  }
+  await tx.insert(workReportAuditLogsTable).values({
+    id: crypto.randomUUID(),
+    reportId,
+    actorId,
+    actorName: actorName || "Unknown user",
+    actorRole: actorRole || "User",
+    action,
+    fieldsChanged,
+    managerComments,
+  });
 }
 
-// Helper to save report version
-async function saveReportVersion({
+async function saveReportVersion(tx: Tx, {
   reportId,
   versionNumber,
   statusAtVersion,
@@ -118,194 +205,250 @@ async function saveReportVersion({
   submittedByName?: string | null;
   changeSummary?: string | null;
 }) {
-  try {
-    await db.insert(workReportVersionsTable).values({
-      id: crypto.randomUUID(),
-      reportId,
-      versionNumber,
-      statusAtVersion,
-      snapshot,
-      submittedBy,
-      submittedByName: submittedByName || "Employee",
-      changeSummary: changeSummary || `Version ${versionNumber} - ${statusAtVersion}`,
-    });
-  } catch (err) {
-    console.error("[WorkReport Version Error]:", err);
-  }
+  await tx.insert(workReportVersionsTable).values({
+    id: crypto.randomUUID(),
+    reportId,
+    versionNumber,
+    statusAtVersion,
+    snapshot,
+    submittedBy,
+    submittedByName: submittedByName || "Employee",
+    changeSummary: changeSummary || `Version ${versionNumber} - ${statusAtVersion}`,
+  });
 }
 
-// Helper to send in-app notification
-async function sendNotification({
-  userId,
-  senderId,
-  title,
-  message,
-  reportId,
-}: {
+interface Notice {
   userId: string;
   senderId?: string | null;
   title: string;
   message: string;
   reportId: string;
-}) {
+}
+
+/** One bulk insert for any number of recipients. Best effort: a failure is logged, never fails the action. */
+async function sendNotices(notices: Notice[]): Promise<void> {
+  if (notices.length === 0) return;
   try {
-    await db.insert(notificationsTable).values({
-      id: crypto.randomUUID(),
-      userId,
-      senderId: senderId || null,
-      type: "SYSTEM",
-      priority: "HIGH",
-      title,
-      message,
-      action: "VIEW_WORK_REPORT",
-      actionUrl: `/employee/dashboard?reportId=${reportId}`,
-      referenceId: reportId,
-      referenceType: "WORK_REPORT",
-    });
+    await db.insert(notificationsTable).values(
+      notices.map((n) => ({
+        id: crypto.randomUUID(),
+        userId: n.userId,
+        senderId: n.senderId || null,
+        type: "SYSTEM",
+        priority: "HIGH",
+        title: n.title,
+        message: n.message,
+        action: "VIEW_WORK_REPORT",
+        actionUrl: `/employee/dashboard?reportId=${n.reportId}`,
+        referenceId: n.reportId,
+        referenceType: "WORK_REPORT",
+      })),
+    );
   } catch (err) {
-    console.error("[WorkReport Notification Error]:", err);
+    logger.warn({ err, count: notices.length }, "work report notifications were not delivered");
   }
 }
 
-// Helper to notify all Managers/Admins
-async function notifyManagers({
-  senderId,
-  title,
-  message,
-  reportId,
-}: {
-  senderId?: string | null;
-  title: string;
-  message: string;
-  reportId: string;
-}) {
+/** Notifies every active manager/admin (except the sender) with a single insert. */
+async function notifyManagers(args: { senderId?: string | null; title: string; message: string; reportId: string }) {
   try {
     const recipients = await db
       .select({
         id: usersTable.id,
+        role: usersTable.role,
         systemRole: usersTable.systemRole,
         allowedModules: usersTable.allowedModules,
+        isDelegatedAdmin: usersTable.isDelegatedAdmin,
       })
-      .from(usersTable);
-    const managers = recipients.filter((recipient) =>
-      isManagerRole(recipient.systemRole) ||
-      recipient.systemRole === "SUPER_ADMIN" ||
-      parseConfiguredModules(recipient.allowedModules).includes("reports")
-    );
-
-    for (const m of managers) {
-      if (m.id !== senderId) {
-        await sendNotification({
-          userId: m.id,
-          senderId,
-          title,
-          message,
-          reportId,
-        });
-      }
-    }
+      .from(usersTable)
+      .where(sql`${usersTable.isActive} is not false`);
+    const managers = recipients.filter((r) => r.id !== args.senderId && isManagerOrAdmin(r));
+    await sendNotices(managers.map((m) => ({ ...args, userId: m.id })));
   } catch (err) {
-    console.error("[WorkReport Notify Managers Error]:", err);
+    logger.warn({ err, reportId: args.reportId }, "could not resolve work report notification recipients");
   }
+}
+
+/** The status a report had before it was archived (recorded on the ARCHIVED audit row). */
+async function statusBeforeArchive(tx: Tx, report: WorkReportRow): Promise<ReportStatus> {
+  const [last] = await tx
+    .select({ fieldsChanged: workReportAuditLogsTable.fieldsChanged })
+    .from(workReportAuditLogsTable)
+    .where(and(eq(workReportAuditLogsTable.reportId, report.id), eq(workReportAuditLogsTable.action, "ARCHIVED")))
+    .orderBy(desc(workReportAuditLogsTable.createdAt))
+    .limit(1);
+  const changes = Array.isArray(last?.fieldsChanged) ? (last!.fieldsChanged as any[]) : [];
+  const recorded = changes.find((c) => c?.field === "status")?.oldValue;
+  if (typeof recorded === "string" && recorded !== STATUS.ARCHIVED && recorded in REPORT_TRANSITIONS) {
+    return recorded as ReportStatus;
+  }
+  // Archived before the previous status was recorded: never fall back to an editable status for a report
+  // that was ever submitted, or the edit lock could be bypassed.
+  if (report.approvedAt) return STATUS.APPROVED;
+  if (report.submittedAt) return STATUS.SUBMITTED;
+  return STATUS.DRAFT;
+}
+
+// ---------------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------------
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function readDateParam(value: unknown, name: string, fallback: string): string {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value !== "string" || !DATE_RE.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+    throw createError(`${name} must be a date in YYYY-MM-DD format`, 400, "INVALID_DATE", name);
+  }
+  return value;
 }
 
 /**
  * GET /api/work-reports/auto-fill?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
- * Aggregates the logged-in user's completed/active tasks and time entries within the date range.
+ * Aggregates the logged-in user's tasks and logged time for the window. Only real data: nothing is invented.
  */
 router.get(
   "/auto-fill",
   asyncHandler(async (req: any, res) => {
     const user = req.user;
-    const { startDate, endDate } = req.query;
+    const endDate = readDateParam(req.query.endDate, "endDate", todayIST());
+    const startDate = readDateParam(req.query.startDate, "startDate", addDays(endDate, -7));
+    if (startDate > endDate) {
+      throw createError("startDate must not be after endDate", 400, "INVALID_DATE_RANGE", "startDate");
+    }
+    const from = startOfDayIST(startDate);
+    const to = startOfDayIST(addDays(endDate, 1)); // exclusive
 
-    const start = startDate ? new Date(String(startDate) + "T00:00:00") : new Date(Date.now() - 7 * 86400000);
-    const end = endDate ? new Date(String(endDate) + "T23:59:59") : new Date();
+    const notDone = sql`coalesce(${tasksTable.status}, '') not in ('DONE', 'COMPLETED')`;
+    const tasks = await db
+      .select({
+        id: tasksTable.id,
+        title: tasksTable.title,
+        status: tasksTable.status,
+        priority: tasksTable.priority,
+        projectId: tasksTable.projectId,
+        projectName: projectsTable.name,
+        clientName: clientsTable.companyName,
+      })
+      .from(tasksTable)
+      .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
+      .leftJoin(clientsTable, eq(projectsTable.clientId, clientsTable.id))
+      .where(
+        and(
+          isNull(tasksTable.deletedAt),
+          or(isNull(projectsTable.id), isNull(projectsTable.deletedAt)),
+          or(isNull(clientsTable.id), isNull(clientsTable.deletedAt)),
+          or(
+            eq(tasksTable.assigneeId, user.id),
+            sql`${tasksTable.coAssignees} @> ${JSON.stringify([user.id])}::jsonb`,
+          ),
+          or(
+            and(gte(tasksTable.updatedAt, from), lt(tasksTable.updatedAt, to)),
+            and(gte(tasksTable.dueDate, from), lt(tasksTable.dueDate, to)),
+            notDone,
+          ),
+        ),
+      )
+      .limit(1000);
 
-    // 1. Fetch user's tasks
-    const allTasks = await db.select().from(tasksTable);
-    const userTasks = allTasks.filter((t: any) => {
-      const isAssigned = String(t.assigneeId || "") === String(user.id) ||
-        (Array.isArray(t.coAssignees) && t.coAssignees.map(String).includes(String(user.id)));
-      if (!isAssigned) return false;
-      if (t.updatedAt && new Date(t.updatedAt) >= start && new Date(t.updatedAt) <= end) return true;
-      if (t.dueDate && new Date(t.dueDate) >= start && new Date(t.dueDate) <= end) return true;
-      return t.status !== "DONE";
-    });
-
-    // 2. Fetch user's time entries
-    const timeEntries = await db
-      .select()
+    const timeWhere = and(
+      eq(timeEntriesTable.userId, user.id),
+      isNull(timeEntriesTable.deletedAt),
+      gte(timeEntriesTable.startedAt, from),
+      lt(timeEntriesTable.startedAt, to),
+    );
+    const minutesByProject = await db
+      .select({
+        projectId: timeEntriesTable.projectId,
+        minutes: sql<number>`coalesce(sum(${timeEntriesTable.durationMin}), 0)::int`,
+      })
       .from(timeEntriesTable)
-      .where(eq(timeEntriesTable.userId, user.id));
-    
-    const userTimes = timeEntries.filter((te: any) => {
-      const d = te.date ? new Date(te.date + "T00:00:00") : te.createdAt ? new Date(te.createdAt) : null;
-      return d && d >= start && d <= end;
-    });
+      .where(timeWhere)
+      .groupBy(timeEntriesTable.projectId);
+    const recentNotes = await db
+      .select({ note: timeEntriesTable.note, durationMin: timeEntriesTable.durationMin })
+      .from(timeEntriesTable)
+      .where(and(timeWhere, isNotNull(timeEntriesTable.note)))
+      .orderBy(desc(timeEntriesTable.startedAt))
+      .limit(8);
 
-    const totalHours = userTimes.reduce((acc: number, te: any) => acc + (Number(te.hours) || 0), 0);
-    const completedTasks = userTasks.filter((t: any) => t.status === "DONE");
-    const activeTasks = userTasks.filter((t: any) => t.status !== "DONE");
+    const totalMinutes = minutesByProject.reduce((acc, r) => acc + (Number(r.minutes) || 0), 0);
+    const totalHours = Number((totalMinutes / 60).toFixed(1));
+    const isDone = (s: string | null) => s === "DONE" || s === "COMPLETED";
+    const completedTasks = tasks.filter((t) => isDone(t.status));
+    const activeTasks = tasks.filter((t) => !isDone(t.status));
 
-    const completedBullets = completedTasks.map((t: any) => `• ${t.title || "Task"} (${t.status})`).join("\n");
-    const inProgressBullets = activeTasks.map((t: any) => `• ${t.title || "Task"} [Priority: ${t.priority || "Medium"}]`).join("\n");
-    const timeNotes = userTimes.map((te: any) => `• ${te.description || "Work log"} - ${te.hours}h`).slice(0, 8).join("\n");
+    const completedBullets = completedTasks.map((t) => `• ${t.title || "Task"}`).join("\n");
+    const inProgressBullets = activeTasks
+      .map((t) => `• ${t.title || "Task"}${t.priority ? ` [Priority: ${t.priority}]` : ""}`)
+      .join("\n");
+    const timeNotes = recentNotes
+      .map((te) => `• ${te.note}${te.durationMin ? ` - ${Number((te.durationMin / 60).toFixed(1))}h` : ""}`)
+      .join("\n");
 
     const tasksSummary = [
-      completedTasks.length > 0 ? `Completed Deliverables (${completedTasks.length}):\n${completedBullets}` : "",
-      activeTasks.length > 0 ? `In Progress / Next Sprint (${activeTasks.length}):\n${inProgressBullets}` : "",
-      timeNotes ? `Time Logged (${totalHours.toFixed(1)} hrs):\n${timeNotes}` : "",
+      completedTasks.length > 0 ? `Completed (${completedTasks.length}):\n${completedBullets}` : "",
+      activeTasks.length > 0 ? `In progress (${activeTasks.length}):\n${inProgressBullets}` : "",
+      timeNotes ? `Time logged (${totalHours.toFixed(1)} hrs):\n${timeNotes}` : "",
     ].filter(Boolean).join("\n\n");
 
+    // Per-project breakdown (additive field): real task counts and real logged hours.
+    const hoursByProject = new Map<string | null, number>(
+      minutesByProject.map((r) => [r.projectId, Number(((Number(r.minutes) || 0) / 60).toFixed(1))]),
+    );
+    const groups = new Map<string, { projectId: string | null; projectName: string | null; clientName: string | null; completedTasks: number; activeTasks: number }>();
+    for (const t of tasks) {
+      const key = t.projectId || "none";
+      const g = groups.get(key) ?? { projectId: t.projectId, projectName: t.projectName, clientName: t.clientName, completedTasks: 0, activeTasks: 0 };
+      if (isDone(t.status)) g.completedTasks += 1; else g.activeTasks += 1;
+      groups.set(key, g);
+    }
+    const projects = [...groups.values()].map((g) => ({ ...g, hours: hoursByProject.get(g.projectId) ?? 0 }));
+
     return res.json({
-      startDate: start.toISOString().split("T")[0],
-      endDate: end.toISOString().split("T")[0],
-      totalHours: Number(totalHours.toFixed(1)),
+      startDate,
+      endDate,
+      totalHours,
       tasksCompletedCount: completedTasks.length,
       tasksActiveCount: activeTasks.length,
-      tasksCompleted: tasksSummary || "Completed assigned sprint deliverables and logged project hours.",
-      tasksPlanned: inProgressBullets || "Continue active sprint deliverables and client review follow-ups.",
-      challenges: activeTasks.some((t: any) => t.priority === "HIGH") ? "High-priority client deliverables under active iteration." : "No major blockers encountered.",
-      keyAchievements: `Successfully delivered ${completedTasks.length} tasks with ${totalHours.toFixed(1)} recorded working hours.`,
-      learnings: "Optimized turnaround time and streamlined asset handoffs.",
+      tasksCompleted: tasksSummary,
+      tasksPlanned: inProgressBullets,
+      projects,
     });
   })
 );
 
 /**
  * GET /api/work-reports
- * Fetch reports accessible to the current user.
+ * Fetch reports accessible to the current user. Default cap 200 rows, `?limit=&offset=` (max 500),
+ * `X-Total-Count` always set.
  */
 router.get(
   "/",
   asyncHandler(async (req: any, res) => {
     const user = req.user;
     const isManager = isManagerOrAdmin(user);
+    const page = parsePagination(req, { defaultLimit: 200, maxLimit: 500 });
+    const notDeleted = isNull(workReportsTable.deletedAt);
+    const scope = isManager ? notDeleted : and(notDeleted, eq(workReportsTable.userId, user.id));
 
-    let rows;
-    if (isManager) {
-      rows = await db
-        .select({
-          report: workReportsTable,
-          userName: usersTable.name,
-          userEmail: usersTable.email,
-        })
-        .from(workReportsTable)
-        .leftJoin(usersTable, eq(workReportsTable.userId, usersTable.id))
-        .orderBy(desc(workReportsTable.updatedAt));
-    } else {
-      rows = await db
-        .select({
-          report: workReportsTable,
-          userName: usersTable.name,
-          userEmail: usersTable.email,
-        })
-        .from(workReportsTable)
-        .leftJoin(usersTable, eq(workReportsTable.userId, usersTable.id))
-        .where(eq(workReportsTable.userId, user.id))
-        .orderBy(desc(workReportsTable.updatedAt));
-    }
+    const [{ total }] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(workReportsTable)
+      .where(scope);
+
+    const rows = await db
+      .select({
+        report: workReportsTable,
+        userName: usersTable.name,
+        userEmail: usersTable.email,
+      })
+      .from(workReportsTable)
+      .leftJoin(usersTable, eq(workReportsTable.userId, usersTable.id))
+      .where(scope)
+      .orderBy(desc(workReportsTable.updatedAt), desc(workReportsTable.id))
+      .limit(page.limit)
+      .offset(page.offset);
 
     const reports = rows.map((r) => ({
       ...r.report,
@@ -313,155 +456,8 @@ router.get(
       userEmail: r.userEmail,
     }));
 
+    setTotalCount(res, Number(total) || 0);
     return res.json(reports);
-  })
-);
-
-/**
- * GET /api/work-reports/auto-fill
- * 1-Click Auto-Fill Work Report aggregating tasks, time entries, and project progress.
- */
-router.get(
-  "/auto-fill",
-  asyncHandler(async (req: any, res) => {
-    const userId = req.user?.id;
-    if (!userId) throw createError("Unauthorized", 401);
-
-    const now = new Date();
-    const defaultStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const defaultEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
-
-    const startDateStr = req.query.startDate as string;
-    const endDateStr = req.query.endDate as string;
-
-    const startDate = startDateStr ? new Date(startDateStr) : defaultStart;
-    const endDate = endDateStr ? new Date(`${endDateStr}T23:59:59`) : defaultEnd;
-
-    // 1. Fetch user's tasks
-    const allUserTasks = await db
-      .select({
-        id: tasksTable.id,
-        title: tasksTable.title,
-        status: tasksTable.status,
-        projectId: tasksTable.projectId,
-        projectName: projectsTable.name,
-        clientId: projectsTable.clientId,
-        clientCompanyName: clientsTable.companyName,
-        dueDate: tasksTable.dueDate,
-        updatedAt: tasksTable.updatedAt,
-      })
-      .from(tasksTable)
-      .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
-      .leftJoin(clientsTable, eq(projectsTable.clientId, clientsTable.id))
-      .where(
-        and(
-          isNull(clientsTable.deletedAt),
-          or(
-            eq(tasksTable.assigneeId, userId),
-            sql`${tasksTable.coAssignees}::text LIKE ${`%"${userId}"%`}`
-          )
-        )
-      );
-
-    // 2. Fetch user's time entries in date range
-    const timeEntries = await db
-      .select({
-        id: timeEntriesTable.id,
-        projectId: timeEntriesTable.projectId,
-        durationMin: timeEntriesTable.durationMin,
-        startedAt: timeEntriesTable.startedAt,
-        note: timeEntriesTable.note,
-      })
-      .from(timeEntriesTable)
-      .where(
-        and(
-          eq(timeEntriesTable.userId, userId),
-          gte(timeEntriesTable.startedAt, startDate),
-          lte(timeEntriesTable.startedAt, endDate)
-        )
-      );
-
-    // Group time entries by projectId
-    const timeByProject = new Map<string, number>();
-    let totalMinutesLogged = 0;
-    for (const t of timeEntries) {
-      const mins = Number(t.durationMin) || 0;
-      totalMinutesLogged += mins;
-      const pId = t.projectId || "general";
-      timeByProject.set(pId, (timeByProject.get(pId) || 0) + mins);
-    }
-
-    // Group tasks by project
-    const projectGroups = new Map<string, {
-      projectId: string;
-      projectName: string;
-      clientName: string;
-      tasks: any[];
-    }>();
-
-    const clientSet = new Set<string>();
-
-    for (const t of allUserTasks) {
-      const pId = t.projectId || "unassigned";
-      const pName = t.projectName || "General Operations / Unassigned Project";
-      const cName = t.clientCompanyName || "Internal Agency";
-
-      if (t.clientCompanyName) clientSet.add(t.clientCompanyName);
-
-      if (!projectGroups.has(pId)) {
-        projectGroups.set(pId, {
-          projectId: pId,
-          projectName: pName,
-          clientName: cName,
-          tasks: [],
-        });
-      }
-      projectGroups.get(pId)!.tasks.push(t);
-    }
-
-    // Construct structured project deliverables
-    const projects: any[] = [];
-    let completedCount = 0;
-    let totalCount = 0;
-
-    for (const [pId, group] of projectGroups.entries()) {
-      const completedTasks = group.tasks.filter((t) => ["COMPLETED", "DONE"].includes(t.status));
-      const hours = Number(((timeByProject.get(pId) || 0) / 60).toFixed(1));
-      const pTotal = group.tasks.length;
-      const pDone = completedTasks.length;
-      const pct = pTotal > 0 ? Math.round((pDone / pTotal) * 100) : 100;
-
-      completedCount += pDone;
-      totalCount += pTotal;
-
-      const bulletPoints = completedTasks.length > 0
-        ? completedTasks.map((t) => `• ${t.title}`).join("\n")
-        : group.tasks.slice(0, 5).map((t) => `• [${t.status}] ${t.title}`).join("\n");
-
-      projects.push({
-        id: crypto.randomUUID(),
-        projectName: group.projectName,
-        clientName: group.clientName,
-        taskDescription: bulletPoints || "Active execution and operational tasks.",
-        completionPercentage: pct,
-        hoursSpent: hours > 0 ? hours : (pDone * 1.5),
-      });
-    }
-
-    const totalHours = Number((totalMinutesLogged / 60).toFixed(1));
-    const clientHandled = Array.from(clientSet).join(", ") || "General Agency Accounts";
-    const overallPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 100;
-
-    const summary = `During this reporting cycle, successfully executed and delivered ${completedCount} completed tasks out of ${totalCount} assigned (${overallPct}% completion rate) across ${projects.length} project(s), logging ${totalHours > 0 ? `${totalHours} hours` : "full scheduled operational time"}. Focused on high-impact client deliverables, workflow consistency, and quality assurance.`;
-
-    return res.json({
-      projects,
-      clientHandled,
-      summary,
-      totalHours,
-      completedTasks: completedCount,
-      totalTasks: totalCount,
-    });
   })
 );
 
@@ -483,7 +479,7 @@ router.get(
       })
       .from(workReportsTable)
       .leftJoin(usersTable, eq(workReportsTable.userId, usersTable.id))
-      .where(eq(workReportsTable.id, id));
+      .where(and(eq(workReportsTable.id, id), isNull(workReportsTable.deletedAt)));
 
     if (!report) {
       throw createError("Work report not found", 404);
@@ -531,39 +527,43 @@ router.post(
   "/",
   asyncHandler(async (req: any, res) => {
     const user = req.user;
-    const body = req.body;
+    const body = req.body || {};
 
     const newReportId = crypto.randomUUID();
     const title = body.title || `Work Report - ${new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })}`;
+    const today = todayIST();
 
-    const [newReport] = await db
-      .insert(workReportsTable)
-      .values({
-        id: newReportId,
-        userId: user.id,
-        employeeName: user.name || body.employeeName || "Employee",
-        employeeDesignation: body.employeeDesignation || user.role || "Team Member",
-        title,
-        period: body.period || "Monthly",
-        startDate: body.startDate || new Date().toISOString().slice(0, 10),
-        endDate: body.endDate || new Date().toISOString().slice(0, 10),
-        status: "Draft",
-        clientHandled: body.clientHandled || "",
-        projects: body.projects || [],
-        selfAssessment: body.selfAssessment || "",
-        summary: body.summary || "",
-        currentVersion: 1,
-        createdBy: user.id,
-        updatedBy: user.id,
-      })
-      .returning();
+    const newReport = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(workReportsTable)
+        .values({
+          id: newReportId,
+          userId: user.id,
+          employeeName: user.name || body.employeeName || "Employee",
+          employeeDesignation: body.employeeDesignation || user.role || "Team Member",
+          title,
+          period: body.period || "Monthly",
+          startDate: body.startDate || today,
+          endDate: body.endDate || today,
+          status: STATUS.DRAFT,
+          clientHandled: body.clientHandled || "",
+          projects: body.projects || [],
+          selfAssessment: body.selfAssessment || "",
+          summary: body.summary || "",
+          currentVersion: 1,
+          createdBy: user.id,
+          updatedBy: user.id,
+        })
+        .returning();
 
-    await logAuditEvent({
-      reportId: newReportId,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || "Employee",
-      action: "CREATED_DRAFT",
+      await logAuditEvent(tx, {
+        reportId: newReportId,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Employee",
+        action: "CREATED_DRAFT",
+      });
+      return created;
     });
 
     return res.status(201).json(newReport);
@@ -580,94 +580,89 @@ router.put(
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
-    const body = req.body;
-
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
-
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
-
+    const body = req.body || {};
     const isManager = isManagerOrAdmin(user);
 
-    // Security Permission Enforcement
-    if (!isManager) {
-      if (existing.userId !== user.id) {
-        throw createError("You do not have permission to edit this report.", 403);
-      }
+    const updated = await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
 
-      const forbiddenStatuses = ["Submitted", "Under Review", "Approved", "Archived"];
-      if (forbiddenStatuses.includes(existing.status)) {
-        throw createError(
-          `Employees cannot edit reports in ${existing.status} status. Only Draft and Needs Changes reports are editable.`,
-          403
-        );
-      }
-    }
+      // Security Permission Enforcement (on the freshly locked row)
+      if (!isManager) {
+        if (existing.userId !== user.id) {
+          throw createError("You do not have permission to edit this report.", 403);
+        }
 
-    // Compute changed fields for Audit Logging
-    const fieldsChanged: Array<{ field: string; oldValue: any; newValue: any }> = [];
-    const watchFields: Array<keyof typeof existing> = [
-      "title",
-      "period",
-      "startDate",
-      "endDate",
-      "clientHandled",
-      "selfAssessment",
-      "summary",
-      "projects",
-    ];
-
-    for (const f of watchFields) {
-      if (body[f] !== undefined) {
-        const oldVal = existing[f];
-        const newVal = body[f];
-        if (JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
-          fieldsChanged.push({ field: String(f), oldValue: oldVal, newValue: newVal });
+        const forbiddenStatuses = ["Submitted", "Resubmitted", "Under Review", "Approved", "Archived"];
+        if (forbiddenStatuses.includes(existing.status)) {
+          throw createError(
+            `Employees cannot edit reports in ${existing.status} status. Only Draft and Needs Changes reports are editable.`,
+            403
+          );
         }
       }
-    }
 
-    const updatePayload: any = {
-      updatedAt: new Date(),
-      updatedBy: user.id,
-    };
+      // Compute changed fields for Audit Logging
+      const fieldsChanged: Array<{ field: string; oldValue: any; newValue: any }> = [];
+      const watchFields: Array<keyof typeof existing> = [
+        "title",
+        "period",
+        "startDate",
+        "endDate",
+        "clientHandled",
+        "selfAssessment",
+        "summary",
+        "projects",
+      ];
 
-    if (body.title !== undefined) updatePayload.title = body.title;
-    if (body.period !== undefined) updatePayload.period = body.period;
-    if (body.startDate !== undefined) updatePayload.startDate = body.startDate;
-    if (body.endDate !== undefined) updatePayload.endDate = body.endDate;
-    if (body.clientHandled !== undefined) updatePayload.clientHandled = body.clientHandled;
-    if (body.projects !== undefined) updatePayload.projects = body.projects;
-    if (body.selfAssessment !== undefined) updatePayload.selfAssessment = body.selfAssessment;
-    if (body.summary !== undefined) updatePayload.summary = body.summary;
-    if (body.employeeName !== undefined) updatePayload.employeeName = body.employeeName;
-    if (body.employeeDesignation !== undefined) updatePayload.employeeDesignation = body.employeeDesignation;
+      for (const f of watchFields) {
+        if (body[f] !== undefined) {
+          const oldVal = existing[f];
+          const newVal = body[f];
+          if (JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
+            fieldsChanged.push({ field: String(f), oldValue: oldVal, newValue: newVal });
+          }
+        }
+      }
 
-    // Manager corrections override
-    if (isManager && body.managerFeedback !== undefined) {
-      updatePayload.managerFeedback = body.managerFeedback;
-    }
-    if (isManager && body.managerCommentSections !== undefined) {
-      updatePayload.managerCommentSections = body.managerCommentSections;
-    }
+      const updatePayload: any = {
+        updatedAt: new Date(),
+        updatedBy: user.id,
+      };
 
-    const [updated] = await db
-      .update(workReportsTable)
-      .set(updatePayload)
-      .where(eq(workReportsTable.id, id))
-      .returning();
+      if (body.title !== undefined) updatePayload.title = body.title;
+      if (body.period !== undefined) updatePayload.period = body.period;
+      if (body.startDate !== undefined) updatePayload.startDate = body.startDate;
+      if (body.endDate !== undefined) updatePayload.endDate = body.endDate;
+      if (body.clientHandled !== undefined) updatePayload.clientHandled = body.clientHandled;
+      if (body.projects !== undefined) updatePayload.projects = body.projects;
+      if (body.selfAssessment !== undefined) updatePayload.selfAssessment = body.selfAssessment;
+      if (body.summary !== undefined) updatePayload.summary = body.summary;
+      if (body.employeeName !== undefined) updatePayload.employeeName = body.employeeName;
+      if (body.employeeDesignation !== undefined) updatePayload.employeeDesignation = body.employeeDesignation;
 
-    await logAuditEvent({
-      reportId: id,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || (isManager ? "Manager" : "Employee"),
-      action: isManager ? "MANAGER_EDIT" : "UPDATED_DRAFT",
-      fieldsChanged,
+      // Manager corrections override
+      if (isManager && body.managerFeedback !== undefined) {
+        updatePayload.managerFeedback = body.managerFeedback;
+      }
+      if (isManager && body.managerCommentSections !== undefined) {
+        updatePayload.managerCommentSections = body.managerCommentSections;
+      }
+
+      const [row] = await tx
+        .update(workReportsTable)
+        .set(updatePayload)
+        .where(eq(workReportsTable.id, id))
+        .returning();
+
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || (isManager ? "Manager" : "Employee"),
+        action: isManager ? "MANAGER_EDIT" : "UPDATED_DRAFT",
+        fieldsChanged,
+      });
+      return row;
     });
 
     return res.json(updated);
@@ -676,78 +671,70 @@ router.put(
 
 /**
  * POST /api/work-reports/:id/submit
- * Submit or Resubmit report.
+ * Submit (Draft) or Resubmit (Needs Changes) a report.
  */
 router.post(
   "/:id/submit",
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
-
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
-
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
-
     const isManager = isManagerOrAdmin(user);
-    if (!isManager && existing.userId !== user.id) {
-      throw createError("You do not have permission to submit this report.", 403);
-    }
 
-    const isResubmission = existing.status === "Needs Changes" || existing.currentVersion > 1;
-    const newStatus = isResubmission ? "Resubmitted" : "Submitted";
-    const nextVersion = existing.currentVersion + (existing.status !== "Draft" ? 1 : 0);
+    const { updated, isResubmission } = await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
 
-    const [updated] = await db
-      .update(workReportsTable)
-      .set({
-        status: newStatus,
-        currentVersion: nextVersion,
-        submittedAt: new Date(),
-        reopenRequested: false,
-        reopenStatus: "None",
-        updatedAt: new Date(),
-        updatedBy: user.id,
-      })
-      .where(eq(workReportsTable.id, id))
-      .returning();
+      if (!isManager && existing.userId !== user.id) {
+        throw createError("You do not have permission to submit this report.", 403);
+      }
 
-    // Create snapshot version
-    await saveReportVersion({
-      reportId: id,
-      versionNumber: nextVersion,
-      statusAtVersion: newStatus,
-      snapshot: updated,
-      submittedBy: user.id,
-      submittedByName: user.name || updated.employeeName,
-      changeSummary: isResubmission
-        ? `Resubmitted Version ${nextVersion} by ${user.name}`
-        : `Initial Submission Version ${nextVersion} by ${user.name}`,
+      const isResubmission = existing.status === STATUS.NEEDS_CHANGES || existing.currentVersion > 1;
+      const newStatus = isResubmission ? STATUS.RESUBMITTED : STATUS.SUBMITTED;
+      applyTransition("submit", existing.status, newStatus);
+      const nextVersion = existing.currentVersion + (existing.status !== STATUS.DRAFT ? 1 : 0);
+
+      const [row] = await tx
+        .update(workReportsTable)
+        .set({
+          status: newStatus,
+          currentVersion: nextVersion,
+          submittedAt: new Date(),
+          reopenRequested: false,
+          reopenStatus: "None",
+          updatedAt: new Date(),
+          updatedBy: user.id,
+        })
+        .where(eq(workReportsTable.id, id))
+        .returning();
+
+      await saveReportVersion(tx, {
+        reportId: id,
+        versionNumber: nextVersion,
+        statusAtVersion: newStatus,
+        snapshot: row,
+        submittedBy: user.id,
+        submittedByName: user.name || row.employeeName,
+        changeSummary: isResubmission
+          ? `Resubmitted Version ${nextVersion} by ${user.name}`
+          : `Initial Submission Version ${nextVersion} by ${user.name}`,
+      });
+
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Employee",
+        action: isResubmission ? "RESUBMITTED" : "SUBMITTED",
+      });
+      return { updated: row, isResubmission };
     });
 
-    // Log audit event
-    await logAuditEvent({
-      reportId: id,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || "Employee",
-      action: isResubmission ? "RESUBMITTED" : "SUBMITTED",
-    });
-
-    // Notify Managers
     const empName = updated.employeeName || user.name || "An employee";
-    const notifyMsg = isResubmission
-      ? `${empName} resubmitted Monthly Report.`
-      : `${empName} submitted Monthly Report for review.`;
-
     await notifyManagers({
       senderId: user.id,
       title: isResubmission ? "Report Resubmitted" : "New Work Report Submitted",
-      message: notifyMsg,
+      message: isResubmission
+        ? `${empName} resubmitted Monthly Report.`
+        : `${empName} submitted Monthly Report for review.`,
       reportId: id,
     });
 
@@ -757,10 +744,11 @@ router.post(
 
 /**
  * POST /api/work-reports/:id/review-status (Manager endpoint)
- * Mark report as Under Review.
+ * Mark a Submitted / Resubmitted report as Under Review.
  */
 router.post(
   "/:id/review-status",
+  requirePermission("reports.approve"),
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
@@ -769,34 +757,30 @@ router.post(
       throw createError("Only Managers or Admins can mark a report under review.", 403);
     }
 
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
+    const updated = await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
+      assertReportAccess(existing, user);
+      applyTransition("review-status", existing.status, STATUS.UNDER_REVIEW);
 
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
+      const [row] = await tx
+        .update(workReportsTable)
+        .set({
+          status: STATUS.UNDER_REVIEW,
+          reviewedAt: new Date(),
+          updatedAt: new Date(),
+          updatedBy: user.id,
+        })
+        .where(eq(workReportsTable.id, id))
+        .returning();
 
-    assertReportAccess(existing, user);
-
-    const [updated] = await db
-      .update(workReportsTable)
-      .set({
-        status: "Under Review",
-        reviewedAt: new Date(),
-        updatedAt: new Date(),
-        updatedBy: user.id,
-      })
-      .where(eq(workReportsTable.id, id))
-      .returning();
-
-    await logAuditEvent({
-      reportId: id,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || "Manager",
-      action: "UNDER_REVIEW",
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Manager",
+        action: "UNDER_REVIEW",
+      });
+      return row;
     });
 
     return res.json(updated);
@@ -805,71 +789,70 @@ router.post(
 
 /**
  * POST /api/work-reports/:id/request-changes (Manager endpoint)
- * Request modifications on a report.
+ * Request modifications on a Submitted / Resubmitted / Under Review report.
  */
 router.post(
   "/:id/request-changes",
+  requirePermission("reports.approve"),
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
-    const { managerFeedback, managerCommentSections, projectComments } = req.body;
+    const { managerFeedback, managerCommentSections, projectComments } = req.body || {};
 
     if (!isManagerOrAdmin(user)) {
       throw createError("Only Managers or Admins can request changes.", 403);
     }
 
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
+    const { updated, ownerId } = await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
+      assertReportAccess(existing, user);
+      assertNotOwnReport(existing, user, "request changes on");
+      applyTransition("request-changes", existing.status, STATUS.NEEDS_CHANGES);
 
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
+      // Attach project specific comments if provided
+      let updatedProjects = existing.projects || [];
+      if (projectComments && Array.isArray(projectComments) && Array.isArray(updatedProjects)) {
+        updatedProjects = (updatedProjects as any[]).map((p: any) => {
+          const pComm = projectComments.find((pc: any) => pc.projectId === p.id || pc.projectName === p.projectName);
+          if (pComm) {
+            return { ...p, managerComment: pComm.comment };
+          }
+          return p;
+        });
+      }
 
-    // Attach project specific comments if provided
-    let updatedProjects = existing.projects || [];
-    if (projectComments && Array.isArray(projectComments) && Array.isArray(updatedProjects)) {
-      updatedProjects = (updatedProjects as any[]).map((p: any) => {
-        const pComm = projectComments.find((pc: any) => pc.projectId === p.id || pc.projectName === p.projectName);
-        if (pComm) {
-          return { ...p, managerComment: pComm.comment };
-        }
-        return p;
+      const [row] = await tx
+        .update(workReportsTable)
+        .set({
+          status: STATUS.NEEDS_CHANGES,
+          managerFeedback: managerFeedback || "Modifications requested by manager.",
+          managerCommentSections: managerCommentSections || {},
+          projects: updatedProjects,
+          reviewedAt: new Date(),
+          updatedAt: new Date(),
+          updatedBy: user.id,
+        })
+        .where(eq(workReportsTable.id, id))
+        .returning();
+
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Manager",
+        action: "REQUESTED_CHANGES",
+        managerComments: managerFeedback || "Manager requested changes.",
       });
-    }
-
-    const [updated] = await db
-      .update(workReportsTable)
-      .set({
-        status: "Needs Changes",
-        managerFeedback: managerFeedback || "Modifications requested by manager.",
-        managerCommentSections: managerCommentSections || {},
-        projects: updatedProjects,
-        reviewedAt: new Date(),
-        updatedAt: new Date(),
-        updatedBy: user.id,
-      })
-      .where(eq(workReportsTable.id, id))
-      .returning();
-
-    await logAuditEvent({
-      reportId: id,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || "Manager",
-      action: "REQUESTED_CHANGES",
-      managerComments: managerFeedback || "Manager requested changes.",
+      return { updated: row, ownerId: existing.userId };
     });
 
-    // Notify Employee
-    await sendNotification({
-      userId: existing.userId,
+    await sendNotices([{
+      userId: ownerId,
       senderId: user.id,
       title: "Work Report Needs Changes",
       message: "Your report requires changes. Click to view manager comments.",
       reportId: id,
-    });
+    }]);
 
     return res.json(updated);
   })
@@ -877,10 +860,11 @@ router.post(
 
 /**
  * POST /api/work-reports/:id/approve (Manager endpoint)
- * Approve report.
+ * Approve a Submitted / Resubmitted / Under Review report. Never your own.
  */
 router.post(
   "/:id/approve",
+  requirePermission("reports.approve"),
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
@@ -889,46 +873,42 @@ router.post(
       throw createError("Only Managers or Admins can approve reports.", 403);
     }
 
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
+    const { updated, ownerId } = await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
+      assertReportAccess(existing, user);
+      assertNotOwnReport(existing, user, "approve");
+      applyTransition("approve", existing.status, STATUS.APPROVED);
 
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
+      const [row] = await tx
+        .update(workReportsTable)
+        .set({
+          status: STATUS.APPROVED,
+          approvedAt: new Date(),
+          reopenRequested: false,
+          reopenStatus: "None",
+          updatedAt: new Date(),
+          updatedBy: user.id,
+        })
+        .where(eq(workReportsTable.id, id))
+        .returning();
 
-    assertReportAccess(existing, user);
-
-    const [updated] = await db
-      .update(workReportsTable)
-      .set({
-        status: "Approved",
-        approvedAt: new Date(),
-        reopenRequested: false,
-        reopenStatus: "None",
-        updatedAt: new Date(),
-        updatedBy: user.id,
-      })
-      .where(eq(workReportsTable.id, id))
-      .returning();
-
-    await logAuditEvent({
-      reportId: id,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || "Manager",
-      action: "APPROVED",
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Manager",
+        action: "APPROVED",
+      });
+      return { updated: row, ownerId: existing.userId };
     });
 
-    // Notify Employee
-    await sendNotification({
-      userId: existing.userId,
+    await sendNotices([{
+      userId: ownerId,
       senderId: user.id,
       title: "Work Report Approved",
       message: "Your report has been approved.",
       reportId: id,
-    });
+    }]);
 
     return res.json(updated);
   })
@@ -943,63 +923,64 @@ router.post(
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
-    const { reason } = req.body;
+    const { reason } = req.body || {};
 
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
-
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
-
-    if (existing.userId !== user.id && !isManagerOrAdmin(user)) {
-      throw createError("You can only request reopening for your own reports.", 403);
-    }
-
-    if (existing.status !== "Approved") {
-      throw createError("Only Approved reports can be requested for reopening.", 400);
-    }
-
-    if (!reason || !reason.trim()) {
+    if (typeof reason !== "string" || !reason.trim()) {
       throw createError("A valid reason for reopening the report is required.", 400);
     }
+    const cleanReason = reason.trim();
 
-    await db.insert(workReportReopenRequestsTable).values({
-      id: crypto.randomUUID(),
-      reportId: id,
-      requestedBy: user.id,
-      requestedByName: user.name || "Employee",
-      reason: reason.trim(),
-      status: "Pending",
-    });
+    const updated = await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
 
-    const [updated] = await db
-      .update(workReportsTable)
-      .set({
-        reopenRequested: true,
-        reopenReason: reason.trim(),
-        reopenStatus: "Pending",
-        updatedAt: new Date(),
-        updatedBy: user.id,
-      })
-      .where(eq(workReportsTable.id, id))
-      .returning();
+      if (existing.userId !== user.id && !isManagerOrAdmin(user)) {
+        throw createError("You can only request reopening for your own reports.", 403);
+      }
 
-    await logAuditEvent({
-      reportId: id,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || "Employee",
-      action: "REOPEN_REQUESTED",
-      managerComments: `Reopen reason: ${reason}`,
+      if (existing.status !== STATUS.APPROVED) {
+        throw createError("Only Approved reports can be requested for reopening.", 400);
+      }
+
+      if (existing.reopenStatus === "Pending") {
+        throw createError("A reopen request is already pending for this report.", 409, "REOPEN_ALREADY_PENDING");
+      }
+
+      await tx.insert(workReportReopenRequestsTable).values({
+        id: crypto.randomUUID(),
+        reportId: id,
+        requestedBy: user.id,
+        requestedByName: user.name || "Employee",
+        reason: cleanReason,
+        status: "Pending",
+      });
+
+      const [row] = await tx
+        .update(workReportsTable)
+        .set({
+          reopenRequested: true,
+          reopenReason: cleanReason,
+          reopenStatus: "Pending",
+          updatedAt: new Date(),
+          updatedBy: user.id,
+        })
+        .where(eq(workReportsTable.id, id))
+        .returning();
+
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Employee",
+        action: "REOPEN_REQUESTED",
+        managerComments: `Reopen reason: ${cleanReason}`,
+      });
+      return row;
     });
 
     await notifyManagers({
       senderId: user.id,
       title: "Report Reopening Requested",
-      message: `${user.name || "An employee"} requested report reopening. Reason: ${reason}`,
+      message: `${user.name || "An employee"} requested report reopening. Reason: ${cleanReason}`,
       reportId: id,
     });
 
@@ -1009,83 +990,101 @@ router.post(
 
 /**
  * POST /api/work-reports/:id/review-reopen (Manager endpoint)
- * Approve or Reject a Reopen Request.
+ * Approve or Reject a pending Reopen Request on an Approved report.
  */
 router.post(
   "/:id/review-reopen",
+  requirePermission("reports.approve"),
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
-    const { action, reviewComment } = req.body; // action: 'approve' | 'reject'
+    const { action, reviewComment } = req.body || {}; // action: 'approve' | 'reject'
 
     if (!isManagerOrAdmin(user)) {
       throw createError("Only Managers or Admins can review reopen requests.", 403);
     }
+    const decision = assertOneOf(action, ["approve", "reject"] as const, "action");
+    const isApprove = decision === "approve";
+    const comment = typeof reviewComment === "string" ? reviewComment : "";
 
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
+    const { updated, ownerId } = await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
+      assertReportAccess(existing, user);
+      assertNotOwnReport(existing, user, "review a reopen request on");
 
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
+      if (existing.status !== STATUS.APPROVED) {
+        throw createError(
+          `Only Approved reports have reopen requests (this report is "${existing.status}")`,
+          409,
+          "INVALID_TRANSITION",
+          "status",
+          { from: existing.status, action: "review-reopen" },
+        );
+      }
+      const [pending] = await tx
+        .select({ id: workReportReopenRequestsTable.id })
+        .from(workReportReopenRequestsTable)
+        .where(and(eq(workReportReopenRequestsTable.reportId, id), eq(workReportReopenRequestsTable.status, "Pending")))
+        .limit(1);
+      if (!pending) {
+        throw createError("There is no pending reopen request for this report.", 409, "NO_PENDING_REOPEN");
+      }
+      if (isApprove) applyTransition("reopen-approve", existing.status, STATUS.NEEDS_CHANGES);
 
-    const isApprove = action === "approve";
-    const newStatus = isApprove ? "Needs Changes" : existing.status;
-    const reopenStatus = isApprove ? "Approved" : "Rejected";
+      const newStatus = isApprove ? STATUS.NEEDS_CHANGES : existing.status;
+      const reopenStatus = isApprove ? "Approved" : "Rejected";
 
-    // Update Reopen Request table record
-    await db
-      .update(workReportReopenRequestsTable)
-      .set({
-        status: reopenStatus,
-        reviewedBy: user.id,
-        reviewedByName: user.name || "Manager",
-        reviewComment: reviewComment || null,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(workReportReopenRequestsTable.reportId, id),
-          eq(workReportReopenRequestsTable.status, "Pending")
-        )
-      );
+      await tx
+        .update(workReportReopenRequestsTable)
+        .set({
+          status: reopenStatus,
+          reviewedBy: user.id,
+          reviewedByName: user.name || "Manager",
+          reviewComment: comment || null,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(workReportReopenRequestsTable.reportId, id),
+            eq(workReportReopenRequestsTable.status, "Pending")
+          )
+        );
 
-    const [updated] = await db
-      .update(workReportsTable)
-      .set({
-        status: newStatus,
-        reopenRequested: false,
-        reopenStatus,
-        managerFeedback: isApprove
-          ? `Report reopened by Manager. ${reviewComment || ""}`.trim()
-          : existing.managerFeedback,
-        updatedAt: new Date(),
-        updatedBy: user.id,
-      })
-      .where(eq(workReportsTable.id, id))
-      .returning();
+      const [row] = await tx
+        .update(workReportsTable)
+        .set({
+          status: newStatus,
+          reopenRequested: false,
+          reopenStatus,
+          managerFeedback: isApprove
+            ? `Report reopened by Manager. ${comment}`.trim()
+            : existing.managerFeedback,
+          updatedAt: new Date(),
+          updatedBy: user.id,
+        })
+        .where(eq(workReportsTable.id, id))
+        .returning();
 
-    await logAuditEvent({
-      reportId: id,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || "Manager",
-      action: isApprove ? "REOPEN_APPROVED" : "REOPEN_REJECTED",
-      managerComments: reviewComment || null,
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Manager",
+        action: isApprove ? "REOPEN_APPROVED" : "REOPEN_REJECTED",
+        managerComments: comment || null,
+      });
+      return { updated: row, ownerId: existing.userId };
     });
 
-    // Notify Employee
-    await sendNotification({
-      userId: existing.userId,
+    await sendNotices([{
+      userId: ownerId,
       senderId: user.id,
       title: isApprove ? "Report Reopening Approved" : "Report Reopening Rejected",
       message: isApprove
         ? "Your request to reopen report was approved. You may now edit and resubmit."
-        : `Your request to reopen report was rejected. Comment: ${reviewComment || "No comment."}`,
+        : `Your request to reopen report was rejected. Comment: ${comment || "No comment."}`,
       reportId: id,
-    });
+    }]);
 
     return res.json(updated);
   })
@@ -1093,7 +1092,7 @@ router.post(
 
 /**
  * POST /api/work-reports/:id/archive
- * Archive report.
+ * Archive an Approved report. The status it came from is recorded so restore can put it back exactly.
  */
 router.post(
   "/:id/archive",
@@ -1101,33 +1100,30 @@ router.post(
     const { id } = req.params;
     const user = req.user;
 
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
+    const updated = await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
+      assertReportAccess(existing, user);
+      applyTransition("archive", existing.status, STATUS.ARCHIVED);
 
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
+      const [row] = await tx
+        .update(workReportsTable)
+        .set({
+          status: STATUS.ARCHIVED,
+          updatedAt: new Date(),
+          updatedBy: user.id,
+        })
+        .where(eq(workReportsTable.id, id))
+        .returning();
 
-    assertReportAccess(existing, user);
-
-    const [updated] = await db
-      .update(workReportsTable)
-      .set({
-        status: "Archived",
-        updatedAt: new Date(),
-        updatedBy: user.id,
-      })
-      .where(eq(workReportsTable.id, id))
-      .returning();
-
-    await logAuditEvent({
-      reportId: id,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || "Employee",
-      action: "ARCHIVED",
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Employee",
+        action: "ARCHIVED",
+        fieldsChanged: [{ field: "status", oldValue: existing.status, newValue: STATUS.ARCHIVED }],
+      });
+      return row;
     });
 
     return res.json(updated);
@@ -1136,7 +1132,7 @@ router.post(
 
 /**
  * POST /api/work-reports/:id/restore
- * Restore archived report back to workspace.
+ * Restore an Archived report to the status it had before (never to an editable one it did not have).
  */
 router.post(
   "/:id/restore",
@@ -1144,35 +1140,32 @@ router.post(
     const { id } = req.params;
     const user = req.user;
 
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
+    const updated = await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
+      assertReportAccess(existing, user);
 
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
+      const restoredStatus = await statusBeforeArchive(tx, existing);
+      applyTransition("restore", existing.status, restoredStatus);
 
-    assertReportAccess(existing, user);
+      const [row] = await tx
+        .update(workReportsTable)
+        .set({
+          status: restoredStatus,
+          updatedAt: new Date(),
+          updatedBy: user.id,
+        })
+        .where(eq(workReportsTable.id, id))
+        .returning();
 
-    const restoredStatus = existing.approvedAt ? "Approved" : "Draft";
-
-    const [updated] = await db
-      .update(workReportsTable)
-      .set({
-        status: restoredStatus,
-        updatedAt: new Date(),
-        updatedBy: user.id,
-      })
-      .where(eq(workReportsTable.id, id))
-      .returning();
-
-    await logAuditEvent({
-      reportId: id,
-      actorId: user.id,
-      actorName: user.name,
-      actorRole: user.role || "Employee",
-      action: "RESTORED",
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Employee",
+        action: "RESTORED",
+        fieldsChanged: [{ field: "status", oldValue: STATUS.ARCHIVED, newValue: restoredStatus }],
+      });
+      return row;
     });
 
     return res.json(updated);
@@ -1181,30 +1174,46 @@ router.post(
 
 /**
  * DELETE /api/work-reports/:id
- * Delete a draft report.
+ * Delete a report (managers: any; owners: their own Draft). Soft delete: `deleted_at`/`deleted_by` are set,
+ * the report disappears from every list and lookup, and its versions and audit rows are kept. An
+ * `audit_logs` row with the full report is written in the same transaction.
  */
 router.delete(
   "/:id",
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
-
-    const [existing] = await db
-      .select()
-      .from(workReportsTable)
-      .where(eq(workReportsTable.id, id));
-
-    if (!existing) {
-      throw createError("Work report not found", 404);
-    }
-
     const isManager = isManagerOrAdmin(user);
-    assertReportAccess(existing, user);
-    if (!isManager && existing.status !== "Draft") {
-      throw createError("Only your own Draft reports can be deleted.", 400);
-    }
 
-    await db.delete(workReportsTable).where(eq(workReportsTable.id, id));
+    await db.transaction(async (tx) => {
+      const existing = await lockReport(tx, id);
+      assertReportAccess(existing, user);
+      if (!isManager && existing.status !== STATUS.DRAFT) {
+        throw createError("Only your own Draft reports can be deleted.", 400);
+      }
+
+      await tx.insert(auditLogsTable).values({
+        id: crypto.randomUUID(),
+        adminUserId: user.id,
+        adminUserName: user.name,
+        targetUserId: existing.userId,
+        action: "WORK_REPORT_DELETED",
+        reason: `Work report "${existing.title}" (${existing.status}) deleted`,
+        details: JSON.stringify(existing),
+      });
+      await tx
+        .update(workReportsTable)
+        .set({ deletedAt: new Date(), deletedBy: user.id })
+        .where(eq(workReportsTable.id, id));
+      await logAuditEvent(tx, {
+        reportId: id,
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role || "Employee",
+        action: "DELETED",
+        fieldsChanged: [{ field: "deletedAt", oldValue: null, newValue: "now" }],
+      });
+    });
 
     return res.json({ message: "Work report deleted successfully." });
   })
@@ -1228,7 +1237,7 @@ router.get(
       })
       .from(workReportsTable)
       .leftJoin(usersTable, eq(workReportsTable.userId, usersTable.id))
-      .where(eq(workReportsTable.id, id));
+      .where(and(eq(workReportsTable.id, id), isNull(workReportsTable.deletedAt)));
 
     if (!report) {
       return res.status(404).send("Work report not found");

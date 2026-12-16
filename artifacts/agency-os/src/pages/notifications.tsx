@@ -1,5 +1,4 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +15,8 @@ import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { canManageModule } from "@/lib/permissions";
 import { useAuth } from "@/App";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
 
 interface NotificationItem {
   id: string;
@@ -30,21 +31,23 @@ interface NotificationItem {
   createdAt: string;
 }
 
-function getToken() {
-  return getAuthToken();
+interface NotificationsResponse {
+  notifications?: NotificationItem[];
+  unreadCount?: number;
 }
-
 
 export default function NotificationsPage() {
   const confirmAction = useConfirm();
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const qc = useQueryClient();
   const [activeTab, setActiveTab] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  // The search text is applied on submit, so typing does not refetch on every key.
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<string>("ALL");
   const [unreadOnly, setUnreadOnly] = useState(false);
-  
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
   // Announcement Dialog state
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [announcementTitle, setAnnouncementTitle] = useState("");
@@ -57,166 +60,134 @@ export default function NotificationsPage() {
   const { user: currentUser } = useAuth();
   const canBroadcastAnnouncement = canManageModule(currentUser, "team");
 
-  const fetchNotifications = async (isBackground: boolean | any = false) => {
-    const bg = typeof isBackground === "boolean" ? isBackground : false;
-    const token = getToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-
-    if (!bg && notifications.length === 0) {
-      setLoading(true);
-    }
-    try {
+  const feedKey = ["notifications", { type: activeTab, priority: priorityFilter, unreadOnly, search: appliedSearch }] as const;
+  const feed = useQuery<NotificationsResponse>({
+    queryKey: feedKey,
+    refetchInterval: 12000,
+    placeholderData: (prev) => prev,
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams();
       if (activeTab !== "ALL") params.append("type", activeTab);
       if (priorityFilter !== "ALL") params.append("priority", priorityFilter);
       if (unreadOnly) params.append("isRead", "false");
-      if (searchQuery.trim()) params.append("search", searchQuery.trim());
+      if (appliedSearch) params.append("search", appliedSearch);
       params.append("limit", "100");
+      return apiJson<NotificationsResponse>(`/api/notifications?${params.toString()}`, { signal });
+    },
+  });
+  const notifications = feed.data?.notifications ?? [];
+  const unreadCount = feed.data?.unreadCount ?? 0;
+  const loading = feed.isLoading;
+  const isUnfiltered = activeTab === "ALL" && priorityFilter === "ALL" && !unreadOnly && !appliedSearch;
 
-      const res = await fetch(`/api/notifications?${params.toString()}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (!res.ok) throw new Error("Failed to load notifications");
-      const data = await res.json();
-      setNotifications(data.notifications || []);
-      setUnreadCount(data.unreadCount || 0);
-    } catch (err: any) {
-      if (!bg) {
-        toast.error(err.message || "Failed to fetch notifications");
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // The bell popover broadcasts its own fresh list; reuse it when this page shows the unfiltered feed.
   useEffect(() => {
-    fetchNotifications();
-    const interval = setInterval(() => fetchNotifications(true), 12000);
-
-    const handleUpdatedEvent = (e: any) => {
-      if (e?.detail?.notifications && activeTab === "ALL" && priorityFilter === "ALL" && !unreadOnly && !searchQuery) {
-        setNotifications(e.detail.notifications);
-        setUnreadCount(e.detail.unreadCount || 0);
-        setLoading(false);
+    const handleUpdatedEvent = (e: Event) => {
+      const detail = (e as CustomEvent<NotificationsResponse | undefined>).detail;
+      if (detail?.notifications && isUnfiltered) {
+        qc.setQueryData(feedKey, { notifications: detail.notifications, unreadCount: detail.unreadCount ?? 0 });
       } else {
-        fetchNotifications(true);
+        void qc.invalidateQueries({ queryKey: ["notifications"] });
       }
     };
     window.addEventListener("agency_notifications_updated", handleUpdatedEvent);
+    return () => window.removeEventListener("agency_notifications_updated", handleUpdatedEvent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isUnfiltered, activeTab, priorityFilter, unreadOnly, appliedSearch]);
 
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener("agency_notifications_updated", handleUpdatedEvent);
-    };
-  }, [activeTab, priorityFilter, unreadOnly]);
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["notifications"] });
+    window.dispatchEvent(new CustomEvent("agency_notifications_refresh"));
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchNotifications();
+    setAppliedSearch(searchQuery.trim());
   };
 
   const markAsRead = async (id: string) => {
-    const token = getToken();
+    if (busyId) return;
+    setBusyId(id);
     try {
-      await fetch(`/api/notifications/${id}/read`, {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      fetchNotifications();
-      window.dispatchEvent(new CustomEvent("agency_notifications_refresh"));
-    } catch {
-      toast.error("Failed to mark notification as read");
+      await apiJson(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "PATCH" });
+      refresh();
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to mark notification as read"));
+    } finally {
+      setBusyId(null);
     }
   };
 
   const markAllAsRead = async () => {
-    const token = getToken();
+    if (bulkBusy) return;
+    setBulkBusy(true);
     try {
-      await fetch("/api/notifications/read-all", {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await apiJson("/api/notifications/read-all", { method: "PATCH" });
       toast.success("All notifications marked as read");
-      fetchNotifications();
-      window.dispatchEvent(new CustomEvent("agency_notifications_refresh"));
-    } catch {
-      toast.error("Failed to mark all as read");
+      refresh();
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to mark all as read"));
+    } finally {
+      setBulkBusy(false);
     }
   };
 
   const deleteNotification = async (id: string) => {
-    const token = getToken();
+    if (busyId) return;
+    setBusyId(id);
     try {
-      await fetch(`/api/notifications/${id}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await apiJson(`/api/notifications/${encodeURIComponent(id)}`, { method: "DELETE" });
       toast.success("Notification deleted");
-      fetchNotifications();
-      window.dispatchEvent(new CustomEvent("agency_notifications_refresh"));
-    } catch {
-      toast.error("Failed to delete notification");
+      refresh();
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to delete notification"));
+    } finally {
+      setBusyId(null);
     }
   };
 
   const clearAllNotifications = async () => {
+    if (bulkBusy) return;
     if (!(await confirmAction({ title: "Clear all notifications?", description: "All of your notifications will be deleted.", confirmLabel: "Clear all" }))) return;
-    const token = getToken();
+    setBulkBusy(true);
     try {
-      await fetch("/api/notifications/clear-all", {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await apiJson("/api/notifications/clear-all", { method: "DELETE" });
       toast.success("All notifications cleared");
-      fetchNotifications();
-      window.dispatchEvent(new CustomEvent("agency_notifications_refresh"));
-    } catch {
-      toast.error("Failed to clear notifications");
+      refresh();
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to clear notifications"));
+    } finally {
+      setBulkBusy(false);
     }
   };
 
   const handleSendAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sendingAnnouncement) return;
     if (!announcementTitle.trim() || !announcementMessage.trim()) {
       toast.error("Please fill in title and message");
       return;
     }
 
-    const token = getToken();
     setSendingAnnouncement(true);
     try {
-      const res = await fetch("/api/notifications/announcement", {
+      await apiJson("/api/notifications/announcement", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+        body: {
           title: announcementTitle.trim(),
           message: announcementMessage.trim(),
           priority: announcementPriority,
           targetRole: announcementRole === "ALL" ? null : announcementRole,
-        }),
+        },
       });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.message || "Failed to broadcast announcement");
-      }
 
       toast.success("Announcement broadcasted successfully");
       setAnnouncementOpen(false);
       setAnnouncementTitle("");
       setAnnouncementMessage("");
-      fetchNotifications();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to broadcast announcement");
+      refresh();
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to broadcast announcement"));
     } finally {
       setSendingAnnouncement(false);
     }
@@ -272,18 +243,18 @@ export default function NotificationsPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <Button variant="outline" size="sm" onClick={fetchNotifications} className="gap-1.5 text-xs">
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+          <Button variant="outline" size="sm" onClick={refresh} className="gap-1.5 text-xs">
+            <RefreshCw className={`h-3.5 w-3.5 ${feed.isFetching ? "animate-spin" : ""}`} /> Refresh
           </Button>
 
           {unreadCount > 0 && (
-            <Button variant="outline" size="sm" onClick={markAllAsRead} className="gap-1.5 text-xs">
+            <Button variant="outline" size="sm" onClick={markAllAsRead} disabled={bulkBusy} className="gap-1.5 text-xs">
               <CheckCheck className="h-3.5 w-3.5" /> Mark All Read
             </Button>
           )}
 
           {notifications.length > 0 && (
-            <Button variant="outline" size="sm" onClick={clearAllNotifications} className="gap-1.5 text-xs text-destructive hover:bg-destructive/10">
+            <Button variant="outline" size="sm" onClick={clearAllNotifications} disabled={bulkBusy} className="gap-1.5 text-xs text-destructive hover:bg-destructive/10">
               <Trash2 className="h-3.5 w-3.5" /> Clear All
             </Button>
           )}
@@ -310,6 +281,7 @@ export default function NotificationsPage() {
                       placeholder="e.g. Q3 All-Hands Meeting & Holiday Schedule"
                       value={announcementTitle}
                       onChange={(e) => setAnnouncementTitle(e.target.value)}
+                      aria-invalid={announcementTitle.length > 0 && !announcementTitle.trim()}
                       required
                     />
                   </div>
@@ -321,6 +293,7 @@ export default function NotificationsPage() {
                       value={announcementMessage}
                       onChange={(e) => setAnnouncementMessage(e.target.value)}
                       rows={4}
+                      aria-invalid={announcementMessage.length > 0 && !announcementMessage.trim()}
                       required
                     />
                   </div>
@@ -454,7 +427,14 @@ export default function NotificationsPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0 divide-y divide-border">
-          {loading && notifications.length === 0 ? (
+          {feed.isError && notifications.length === 0 ? (
+            <div role="alert" className="p-12 text-center space-y-2">
+              <AlertTriangle className="h-8 w-8 mx-auto text-destructive opacity-70" />
+              <h3 className="font-semibold text-sm text-destructive">Could not load notifications</h3>
+              <p className="text-xs text-muted-foreground">{errorMessage(feed.error, "Check your connection and try again.")}</p>
+              <Button size="sm" variant="outline" onClick={() => void feed.refetch()}>Retry</Button>
+            </div>
+          ) : loading && notifications.length === 0 ? (
             <div className="p-12 text-center text-muted-foreground space-y-2">
               <RefreshCw className="h-8 w-8 mx-auto animate-spin opacity-40" />
               <p className="text-xs font-medium">Loading notifications...</p>
@@ -501,7 +481,8 @@ export default function NotificationsPage() {
 
                       <div className="flex items-center gap-3 text-[11px] text-muted-foreground/70 pt-1">
                         <span>
-                          {new Date(item.createdAt).toLocaleString(undefined, {
+                          {new Date(item.createdAt).toLocaleString("en-IN", {
+                            timeZone: "Asia/Kolkata",
                             weekday: "short",
                             month: "short",
                             day: "numeric",
@@ -532,7 +513,9 @@ export default function NotificationsPage() {
                         size="icon"
                         className="h-8 w-8 text-muted-foreground hover:text-primary"
                         onClick={() => markAsRead(item.id)}
+                        disabled={busyId === item.id}
                         title="Mark as read"
+                        aria-label="Mark as read"
                       >
                         <Check className="h-4 w-4" />
                       </Button>
@@ -543,7 +526,9 @@ export default function NotificationsPage() {
                       size="icon"
                       className="h-8 w-8 text-muted-foreground hover:text-destructive"
                       onClick={() => deleteNotification(item.id)}
+                      disabled={busyId === item.id}
                       title="Delete notification"
+                      aria-label="Delete notification"
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>

@@ -6,15 +6,18 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { ProjectSubprojects } from "@/components/projects/subprojects-manager";
 import {
   FolderKanban, Calendar, Clock, CheckCircle2, PlayCircle, RotateCcw,
-  User, Building2, AlertCircle, FileText, Activity, Send, Check, Sparkles
+  User, Building2, FileText, Activity, Check, Sparkles
 } from "lucide-react";
 import { cn, formatDateOnly } from "@/lib/utils";
 import { toast } from "sonner";
 import { useUpdateProject, getListProjectsQueryKey } from "@workspace/api-client-react";
+import type { Project } from "@workspace/api-client-react";
+import { serverMessage } from "@/lib/server-error";
+import { isProjectOverdue, projectProgress } from "@/components/projects/project-logic";
+import type { ProjectPatch } from "@/components/projects/project-config";
 import { useQueryClient } from "@tanstack/react-query";
 
 const STATUS_CONFIG: Record<string, { label: string; className: string; color: string }> = {
@@ -27,8 +30,17 @@ const STATUS_CONFIG: Record<string, { label: string; className: string; color: s
   CANCELLED: { label: "Cancelled", className: "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300", color: "rose" },
 };
 
+interface TimelineEvent {
+  id?: string;
+  type?: string;
+  actorName?: string;
+  message?: string;
+  notes?: string | null;
+  timestamp?: string | null;
+}
+
 interface ProjectDetailModalProps {
-  project: any | null;
+  project: Project | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isAdmin?: boolean;
@@ -46,7 +58,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
       onSuccess: () => {
         qc.invalidateQueries({ queryKey: getListProjectsQueryKey() });
       },
-      onError: (err: any) => toast.error(err?.message || "Failed to update project"),
+      onError: (err: unknown) => toast.error(serverMessage(err, "Failed to update project")),
     },
   });
 
@@ -54,19 +66,20 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
 
   const currentStatus = project.status || "NOT_STARTED";
   const statusConfig = STATUS_CONFIG[currentStatus] || STATUS_CONFIG.NOT_STARTED;
-  const progressPct = project.completionPercentage ?? project.completion ?? (currentStatus === "COMPLETED" ? 100 : currentStatus === "IN_PROGRESS" ? 25 : 0);
-  const isOverdue = project.dueDate && currentStatus !== "COMPLETED" && currentStatus !== "CANCELLED" && new Date(project.dueDate) < new Date();
+  const progressPct = projectProgress(project);
+  const isOverdue = isProjectOverdue(project);
+  const save = (data: ProjectPatch, options?: Parameters<typeof updateMutation.mutate>[1]) => {
+    if (updateMutation.isPending) return;
+    updateMutation.mutate({ id: project.id, data }, options);
+  };
 
   // Handle Start Project action
   const handleStartProject = () => {
-    updateMutation.mutate(
+    save(
       {
-        id: project.id,
-        data: {
           status: "IN_PROGRESS",
           completionPercentage: Math.max(progressPct, 25),
-        } as any,
-      },
+        },
       {
         onSuccess: () => {
           toast.success("Project started! Status set to In Progress.");
@@ -83,22 +96,19 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
 
   // Confirm complete project
   const handleConfirmComplete = () => {
-    updateMutation.mutate(
+    save(
       {
-        id: project.id,
-        data: {
           status: "COMPLETED",
           completionNotes: completionNotesText.trim() || "Project marked completed",
           completionPercentage: 100,
-        } as any,
-      },
+        },
       {
         onSuccess: () => {
           toast.success("🎉 Project marked as COMPLETED!");
           setCompleteModalOpen(false);
         },
-        onError: (err: any) => {
-          toast.error(err?.message || "Failed to complete project");
+        onError: (err: unknown) => {
+          toast.error(serverMessage(err, "Failed to complete project"));
         },
       }
     );
@@ -106,14 +116,11 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
 
   // Admin Reopen project
   const handleReopenProject = () => {
-    updateMutation.mutate(
+    save(
       {
-        id: project.id,
-        data: {
           status: "IN_PROGRESS",
           completionPercentage: 25,
-        } as any,
-      },
+        },
       {
         onSuccess: () => {
           toast.success("Project reopened and set back to In Progress.");
@@ -125,13 +132,10 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
   // Save updated notes
   const handleSaveNotes = () => {
     if (!notesInput.trim()) return;
-    updateMutation.mutate(
+    save(
       {
-        id: project.id,
-        data: {
           completionNotes: notesInput.trim(),
-        } as any,
-      },
+        },
       {
         onSuccess: () => {
           toast.success("Completion notes updated");
@@ -141,8 +145,8 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
     );
   };
 
-  const timelineEvents: any[] = Array.isArray(project.activityTimeline) && project.activityTimeline.length > 0
-    ? project.activityTimeline
+  const timelineEvents: TimelineEvent[] = Array.isArray(project.activityTimeline) && project.activityTimeline.length > 0
+    ? (project.activityTimeline as TimelineEvent[])
     : [
         {
           id: "1",
@@ -211,7 +215,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
                 type="button"
                 onClick={() => {
                   if (currentStatus !== "NOT_STARTED") {
-                    updateMutation.mutate({ id: project.id, data: { status: "NOT_STARTED" } as any });
+                    save({ status: "NOT_STARTED" });
                   }
                 }}
                 disabled={updateMutation.isPending}

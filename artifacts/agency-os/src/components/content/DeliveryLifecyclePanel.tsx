@@ -1,7 +1,5 @@
 import { safeHttpUrl } from "@/lib/pdf-utils";
-import { getAuthToken } from "@/lib/auth-session";
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,181 +9,164 @@ import { Badge } from "@/components/ui/badge";
 import {
   UploadCloud, Globe, CheckCircle2, AlertTriangle, ShieldCheck, History, MessageSquare, ExternalLink,
 } from "lucide-react";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { errorMessage } from "@/lib/api-fetch";
+import type { PostRecord } from "./content-constants";
+import {
+  useLifecycleActions, usePostLifecycle, usePostVersions, type PostLifecycle,
+} from "./use-content-api";
 
-interface CreativeVersionItem {
-  id: string;
-  versionNumber: number;
-  stage: string;
-  fileUrl: string;
-  fileName?: string | null;
-  fileType?: string | null;
-  uploadedByName?: string;
-  note?: string | null;
-  approvalStatus: string;
-  isInvalidated: boolean;
-  invalidatedReason?: string | null;
-  createdAt: string;
-  comments: Array<{ id: string; userName: string; comment: string; timestampSec?: number | null; createdAt: string }>;
-}
-
-function authHeaders(): Record<string, string> {
-  const token = getAuthToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+const UNKNOWN = "NOT LOADED";
 
 export function DeliveryLifecyclePanel({
   post,
   onUpdated,
 }: {
-  post: any;
+  post: PostRecord & PostLifecycle;
   onUpdated?: () => void;
 }) {
-  const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
+  const confirmAction = useConfirm();
+  const { lifecycle, known, applyUpdate } = usePostLifecycle(post);
+  const versionsQuery = usePostVersions(post.id);
+  const versions = versionsQuery.data ?? [];
+
+  const refresh = (row?: PostLifecycle) => {
+    if (row) applyUpdate(row);
+    versionsQuery.refetch();
+    onUpdated?.();
+  };
+  const actions = useLifecycleActions(post.id, refresh);
+  const busy =
+    actions.uploadVersion.isPending || actions.addComment.isPending || actions.finalUpload.isPending ||
+    actions.publish.isPending || actions.verify.isPending;
 
   const [verForm, setVerForm] = useState({ fileUrl: "", fileName: "", fileType: "VIDEO/MP4", stage: "REVISED", note: "" });
   const [commentDraft, setCommentDraft] = useState<Record<string, { text: string; ts: string }>>({});
   const [uploadForm, setUploadForm] = useState({
-    finalFileName: post.finalFileName || "",
-    finalFileType: post.finalFileType || "MP4",
-    finalFileVersion: post.finalFileVersion || "V1",
-    finalStorageLocation: post.finalStorageLocation || post.assetsLink || "",
+    finalFileName: lifecycle.finalFileName || "",
+    finalFileType: lifecycle.finalFileType || "MP4",
+    finalFileVersion: lifecycle.finalFileVersion || "V1",
+    finalStorageLocation: lifecycle.finalStorageLocation || lifecycle.assetsLink || "",
   });
   const [pubForm, setPubForm] = useState({
-    publishedPlatform: post.publishedPlatform || post.platform || "INSTAGRAM",
-    publishedAccount: post.publishedAccount || "",
-    publishedUrl: post.publishedUrl || "",
-    publicationProofUrl: post.publicationProofUrl || "",
+    publishedPlatform: lifecycle.publishedPlatform || lifecycle.platform || "INSTAGRAM",
+    publishedAccount: lifecycle.publishedAccount || "",
+    publishedUrl: lifecycle.publishedUrl || "",
+    publicationProofUrl: lifecycle.publicationProofUrl || "",
   });
 
-  const { data: versions = [], refetch: refetchVersions } = useQuery<CreativeVersionItem[]>({
-    queryKey: ["/api/content-posts", post.id, "versions"],
-    queryFn: async () => {
-      const res = await fetch(`/api/content-posts/${post.id}/versions`, { headers: authHeaders() });
-      if (!res.ok) return [];
-      return res.json();
-    },
-    enabled: Boolean(post?.id),
-  });
-
-  const refresh = () => {
-    refetchVersions();
-    qc.invalidateQueries({ queryKey: ["/api/content-posts"] });
-    onUpdated?.();
-  };
+  // The lifecycle fields can arrive after the forms were created (fetched row): fill what the user has not typed yet.
+  const hydrated = useRef(false);
+  useEffect(() => {
+    if (!known || hydrated.current) return;
+    hydrated.current = true;
+    setUploadForm((f) => ({
+      finalFileName: f.finalFileName || lifecycle.finalFileName || "",
+      finalFileType: lifecycle.finalFileType || f.finalFileType,
+      finalFileVersion: lifecycle.finalFileVersion || f.finalFileVersion,
+      finalStorageLocation: f.finalStorageLocation || lifecycle.finalStorageLocation || "",
+    }));
+    setPubForm((f) => ({
+      publishedPlatform: lifecycle.publishedPlatform || f.publishedPlatform,
+      publishedAccount: f.publishedAccount || lifecycle.publishedAccount || "",
+      publishedUrl: f.publishedUrl || lifecycle.publishedUrl || "",
+      publicationProofUrl: f.publicationProofUrl || lifecycle.publicationProofUrl || "",
+    }));
+  }, [known, lifecycle]);
 
   async function uploadVersion() {
     if (!verForm.fileUrl.trim()) {
       toast.error("File URL is required");
       return;
     }
-    setBusy(true);
+    if (!safeHttpUrl(verForm.fileUrl)) {
+      toast.error("File URL must be an http(s) link");
+      return;
+    }
     try {
-      const res = await fetch(`/api/content-posts/${post.id}/versions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify(verForm),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to upload version");
-      const data = await res.json();
+      const data = await actions.uploadVersion.mutateAsync(verForm);
       toast.success(
         data.approvalInvalidated
           ? "New version uploaded — previous approval invalidated for re-review"
           : `Uploaded V${data.version.versionNumber}`,
       );
       setVerForm({ fileUrl: "", fileName: "", fileType: "VIDEO/MP4", stage: "REVISED", note: "" });
-      refresh();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to upload version");
-    } finally {
-      setBusy(false);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to upload version"));
     }
   }
 
   async function addPinnedComment(versionId: string) {
     const draft = commentDraft[versionId];
     if (!draft?.text?.trim()) return;
-    setBusy(true);
+    const ts = draft.ts.trim() === "" ? undefined : Number(draft.ts);
+    if (ts !== undefined && !Number.isFinite(ts)) {
+      toast.error("Time must be a number of seconds");
+      return;
+    }
     try {
-      const res = await fetch(`/api/content-posts/${post.id}/versions/${versionId}/comments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({
-          comment: draft.text.trim(),
-          timestampSec: draft.ts ? Number(draft.ts) : undefined,
-        }),
-      });
-      if (!res.ok) throw new Error("Failed to add comment");
+      await actions.addComment.mutateAsync({ versionId, comment: draft.text.trim(), timestampSec: ts });
       setCommentDraft((p) => ({ ...p, [versionId]: { text: "", ts: "" } }));
-      refetchVersions();
-    } catch {
-      toast.error("Failed to post comment");
-    } finally {
-      setBusy(false);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to post comment"));
     }
   }
 
   async function recordFinalUpload() {
-    setBusy(true);
+    const missing = (Object.entries(uploadForm) as Array<[string, string]>).filter(([, v]) => !v.trim());
+    if (missing.length > 0) {
+      toast.error("File name, type, version and storage location are all required");
+      return;
+    }
     try {
-      const res = await fetch(`/api/content-posts/${post.id}/final-upload`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify(uploadForm),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Final upload failed");
+      await actions.finalUpload.mutateAsync(uploadForm);
       toast.success("Final asset uploaded — awaiting publishing");
-      refresh();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to record final upload");
-    } finally {
-      setBusy(false);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to record final upload"));
     }
   }
 
   async function submitPublication() {
-    setBusy(true);
+    if (!pubForm.publishedPlatform.trim() || !pubForm.publishedAccount.trim() || !pubForm.publishedUrl.trim() || !pubForm.publicationProofUrl.trim()) {
+      toast.error("Platform, client account, live URL and proof URL are all required");
+      return;
+    }
     try {
-      const res = await fetch(`/api/content-posts/${post.id}/publish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify(pubForm),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Publishing blocked");
+      await actions.publish.mutateAsync(pubForm);
       toast.success("Published evidence recorded (Employee Reported — awaiting verification)");
-      refresh();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to publish");
-    } finally {
-      setBusy(false);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to publish"));
     }
   }
 
   async function verifyPublication() {
-    setBusy(true);
+    const ok = await confirmAction({
+      title: "Verify this publication?",
+      description: "Confirms the live URL and proof are genuine and marks the deliverable as completed.",
+      confirmLabel: "Verify",
+      destructive: false,
+    });
+    if (!ok) return;
     try {
-      const res = await fetch(`/api/content-posts/${post.id}/verify-publication`, {
-        method: "POST",
-        headers: authHeaders(),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Verification failed");
+      await actions.verify.mutateAsync();
       toast.success("Publication verified & deliverable completed!");
-      refresh();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to verify publication");
-    } finally {
-      setBusy(false);
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to verify publication"));
     }
   }
 
-  const creativeOk = post.internalApprovalStatus === "APPROVED" || post.approvalStatus === "APPROVED";
-  const clientOk = post.clientApprovalStatus === "APPROVED" || post.clientApprovalStatus === "NOT_REQUIRED" || !post.clientApprovalStatus;
-  const uploadedOk = post.finalUploadStatus === "UPLOADED";
-  const publishedOk = post.publishingStatus === "PUBLISHED";
-  const verifiedOk = post.verificationStatus === "SYSTEM_VERIFIED";
+  const lc = lifecycle;
+  const creativeOk = lc.internalApprovalStatus === "APPROVED" || lc.approvalStatus === "APPROVED";
+  const clientOk = lc.clientApprovalStatus === "APPROVED" || lc.clientApprovalStatus === "NOT_REQUIRED" || !lc.clientApprovalStatus;
+  const uploadedOk = lc.finalUploadStatus === "UPLOADED";
+  const publishedOk = lc.publishingStatus === "PUBLISHED";
+  const verifiedOk = lc.verificationStatus === "SYSTEM_VERIFIED";
+  const label = (v: string | null | undefined, fallback: string) => (known ? (v || fallback) : UNKNOWN).replace(/_/g, " ");
 
   let nextActionText = "Complete creative production & internal review.";
-  if (creativeOk && clientOk && !uploadedOk) {
+  if (!known) {
+    nextActionText = "Delivery status could not be loaded for this post; the actions below still work and update the badges.";
+  } else if (creativeOk && clientOk && !uploadedOk) {
     nextActionText = "APPROVED — AWAITING UPLOAD: Publisher/Editor must upload final asset.";
   } else if (uploadedOk && !publishedOk) {
     nextActionText = "UPLOADED — AWAITING PUBLICATION: Publisher must post and submit live URL + proof.";
@@ -209,31 +190,31 @@ export function DeliveryLifecyclePanel({
             <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1">
               <div className="text-muted-foreground font-medium">Creative</div>
               <Badge variant={creativeOk ? "default" : "secondary"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
-                {(post.internalApprovalStatus || post.approvalStatus || "PENDING").replace(/_/g, " ")}
+                {label(lc.internalApprovalStatus || lc.approvalStatus, "PENDING")}
               </Badge>
             </div>
             <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1">
               <div className="text-muted-foreground font-medium">Client</div>
               <Badge variant={clientOk ? "default" : "secondary"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
-                {(post.clientApprovalStatus || "NOT_REQUIRED").replace(/_/g, " ")}
+                {label(lc.clientApprovalStatus, "NOT_REQUIRED")}
               </Badge>
             </div>
             <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1">
               <div className="text-muted-foreground font-medium">Final Upload</div>
               <Badge variant={uploadedOk ? "default" : "outline"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
-                {(post.finalUploadStatus || "PENDING").replace(/_/g, " ")}
+                {label(lc.finalUploadStatus, "PENDING")}
               </Badge>
             </div>
             <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1">
               <div className="text-muted-foreground font-medium">Publishing</div>
               <Badge variant={publishedOk ? "default" : "outline"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
-                {(post.publishingStatus || "NOT_ASSIGNED").replace(/_/g, " ")}
+                {label(lc.publishingStatus, "NOT_ASSIGNED")}
               </Badge>
             </div>
             <div className="p-2.5 rounded-lg border bg-background min-w-0 flex flex-col gap-1 col-span-2">
               <div className="text-muted-foreground font-medium">Verification</div>
               <Badge variant={verifiedOk ? "default" : "secondary"} className="w-fit max-w-full truncate text-[10px] px-2 py-0.5">
-                {(post.verificationStatus || "UNVERIFIED").replace(/_/g, " ")}
+                {label(lc.verificationStatus, "UNVERIFIED")}
               </Badge>
             </div>
           </div>
@@ -380,7 +361,7 @@ export function DeliveryLifecyclePanel({
               <Button size="sm" className="flex-1 h-8 text-xs" disabled={busy} onClick={submitPublication}>
                 Submit Live URL
               </Button>
-              {publishedOk && !verifiedOk && (
+              {((publishedOk && !verifiedOk) || !known) && (
                 <Button size="sm" variant="outline" className="h-8 text-xs text-emerald-600 gap-1" disabled={busy} onClick={verifyPublication}>
                   <CheckCircle2 className="h-3.5 w-3.5" /> Verify
                 </Button>

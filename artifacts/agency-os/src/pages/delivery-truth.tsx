@@ -1,11 +1,10 @@
+import { downloadBlob } from "@/lib/download";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useListClients } from "@workspace/api-client-react";
 import { toast } from "sonner";
-import ExcelJS from "exceljs";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,42 +13,100 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   ShieldCheck, AlertTriangle, CheckCircle2, Clock, Camera, FileSpreadsheet, ArrowUpRight, Lock,
 } from "lucide-react";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { currentMonthIST } from "@/lib/ist";
 
-function authHeaders(): Record<string, string> {
-  const token = getAuthToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+interface AlertRow {
+  id: string;
+  category: string;
+  severity: string;
+  title: string;
+  subtitle: string;
+  responsibleName: string;
+  actionUrl: string;
+  dueDate?: string | null;
 }
+
+interface ClientDeliveryRow {
+  clientId: string;
+  clientName: string;
+  planned: number;
+  ideated: number;
+  approved: number;
+  uploaded: number;
+  scheduled?: number;
+  published: number;
+  verified: number;
+  cancelled?: number;
+  remaining: number;
+  deliveryPct: number;
+  atRisk?: boolean;
+}
+
+interface DeliverableRow {
+  id: string;
+  clientName: string;
+  title: string;
+  contentType: string;
+  ideationStatus: string;
+  creativeStatus: string;
+  finalFileStatus: string;
+  publishingStatus: string;
+  liveUrlStatus: string;
+  liveUrl?: string | null;
+  nextAction: string;
+  responsibleName: string;
+  dueDate?: string | null;
+}
+
+interface DashboardData {
+  kpis?: Record<string, number>;
+  alerts?: AlertRow[];
+  clientDeliveries?: ClientDeliveryRow[];
+  deliverables?: DeliverableRow[];
+}
+
+interface SnapshotRow {
+  id: string;
+  month: string;
+  createdAt: string;
+  snapshotJson?: { kpis?: Record<string, number> } | null;
+}
+
+/** How many deliverable cards the page draws; the header always shows the full count. */
+const DELIVERABLE_CARD_LIMIT = 12;
+const MONTH_PATTERN = /^\d{4}-\d{2}$/;
 
 export default function DeliveryTruthPage() {
   const qc = useQueryClient();
   const confirmAction = useConfirm();
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(currentMonthIST());
   const [clientId, setClientId] = useState("ALL");
   const [freezing, setFreezing] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const { data: clients = [] } = useListClients();
 
-  const { data, isLoading } = useQuery<any>({
+  const validMonth = MONTH_PATTERN.test(month);
+
+  const { data, isLoading, isError, error, refetch } = useQuery<DashboardData>({
     queryKey: ["/api/delivery-truth/dashboard", month, clientId],
-    queryFn: async () => {
+    enabled: validMonth,
+    queryFn: ({ signal }) => {
       const p = new URLSearchParams({ month });
       if (clientId !== "ALL") p.set("clientId", clientId);
-      const res = await fetch(`/api/delivery-truth/dashboard?${p.toString()}`, { headers: authHeaders() });
-      if (!res.ok) throw new Error("Failed to load Delivery Truth dashboard");
-      return res.json();
+      return apiJson<DashboardData>(`/api/delivery-truth/dashboard?${p.toString()}`, { signal });
     },
   });
 
-  const { data: snapshots = [] } = useQuery<any[]>({
+  const { data: snapshots = [], isError: snapshotsFailed, error: snapshotsError } = useQuery<SnapshotRow[]>({
     queryKey: ["/api/delivery-truth/snapshots", month],
-    queryFn: async () => {
-      const res = await fetch(`/api/delivery-truth/snapshots?month=${month}`, { headers: authHeaders() });
-      if (!res.ok) return [];
-      return res.json();
-    },
+    enabled: validMonth,
+    queryFn: ({ signal }) => apiJson<SnapshotRow[]>(`/api/delivery-truth/snapshots?month=${encodeURIComponent(month)}`, { signal }),
   });
 
   async function freezeSnapshot() {
+    if (freezing || !validMonth) return;
     if (!(await confirmAction({
       title: `Freeze the ${month} snapshot?`,
       description: "A frozen monthly snapshot is immutable. Review the numbers first.",
@@ -58,28 +115,39 @@ export default function DeliveryTruthPage() {
     }))) return;
     setFreezing(true);
     try {
-      const res = await fetch("/api/delivery-truth/snapshots", {
+      await apiJson("/api/delivery-truth/snapshots", {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ month, clientId: clientId !== "ALL" ? clientId : undefined }),
+        body: { month, clientId: clientId !== "ALL" ? clientId : undefined },
       });
-      if (!res.ok) throw new Error("Failed to freeze monthly snapshot");
       toast.success(`Immutable monthly snapshot frozen for ${month}`);
       qc.invalidateQueries({ queryKey: ["/api/delivery-truth/snapshots"] });
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to freeze snapshot");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to freeze snapshot"));
     } finally {
       setFreezing(false);
     }
   }
 
   async function exportMonthlyReportExcel() {
-    if (!data) return;
+    if (!data || exporting) return;
+    setExporting(true);
+    try {
+      await buildAndDownloadReport(data);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not build the Excel report"));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function buildAndDownloadReport(report: DashboardData) {
+    // ExcelJS is large; load it only when someone exports.
+    const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
     wb.creator = "AGENCY OS AgencyOS";
     const s1 = wb.addWorksheet("Delivery Truth Summary");
     s1.columns = [{ header: "Metric", key: "k", width: 32 }, { header: "Count", key: "v", width: 16 }];
-    Object.entries(data.kpis || {}).forEach(([k, v]) => s1.addRow({ k, v }));
+    Object.entries(report.kpis || {}).forEach(([k, v]) => s1.addRow({ k, v }));
 
     const s2 = wb.addWorksheet("Client Commitments");
     s2.columns = [
@@ -95,7 +163,7 @@ export default function DeliveryTruthPage() {
       { header: "Remaining", key: "remaining", width: 10 },
       { header: "Delivery %", key: "deliveryPct", width: 12 },
     ];
-    (data.clientDeliveries || []).forEach((r: any) => s2.addRow(r));
+    (report.clientDeliveries || []).forEach((r) => s2.addRow(r));
 
     const s3 = wb.addWorksheet("Deliverables Detail");
     s3.columns = [
@@ -111,21 +179,14 @@ export default function DeliveryTruthPage() {
       { header: "Owner", key: "responsibleName", width: 18 },
       { header: "Due Date", key: "dueDate", width: 14 },
     ];
-    (data.deliverables || []).forEach((r: any) => s3.addRow(r));
+    (report.deliverables || []).forEach((r) => s3.addRow(r));
 
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Agency_Delivery_Truth_${month}.xlsx`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `Agency_Delivery_Truth_${month}.xlsx`);
   }
 
-  const kpis = data?.kpis ?? {};
+  const kpis: Record<string, number> = data?.kpis ?? {};
   const alerts = data?.alerts ?? [];
   const clientDeliveries = data?.clientDeliveries ?? [];
   const deliverables = data?.deliverables ?? [];
@@ -151,14 +212,29 @@ export default function DeliveryTruthPage() {
               {clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={exportMonthlyReportExcel} disabled={!data}>
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" /> Export Report
+          <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={exportMonthlyReportExcel} disabled={!data || exporting}>
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" /> {exporting ? "Exporting…" : "Export Report"}
           </Button>
           <Button size="sm" className="gap-1.5 text-xs" onClick={freezeSnapshot} disabled={freezing}>
             <Lock className="h-3.5 w-3.5" /> {freezing ? "Freezing…" : "Freeze Month Snapshot"}
           </Button>
         </div>
       </div>
+
+      {!validMonth && (
+        <div className="rounded-md border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+          Pick a month to load the dashboard.
+        </div>
+      )}
+      {validMonth && isError && (
+        <div className="flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">
+          <span className="flex items-center gap-2 text-destructive">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            Could not load the Delivery Truth dashboard: {errorMessage(error, "The server did not respond.")}
+          </span>
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => refetch()}>Try again</Button>
+        </div>
+      )}
 
       {/* Hero Delivery Truth Numbers */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
@@ -198,7 +274,7 @@ export default function DeliveryTruthPage() {
             </div>
           ) : (
             <div className="divide-y max-h-72 overflow-y-auto">
-              {alerts.map((a: any) => (
+              {alerts.map((a) => (
                 <div key={a.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -245,7 +321,7 @@ export default function DeliveryTruthPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {clientDeliveries.map((c: any) => (
+                {clientDeliveries.map((c) => (
                   <tr key={c.clientId} className="hover:bg-muted/20">
                     <td className="py-2 px-2 font-semibold">{c.clientName}</td>
                     <td className="py-2 px-2 text-right font-mono">{c.planned}</td>
@@ -276,7 +352,7 @@ export default function DeliveryTruthPage() {
           <CardTitle className="text-sm">Deliverable Truth Tracker ({deliverables.length})</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {deliverables.slice(0, 12).map((d: any) => (
+          {deliverables.slice(0, DELIVERABLE_CARD_LIMIT).map((d) => (
             <div key={d.id} className="border rounded-lg p-3 text-xs space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="font-semibold truncate">{d.clientName} — {d.title}</div>
@@ -298,6 +374,11 @@ export default function DeliveryTruthPage() {
               </div>
             </div>
           ))}
+          {deliverables.length > DELIVERABLE_CARD_LIMIT && (
+            <p className="md:col-span-2 text-center text-[11px] text-muted-foreground">
+              Showing the first {DELIVERABLE_CARD_LIMIT} of {deliverables.length} deliverables. The Excel export lists all of them.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -312,7 +393,11 @@ export default function DeliveryTruthPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {snapshots.length === 0 ? (
+          {snapshotsFailed ? (
+            <div className="text-xs text-destructive py-3">
+              Could not load snapshots: {errorMessage(snapshotsError, "The server did not respond.")}
+            </div>
+          ) : snapshots.length === 0 ? (
             <div className="text-xs text-muted-foreground py-3">No snapshots frozen for {month} yet.</div>
           ) : (
             <div className="space-y-2">
@@ -321,11 +406,11 @@ export default function DeliveryTruthPage() {
                   <div>
                     <strong>Snapshot {s.month}</strong>
                     <span className="text-muted-foreground ml-2">
-                      Captured {new Date(s.createdAt).toLocaleString("en-IN")}
+                      Captured {new Date(s.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
                     </span>
                   </div>
                   <div className="font-mono text-[11px]">
-                    Planned: {(s.snapshotJson?.kpis as any)?.totalPlanned ?? 0} • Verified: {(s.snapshotJson?.kpis as any)?.publishedAndVerified ?? 0}
+                    Planned: {s.snapshotJson?.kpis?.totalPlanned ?? 0} • Verified: {s.snapshotJson?.kpis?.publishedAndVerified ?? 0}
                   </div>
                 </div>
               ))}

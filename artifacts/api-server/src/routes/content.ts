@@ -27,6 +27,7 @@ import {
   computeThreeDaysPrior,
   pickContentCalendarAssignee,
 } from "../services/contentAutoAssignService";
+import { APPROVABLE_FROM, assertApprovable, assertContentStatusChange } from "../lib/contentStages";
 
 const router = Router();
 
@@ -157,6 +158,30 @@ const CONTENT_COLUMNS = {
   internalApprovedBy: contentPostsTable.internalApprovedBy,
   internalApprovedAt: contentPostsTable.internalApprovedAt,
   isFastTrack: contentPostsTable.isFastTrack,
+
+  // Delivery lifecycle: client approval, final upload, publishing and verification
+  clientApprovalStatus: contentPostsTable.clientApprovalStatus,
+  clientApprovedBy: contentPostsTable.clientApprovedBy,
+  clientApprovedAt: contentPostsTable.clientApprovedAt,
+  finalUploadStatus: contentPostsTable.finalUploadStatus,
+  finalFileName: contentPostsTable.finalFileName,
+  finalFileType: contentPostsTable.finalFileType,
+  finalFileVersion: contentPostsTable.finalFileVersion,
+  finalStorageLocation: contentPostsTable.finalStorageLocation,
+  finalUploadedBy: contentPostsTable.finalUploadedBy,
+  finalUploadedAt: contentPostsTable.finalUploadedAt,
+  publishingStatus: contentPostsTable.publishingStatus,
+  publishedPlatform: contentPostsTable.publishedPlatform,
+  publishedAccount: contentPostsTable.publishedAccount,
+  publishedUrl: contentPostsTable.publishedUrl,
+  platformPostId: contentPostsTable.platformPostId,
+  publicationProofUrl: contentPostsTable.publicationProofUrl,
+  publishedBy: contentPostsTable.publishedBy,
+  publishedAt: contentPostsTable.publishedAt,
+  verificationStatus: contentPostsTable.verificationStatus,
+  verifiedBy: contentPostsTable.verifiedBy,
+  verifiedAt: contentPostsTable.verifiedAt,
+  version: contentPostsTable.version,
 
   createdAt: contentPostsTable.createdAt,
 };
@@ -393,8 +418,12 @@ router.post("/batch-approve", requirePermission("content.edit"), asyncHandler(as
   if (!Array.isArray(ids) || ids.length === 0) {
     throw createError("IDs array is required", 400);
   }
+  if (ids.length > 200 || ids.some((id: unknown) => typeof id !== "string" || !isValidUUID(id))) {
+    throw createError("ids must be up to 200 valid content IDs", 400, "VALIDATION_ERROR", "ids");
+  }
 
   const userId = (req as any).userId ?? null;
+  // Stage gate: only posts that are IN_REVIEW are approved; everything else is reported back as skipped.
   const updatedRows = await db
     .update(contentPostsTable)
     .set({
@@ -408,10 +437,21 @@ router.post("/batch-approve", requirePermission("content.edit"), asyncHandler(as
       needsRevision: "false",
       rejectionNote: null,
     })
-    .where(inArray(contentPostsTable.id, ids))
+    .where(and(inArray(contentPostsTable.id, ids), inArray(contentPostsTable.status, [...APPROVABLE_FROM])))
     .returning();
 
-  return res.json({ success: true, count: updatedRows.length, posts: updatedRows });
+  const approvedIds = new Set(updatedRows.map((r) => r.id));
+  const skipped = (ids as string[]).filter((id) => !approvedIds.has(id));
+  if (updatedRows.length === 0) {
+    throw createError(
+      "None of the selected posts are in review, so none were approved",
+      409,
+      "INVALID_TRANSITION",
+      "status",
+      { skipped, allowedFrom: [...APPROVABLE_FROM] },
+    );
+  }
+  return res.json({ success: true, count: updatedRows.length, posts: updatedRows, skipped });
 }));
 
 // ─── POST /api/content/:id/handoff (Role & Stage Transitions) ─
@@ -605,106 +645,103 @@ router.post("/:id/handoff", requirePermission("content.edit"), asyncHandler(asyn
   return res.json({ success: true, post: updated });
 }));
 
-// ─── POST /api/content/ai-script-generate ─────────────────────
-router.post("/ai-script-generate", requirePermission("content.view"), asyncHandler(async (req, res) => {
-  const { topic, clientName, platform, format, referenceNotes } = req.body || {};
+// ─── POST /api/content/ai-script-generate  (alias: /script-template) ─────────────
+// HONEST NAME: this endpoint does NOT call an AI model. It fills a fixed script / scene / shot-list TEMPLATE with the
+// topic and brand name. The response says so (`generated: false`, `source: "template"`) so no caller or UI can mistake
+// it for model output. The route keeps its old path for the web app; `/script-template` is the accurate alias.
+const MAX_TEMPLATE_FIELD = 200;
+function templateField(value: unknown, fallback: string): string {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value !== "string") throw createError("topic and clientName must be text", 400);
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_TEMPLATE_FIELD) throw createError(`Text is too long (max ${MAX_TEMPLATE_FIELD} characters)`, 400);
+  return trimmed || fallback;
+}
 
-  const cleanTopic = topic || "Growth strategies for modern brands";
-  const brand = clientName || "our brand";
+router.post(["/ai-script-generate", "/script-template"], requirePermission("content.view"), asyncHandler(async (req, res) => {
+  const { topic, clientName } = req.body || {};
 
-  // Generate structured hook, script, and shot list
+  const cleanTopic = templateField(topic, "[your topic]");
+  const brand = templateField(clientName, "[your brand]");
+
+  // A fill-in-the-blank skeleton. It states no facts about the brand: no statistics, results, offers or
+  // promises. Everything the team must supply is in [square brackets].
+  const sceneId = () => crypto.randomUUID();
+  const shot = (shotNumber: number, framing: string, cameraMovement: string, description: string, lightingAudioNote: string) => ({
+    id: crypto.randomUUID(),
+    shotNumber,
+    framing,
+    cameraMovement,
+    description,
+    lightingAudioNote,
+    isCaptured: false,
+    bestTakeNote: "",
+  });
+
   const generated = {
-    conceptHook: `Stop making this huge mistake if you want to scale ${cleanTopic}. Here's the 3-step playbook.`,
-    scriptBody: `Hook: Stop making this huge mistake if you want to scale ${cleanTopic}.\n\nPoint 1: Most people start by focusing on vanity metrics, but what actually drives results is consistent, targeted value.\n\nPoint 2: At ${brand}, we test 5 variations of creative hooks before spending any ad budget.\n\nCall to Action: Comment "PLAYBOOK" below and we'll DM you the complete framework.`,
+    conceptHook: `[Hook: one sentence that gets attention about ${cleanTopic}]`,
+    scriptBody: [
+      `TEMPLATE DRAFT (not AI-written, fill in the [brackets])`,
+      ``,
+      `Hook: [One sentence that makes the viewer stop scrolling, about ${cleanTopic}.]`,
+      ``,
+      `Point 1: [The problem or question the viewer has about ${cleanTopic}.]`,
+      ``,
+      `Point 2: [What ${brand} does or suggests. Use only facts you can show.]`,
+      ``,
+      `Call to action: [What the viewer should do next.]`,
+    ].join("\n"),
     scriptScenes: [
       {
-        id: crypto.randomUUID(),
+        id: sceneId(),
         sceneNo: 1,
-        timecode: "0:00 - 0:03",
-        visualDirection: "Fast zoom-in on presenter holding phone or product, sharp dynamic cut",
-        spokenAudio: `Stop making this huge mistake with ${cleanTopic}!`,
-        onScreenText: "STOP DOING THIS 🚨",
+        timecode: "[time range]",
+        visualDirection: "[Opening shot for the hook]",
+        spokenAudio: `[Hook line about ${cleanTopic}]`,
+        onScreenText: "[On-screen text]",
       },
       {
-        id: crypto.randomUUID(),
+        id: sceneId(),
         sceneNo: 2,
-        timecode: "0:03 - 0:12",
-        visualDirection: "Cut to B-roll showing behind-the-scenes dashboard or workflow with screen recording overlay",
-        spokenAudio: "Most teams waste 80% of their effort here. Here is what actually moves the needle.",
-        onScreenText: "THE 80/20 PRINCIPLE 📈",
+        timecode: "[time range]",
+        visualDirection: "[Visual for point 1]",
+        spokenAudio: "[Line for point 1]",
+        onScreenText: "[On-screen text]",
       },
       {
-        id: crypto.randomUUID(),
+        id: sceneId(),
         sceneNo: 3,
-        timecode: "0:12 - 0:25",
-        visualDirection: "Medium shot with dynamic hands gesture, quick whip pan to product demo",
-        spokenAudio: `Implement this 3-step framework we use at ${brand} to get 3x more conversions.`,
-        onScreenText: "3X CONVERSIONS 🔥",
+        timecode: "[time range]",
+        visualDirection: `[Visual for point 2, showing ${brand}]`,
+        spokenAudio: "[Line for point 2]",
+        onScreenText: "[On-screen text]",
       },
       {
-        id: crypto.randomUUID(),
+        id: sceneId(),
         sceneNo: 4,
-        timecode: "0:25 - 0:30",
-        visualDirection: "Presenter smiles, points down to caption area with high-energy finish",
-        spokenAudio: "Save this reel and comment 'PLAYBOOK' for the free cheat sheet!",
-        onScreenText: "COMMENT 'PLAYBOOK' 💬",
+        timecode: "[time range]",
+        visualDirection: "[Closing shot]",
+        spokenAudio: "[Call to action line]",
+        onScreenText: "[On-screen text]",
       },
     ],
     shotList: [
-      {
-        id: crypto.randomUUID(),
-        shotNumber: 1,
-        framing: "CLOSE_UP",
-        cameraMovement: "STATIC",
-        description: "Presenter direct-to-camera intro hook. Sharp eye contact with high energy.",
-        lightingAudioNote: "Key light at 45 degrees, lapel mic clipped at center chest",
-        isCaptured: false,
-        bestTakeNote: "",
-      },
-      {
-        id: crypto.randomUUID(),
-        shotNumber: 2,
-        framing: "B_ROLL",
-        cameraMovement: "GIMBAL",
-        description: "Smooth push-in on laptop screen showing dashboard metrics / client report.",
-        lightingAudioNote: "Natural daylight + soft fill light to reduce screen reflection",
-        isCaptured: false,
-        bestTakeNote: "",
-      },
-      {
-        id: crypto.randomUUID(),
-        shotNumber: 3,
-        framing: "MEDIUM",
-        cameraMovement: "HANDHELD",
-        description: "Presenter explaining framework with subtle organic handheld motion.",
-        lightingAudioNote: "Consistent warm fill, boom mic overhead",
-        isCaptured: false,
-        bestTakeNote: "",
-      },
-      {
-        id: crypto.randomUUID(),
-        shotNumber: 4,
-        framing: "TRANSITION",
-        cameraMovement: "PAN",
-        description: "Fast whip-pan transition from left to right covering the cut.",
-        lightingAudioNote: "High shutter speed (1/120s) for crisp motion blur",
-        isCaptured: false,
-        bestTakeNote: "",
-      },
-      {
-        id: crypto.randomUUID(),
-        shotNumber: 5,
-        framing: "CLOSE_UP",
-        cameraMovement: "STATIC",
-        description: "Outro CTA: Presenter points down to caption box with friendly smile.",
-        lightingAudioNote: "Ring light / softbox front lighting",
-        isCaptured: false,
-        bestTakeNote: "",
-      },
+      shot(1, "CLOSE_UP", "STATIC", "[Opening / hook shot]", "[Lighting and audio notes]"),
+      shot(2, "MEDIUM", "STATIC", "[Shot for point 1]", "[Lighting and audio notes]"),
+      shot(3, "B_ROLL", "STATIC", "[B-roll for point 2]", "[Lighting and audio notes]"),
+      shot(4, "CLOSE_UP", "STATIC", "[Closing / call to action shot]", "[Lighting and audio notes]"),
     ],
   };
 
-  return res.json({ success: true, ...generated });
+  return res.json({
+    success: true,
+    generated: false,
+    source: "template",
+    isTemplate: true,
+    label: "TEMPLATE DRAFT",
+    note: "Template draft: your topic and brand name are filled in, everything else is a [bracketed] placeholder. No AI model was called and no claims or numbers are included.",
+    ...generated,
+  });
 }));
 
 // ─── GET /api/content/shoot-sheet-pdf ─────────────────────────
@@ -911,6 +948,18 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
         throw createError("Forbidden: Only managers and administrators can edit post specifications and assignments", 403);
       }
     }
+  }
+
+  // Stage gate: a status change must be an allowed move (never straight to ADMIN_APPROVED, SCHEDULED only
+  // when approved, nothing out of a published/posted post). Edits that keep the status are unaffected.
+  if (typeof sanitized.status === "string" && sanitized.status !== (existing.status ?? "IDEA")) {
+    assertContentStatusChange(
+      existing.status,
+      sanitized.status,
+      existing,
+      { scheduledAt: sanitized.scheduledAt },
+      !isManager,
+    );
   }
 
   if (
@@ -1183,7 +1232,10 @@ router.post("/:id/internal-approve", requirePermission("content.edit"), asyncHan
 
   const userId = (req as any).userId ?? null;
   const contentId = req.params.id as string;
+  if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
 
+  // Stage gate: only a post that is IN_REVIEW can be internally approved (the update itself is conditional,
+  // so two racing calls cannot both pass).
   const [row] = await db
     .update(contentPostsTable)
     .set({
@@ -1195,10 +1247,15 @@ router.post("/:id/internal-approve", requirePermission("content.edit"), asyncHan
       needsRevision: "false",
       rejectionNote: null,
     } as any)
-    .where(eq(contentPostsTable.id, contentId))
+    .where(and(eq(contentPostsTable.id, contentId), inArray(contentPostsTable.status, [...APPROVABLE_FROM])))
     .returning();
 
-  if (!row) throw createError("Not found", 404);
+  if (!row) {
+    const [current] = await db.select({ status: contentPostsTable.status }).from(contentPostsTable).where(eq(contentPostsTable.id, contentId));
+    if (!current) throw createError("Not found", 404);
+    assertApprovable(current.status, "internally approved");
+    throw createError("Not found", 404);
+  }
 
   // Notify Admins & Managers that internal approval was granted and post is ready for client
   await NotificationService.notifyAdminsAndManagers({
@@ -1343,7 +1400,7 @@ router.post("/:id/reject", requirePermission("content.edit"), asyncHandler(async
 
 // ─── Share Calendar Routes ────────────────────────────────────
 router.post("/shares", requirePermission("content.create"), asyncHandler(async (req, res) => {
-  const { clientId, label, expiresAt } = req.body;
+  const { clientId, label, expiresAt, rotate } = req.body;
   if (!clientId) throw createError("clientId is required", 400);
   if (!isValidUUID(clientId)) {
     throw createError("Invalid clientId format", 400);
@@ -1364,16 +1421,29 @@ router.post("/shares", requirePermission("content.create"), asyncHandler(async (
     .limit(1);
 
   if (existingShare) {
-    const newShareToken = randomUUID();
+    // The link a client already holds must keep working: an existing share is returned as it is, and only
+    // `rotate: true` issues a new token. A revoked share cannot be reused (its token was withdrawn on purpose),
+    // so asking for one again issues a fresh token.
+    const wantsRotate = rotate === true || String(existingShare.isRevoked) === "true";
+    const metadata: Record<string, unknown> = {};
+    if (sanitized.label !== undefined) metadata.label = sanitized.label;
+    if (sanitized.expiresAt !== undefined) metadata.expiresAt = sanitized.expiresAt;
+    if (!wantsRotate && Object.keys(metadata).length === 0) {
+      return res.status(200).json(existingShare);
+    }
     const [updatedShare] = await db
       .update(clientCalendarSharesTable)
-      .set({
-        shareToken: newShareToken,
-        label: sanitized.label ?? existingShare.label ?? null,
-        expiresAt: sanitized.expiresAt ?? null,
-        isRevoked: "false",
-        createdAt: new Date(),
-      })
+      .set(
+        wantsRotate
+          ? {
+              shareToken: randomUUID(),
+              label: sanitized.label ?? existingShare.label ?? null,
+              expiresAt: sanitized.expiresAt ?? null,
+              isRevoked: "false",
+              createdAt: new Date(),
+            }
+          : metadata,
+      )
       .where(eq(clientCalendarSharesTable.id, existingShare.id))
       .returning();
 

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Bell, Check, Trash2, Calendar, CheckCheck, Clock, CheckSquare, FolderKanban, Megaphone, ExternalLink, Palmtree } from "lucide-react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
+import { apiFetch, errorFromResponse, errorMessage } from "@/lib/api-fetch";
 
 interface NotificationItem {
   id: string;
@@ -18,10 +19,6 @@ interface NotificationItem {
   isRead: boolean;
   readAt: string | null;
   createdAt: string;
-}
-
-function getToken() {
-  return getAuthToken();
 }
 
 export function NotificationsPopover() {
@@ -67,15 +64,11 @@ export function NotificationsPopover() {
   };
 
   const fetchNotifications = async () => {
-    const token = getToken();
-    if (!token) return;
+    // No session, nothing to poll.
+    if (!getAuthToken()) return;
 
     try {
-      const res = await fetch("/api/notifications?limit=25", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const res = await apiFetch("/api/notifications?limit=25");
       if (!res.ok) return;
       const data = await res.json();
       const newItems: NotificationItem[] = data.notifications || [];
@@ -138,50 +131,35 @@ export function NotificationsPopover() {
 
   const markAsRead = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    const token = getToken();
     try {
-      await fetch(`/api/notifications/${id}/read`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const res = await apiFetch(`/api/notifications/${id}/read`, { method: "PATCH" });
+      if (!res.ok) throw await errorFromResponse(res);
       fetchNotifications();
-    } catch {
-      toast.error("Failed to update notification");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to update notification"));
     }
   };
 
   const markAllAsRead = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    const token = getToken();
     try {
-      await fetch("/api/notifications/read-all", {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const res = await apiFetch("/api/notifications/read-all", { method: "PATCH" });
+      if (!res.ok) throw await errorFromResponse(res);
       toast.success("All notifications marked as read");
       fetchNotifications();
-    } catch {
-      toast.error("Failed to mark all as read");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to mark all as read"));
     }
   };
 
   const deleteNotification = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    const token = getToken();
     try {
-      await fetch(`/api/notifications/${id}`, {
-        method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const res = await apiFetch(`/api/notifications/${id}`, { method: "DELETE" });
+      if (!res.ok) throw await errorFromResponse(res);
       fetchNotifications();
-    } catch {
-      toast.error("Failed to delete notification");
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to delete notification"));
     }
   };
 

@@ -15,7 +15,7 @@ describe("Validation Tests (Payload & Schema Boundaries)", () => {
     it("should fail when email or password is missing", async () => {
       const res = await request(app).post("/api/auth/login").send({ email: "admin@agency.com" });
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/email and password are required/i);
+      expect(res.body.error.message).toMatch(/email and password are required/i);
     });
 
     it("should work through both /api/auth/login and /api/v1/auth/login", async () => {
@@ -38,7 +38,7 @@ describe("Validation Tests (Payload & Schema Boundaries)", () => {
         });
 
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/Invalid UUID/i);
+      expect(res.body.error.message).toMatch(/Invalid UUID/i);
     });
   });
 
@@ -54,7 +54,7 @@ describe("Validation Tests (Payload & Schema Boundaries)", () => {
         });
 
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/Invalid start or end time format/i);
+      expect(res.body.error.message).toMatch(/Invalid start or end time format/i);
     });
   });
 });

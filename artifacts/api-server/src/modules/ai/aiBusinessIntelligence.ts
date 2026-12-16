@@ -9,6 +9,7 @@ import {
   usersTable,
 } from "@workspace/db/schema";
 import { eq, isNull } from "drizzle-orm";
+import { addDays, istDate, todayIST } from "../../lib/ist";
 
 export async function getAiBusinessInsights() {
   const [clients, projects, tasks, posts, users, invoices, expenses] = await Promise.all([
@@ -22,8 +23,9 @@ export async function getAiBusinessInsights() {
   ]);
 
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
-  const in72h = new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  // Business dates are IST calendar dates (review 5.2-12): "72 hours" is today plus three days.
+  const todayStr = todayIST(now);
+  const in72h = addDays(todayStr, 3);
 
   // 1. Client Health & Renewal Risk (deterministic)
   const activeClients = clients.filter((c) => !c.status || c.status === "ACTIVE");
@@ -77,8 +79,8 @@ export async function getAiBusinessInsights() {
 
   // 3. Financial Summary (this month)
   const monthPrefix = todayStr.slice(0, 7);
-  const monthInvoices = invoices.filter((i) => String(i.invoiceDate || i.createdAt?.toISOString() || "").startsWith(monthPrefix));
-  const monthExpenses = expenses.filter((e) => String(e.spendDate || e.createdAt?.toISOString() || "").startsWith(monthPrefix));
+  const monthInvoices = invoices.filter((i) => String(i.invoiceDate || (i.createdAt ? istDate(i.createdAt) : "")).startsWith(monthPrefix));
+  const monthExpenses = expenses.filter((e) => String(e.spendDate || (e.createdAt ? istDate(e.createdAt) : "")).startsWith(monthPrefix));
   const billedThisMonth = monthInvoices.reduce((s, i) => s + (Number(i.total) || 0), 0);
   const spentThisMonth = monthExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
 

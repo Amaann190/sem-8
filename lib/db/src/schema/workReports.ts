@@ -29,13 +29,16 @@ export const workReportsTable = pgTable("work_reports", {
   reopenStatus: text("reopen_status").notNull().default("None"), // "None", "Pending", "Approved", "Rejected"
   
   // Timestamps
-  submittedAt: timestamp("submitted_at"),
-  reviewedAt: timestamp("reviewed_at"),
-  approvedAt: timestamp("approved_at"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdBy: text("created_by"),
   updatedBy: text("updated_by"),
+  // Soft delete: a deleted report is hidden from every list/get and kept (with its versions and audit rows).
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  deletedBy: text("deleted_by"),
 }, (table) => [
   index("work_reports_user_id_idx").on(table.userId),
   index("work_reports_status_idx").on(table.status),
@@ -51,7 +54,7 @@ export const workReportVersionsTable = pgTable("work_report_versions", {
   submittedBy: text("submitted_by").notNull(),
   submittedByName: text("submitted_by_name"),
   changeSummary: text("change_summary"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("work_report_versions_report_id_idx").on(table.reportId),
 ]);
@@ -65,7 +68,7 @@ export const workReportAuditLogsTable = pgTable("work_report_audit_logs", {
   action: text("action").notNull(),
   fieldsChanged: jsonb("fields_changed").default([]), // Array of { field, oldValue, newValue }
   managerComments: text("manager_comments"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("work_report_audit_logs_report_id_idx").on(table.reportId),
   index("work_report_audit_logs_created_at_idx").on(table.createdAt),
@@ -81,8 +84,8 @@ export const workReportReopenRequestsTable = pgTable("work_report_reopen_request
   reviewedBy: text("reviewed_by"),
   reviewedByName: text("reviewed_by_name"),
   reviewComment: text("review_comment"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("work_report_reopen_requests_report_id_idx").on(table.reportId),
   index("work_report_reopen_requests_status_idx").on(table.status),

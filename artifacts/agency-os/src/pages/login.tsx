@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Briefcase, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { useState, useEffect } from "react";
 import type { AppAuthResponse } from "@/lib/app-user";
 import { CompanyLogo } from "@/components/common/CompanyLogo";
+import { serverMessage } from "@/lib/server-error";
+import { homePath } from "@/lib/route-registry";
 
 interface LoginForm {
   email: string;
@@ -23,19 +25,10 @@ export default function LoginPage() {
   const [showPass, setShowPass] = useState(false);
 
   useEffect(() => {
-    if (user) {
-      const adminRoles = ["SUPER_ADMIN", "ADMIN", "MANAGER", "ACCOUNT_MANAGER", "FINANCE_EXECUTIVE"];
-      const userRole = user.systemRole || user.role || "";
-      const isDelegatedAdminMode2 = user.isDelegatedAdmin && user.portalMode === "MODE_2";
-      if (adminRoles.includes(userRole) || isDelegatedAdminMode2) {
-        navigate("/dashboard");
-      } else {
-        navigate("/employee/dashboard");
-      }
-    }
+    if (user) navigate(homePath(user));
   }, [user, navigate]);
 
-  const { register, handleSubmit, setValue, formState: { errors } } = useForm<LoginForm>({
+  const { register, handleSubmit, formState: { errors } } = useForm<LoginForm>({
     defaultValues: { email: "", password: "" },
   });
 
@@ -45,38 +38,24 @@ export default function LoginPage() {
         const data: AppAuthResponse = response;
         login(data.token, data.user, data.mustChangePassword === true);
         toast.success(`Welcome back, ${data.user.name}!`);
-        const adminRoles = ["SUPER_ADMIN", "ADMIN", "MANAGER", "ACCOUNT_MANAGER", "FINANCE_EXECUTIVE"];
-        const userRole = data.user.systemRole || data.user.role || "";
-        const isDelegatedAdminMode2 = data.user.isDelegatedAdmin && data.user.portalMode === "MODE_2";
-        if (adminRoles.includes(userRole) || isDelegatedAdminMode2) {
-          navigate("/dashboard");
-        } else {
-          navigate("/employee/dashboard");
-        }
+        navigate(homePath(data.user));
       },
-      onError: (err: any) => {
-        const backendMessage =
-          err?.data && typeof err.data === "object"
-            ? err.data?.error
-            : undefined;
-
-        if (backendMessage) {
-          toast.error(backendMessage);
-        } else if (
-          err?.status === 403 &&
-          typeof err?.data === "string" &&
-          err.data.includes("<html")
-        ) {
+      onError: (err: unknown) => {
+        const status = err && typeof err === "object" && "status" in err ? (err as { status?: number }).status : undefined;
+        const body = err && typeof err === "object" && "data" in err ? (err as { data?: unknown }).data : undefined;
+        if (status === 403 && typeof body === "string" && body.includes("<html")) {
           toast.error("Your account has been deactivated. Please contact your administrator.");
-        } else {
-          toast.error("Invalid email or password.");
+          return;
         }
+        // 401 keeps the generic text so the form never says which half of the credentials was wrong.
+        toast.error(status === 401 ? "Invalid email or password." : serverMessage(err, "Invalid email or password."));
       },
     },
   });
 
   const onSubmit = (values: LoginForm) => {
-    loginMutation.mutate({ data: values });
+    if (loginMutation.isPending) return;
+    loginMutation.mutate({ data: { email: values.email.trim(), password: values.password } });
   };
 
   return (
@@ -101,6 +80,8 @@ export default function LoginPage() {
                   placeholder="you@agency.com"
                   data-testid="email-input"
                   {...register("email", { required: "Email is required" })}
+                  aria-invalid={!!errors.email}
+                  autoComplete="username"
                 />
                 {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
               </div>
@@ -114,10 +95,13 @@ export default function LoginPage() {
                     placeholder="••••••••"
                     data-testid="password-input"
                     {...register("password", { required: "Password is required" })}
+                    aria-invalid={!!errors.password}
+                    autoComplete="current-password"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPass((s) => !s)}
+                    aria-label={showPass ? "Hide password" : "Show password"}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
                     {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

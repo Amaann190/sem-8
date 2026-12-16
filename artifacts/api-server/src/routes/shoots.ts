@@ -1,13 +1,15 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { shootsTable, clientsTable, projectsTable, usersTable, contentPostsTable } from "@workspace/db/schema";
-import { eq, desc, asc, and, or, isNull } from "drizzle-orm";
+import type { CrewAssignee } from "@workspace/db/schema";
+import { eq, asc, and, isNull, inArray, ne, like } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
 import { NotificationService } from "../services/notificationService";
 import { escapeHtml, safeHttpUrl, sendSandboxedHtml } from "../lib/htmlSafety";
+import { logger } from "../lib/logger";
 
 const SHOOT_STATUSES = ["PLANNED", "CONFIRMED", "COMPLETED", "CANCELLED"];
 
@@ -27,6 +29,137 @@ function validateOptionalUuid(value: unknown, field: string): string | null {
   return value;
 }
 
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DEFAULT_START = "10:00";
+const DEFAULT_END = "18:00";
+
+type CrewEntry = CrewAssignee;
+
+function validDate(v: unknown): v is string {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  return new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+}
+
+function validTime(v: unknown, field: string): string {
+  if (typeof v !== "string" || !TIME_RE.test(v)) throw createError(`${field} must be HH:mm`, 400, "INVALID_VALUE", field);
+  return v;
+}
+
+/** A foreign-key violation from Postgres (the driver may wrap it in `cause`). */
+function isFkViolation(err: any): boolean {
+  return err?.code === "23503" || err?.cause?.code === "23503";
+}
+
+/**
+ * Normalises the crew list: null/blank entries are dropped (old rows and clients send them), a bare id string is
+ * accepted, every remaining entry needs a valid `userId` of an existing user. The user's name is filled in from the
+ * database so call sheets and reports never show an id.
+ */
+async function cleanCrew(input: unknown): Promise<CrewEntry[]> {
+  if (!Array.isArray(input)) throw createError("crewAssignees must be a list", 400, "INVALID_VALUE", "crewAssignees");
+  if (input.length > 100) throw createError("Too many crew members (max 100)", 400, "INVALID_VALUE", "crewAssignees");
+  const entries: CrewEntry[] = [];
+  for (const raw of input) {
+    if (raw === null || raw === undefined || raw === "") continue;
+    const userId = typeof raw === "string" ? raw : (raw as any)?.userId;
+    if (typeof userId !== "string" || !isValidUUID(userId)) {
+      throw createError("Every crew member needs a valid userId", 400, "INVALID_VALUE", "crewAssignees");
+    }
+    const roleRaw = typeof raw === "object" ? (raw as any).role : undefined;
+    const role = typeof roleRaw === "string" && roleRaw.trim() ? roleRaw.trim().slice(0, 60) : "Assistant";
+    entries.push({ userId, role: role as CrewAssignee["role"] });
+  }
+  const unique = [...new Set(entries.map((e) => e.userId))];
+  if (unique.length === 0) return [];
+  const users = await db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable).where(inArray(usersTable.id, unique));
+  const nameById = new Map(users.map((u) => [u.id, u.name]));
+  const missing = unique.filter((id) => !nameById.has(id));
+  if (missing.length > 0) {
+    throw createError("Some crew members do not exist", 400, "INVALID_VALUE", "crewAssignees", { unknownUserIds: missing });
+  }
+  return entries.map((e) => ({ ...e, userName: nameById.get(e.userId) }));
+}
+
+function cleanStringList(input: unknown, field: string, max: number): string[] {
+  if (!Array.isArray(input)) throw createError(`${field} must be a list`, 400, "INVALID_VALUE", field);
+  if (input.length > max) throw createError(`${field} has too many entries (max ${max})`, 400, "INVALID_VALUE", field);
+  return input.filter((v) => v !== null && v !== undefined && v !== "").map((v) => String(v).slice(0, 200));
+}
+
+function cleanShotList(input: unknown): unknown[] {
+  if (!Array.isArray(input)) throw createError("shotList must be a list", 400, "INVALID_VALUE", "shotList");
+  if (input.length > 300) throw createError("shotList has too many entries (max 300)", 400, "INVALID_VALUE", "shotList");
+  return input.filter((v) => v !== null && typeof v === "object");
+}
+
+async function assertClientAndProject(clientId: string | null, projectId: string | null) {
+  if (clientId) {
+    const [c] = await db.select({ id: clientsTable.id }).from(clientsTable).where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt))).limit(1);
+    if (!c) throw createError("Client not found", 404, "NOT_FOUND", "clientId");
+  }
+  if (projectId) {
+    const [pr] = await db
+      .select({ id: projectsTable.id, clientId: projectsTable.clientId })
+      .from(projectsTable)
+      .where(and(eq(projectsTable.id, projectId), isNull(projectsTable.deletedAt)))
+      .limit(1);
+    if (!pr) throw createError("Project not found", 404, "NOT_FOUND", "projectId");
+    if (clientId && pr.clientId && pr.clientId !== clientId) {
+      throw createError("The project belongs to another client", 400, "INVALID_VALUE", "projectId");
+    }
+  }
+}
+
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/**
+ * 409 when a crew member is already on another live shoot the same day with overlapping hours. The caller can pass
+ * `allowCrewConflicts: true` to book anyway (a double booking is sometimes intended).
+ */
+async function assertNoCrewConflict(
+  shootId: string | null,
+  shootDate: string,
+  startTime: string,
+  endTime: string,
+  crew: CrewEntry[],
+) {
+  if (crew.length === 0) return;
+  const crewIds = new Set(crew.map((c) => c.userId));
+  const conds = [eq(shootsTable.shootDate, shootDate), ne(shootsTable.status, "CANCELLED")];
+  if (shootId) conds.push(ne(shootsTable.id, shootId));
+  const sameDay = await db
+    .select({ id: shootsTable.id, title: shootsTable.title, startTime: shootsTable.startTime, endTime: shootsTable.endTime, crew: shootsTable.crewAssignees })
+    .from(shootsTable)
+    .where(and(...conds));
+  const conflicts: Array<{ shootId: string; title: string; userId: string }> = [];
+  for (const other of sameDay) {
+    const os = toMin(other.startTime && TIME_RE.test(other.startTime) ? other.startTime : DEFAULT_START);
+    const oe = toMin(other.endTime && TIME_RE.test(other.endTime) ? other.endTime : DEFAULT_END);
+    if (!(toMin(startTime) < oe && os < toMin(endTime))) continue;
+    for (const c of Array.isArray(other.crew) ? other.crew : []) {
+      const uid = typeof c === "string" ? c : (c as any)?.userId;
+      if (typeof uid === "string" && crewIds.has(uid)) conflicts.push({ shootId: other.id, title: other.title, userId: uid });
+    }
+  }
+  if (conflicts.length > 0) {
+    throw createError("A crew member is already booked on another shoot at that time", 409, "CREW_CONFLICT", "crewAssignees", { conflicts });
+  }
+}
+
+function notifyCrew(userIds: string[], title: string, message: string) {
+  for (const userId of new Set(userIds)) {
+    NotificationService.createNotification({
+      userId,
+      title,
+      message,
+      type: "CONTENT",
+      priority: "HIGH",
+      actionUrl: "/content",
+    }).catch((err) => logger.warn({ err, userId }, "shoot crew notification failed"));
+  }
+}
+
 const router = Router();
 
 // GET /api/shoots — list scheduled production shoots
@@ -37,7 +170,6 @@ router.get("/", requirePermission("content.view"), asyncHandler(async (req, res)
   if (clientId) conditions.push(eq(shootsTable.clientId, clientId));
   if (status) conditions.push(eq(shootsTable.status, status.toUpperCase()));
   if (month && /^\d{4}-\d{2}$/.test(month)) {
-    const { like } = await import("drizzle-orm");
     conditions.push(like(shootsTable.shootDate, `${month}%`));
   }
 
@@ -122,49 +254,64 @@ router.post("/", requirePermission("content.create"), asyncHandler(async (req, r
     callSheetNotes,
   } = req.body || {};
 
-  if (!title || typeof title !== "string") {
-    throw createError("Shoot title is required", 400);
+  if (!title || typeof title !== "string" || !title.trim()) {
+    throw createError("Shoot title is required", 400, "INVALID_VALUE", "title");
   }
+  if (title.length > 200) throw createError("title is too long (max 200)", 400, "INVALID_VALUE", "title");
   if (!shootDate) {
-    throw createError("Shoot date (YYYY-MM-DD) is required", 400);
+    throw createError("Shoot date (YYYY-MM-DD) is required", 400, "INVALID_VALUE", "shootDate");
   }
+  if (!validDate(shootDate)) throw createError("shootDate must be a valid YYYY-MM-DD date", 400, "INVALID_VALUE", "shootDate");
+  if (status !== undefined && !SHOOT_STATUSES.includes(status)) {
+    throw createError(`status must be one of: ${SHOOT_STATUSES.join(", ")}`, 400, "INVALID_VALUE", "status");
+  }
+  const start = startTime ? validTime(startTime, "startTime") : DEFAULT_START;
+  const end = endTime ? validTime(endTime, "endTime") : DEFAULT_END;
+  if (toMin(end) <= toMin(start)) throw createError("endTime must be after startTime", 400, "INVALID_VALUE", "endTime");
 
   const safeMapsUrl = validateMapsUrl(googleMapsUrl);
-  const [shoot] = await db
-    .insert(shootsTable)
-    .values({
-      title: title.trim(),
-      clientId: validateOptionalUuid(clientId, "clientId"),
-      projectId: validateOptionalUuid(projectId, "projectId"),
-      shootDate,
-      startTime: startTime || "10:00",
-      endTime: endTime || "18:00",
-      locationName: locationName || "Studio A",
-      googleMapsUrl: safeMapsUrl,
-      status: SHOOT_STATUSES.includes(status) ? status : "PLANNED",
-      crewAssignees: Array.isArray(crewAssignees) ? crewAssignees : [],
-      equipmentList: Array.isArray(equipmentList) ? equipmentList : [],
-      shotList: Array.isArray(shotList) ? shotList : [],
-      callSheetNotes: callSheetNotes || null,
-      createdBy: (req as any).userId,
-    })
-    .returning();
+  const cleanClientId = validateOptionalUuid(clientId, "clientId");
+  const cleanProjectId = validateOptionalUuid(projectId, "projectId");
+  await assertClientAndProject(cleanClientId, cleanProjectId);
+  const crew = await cleanCrew(crewAssignees ?? []);
+  const equipment = cleanStringList(equipmentList ?? [], "equipmentList", 200);
+  const shots = cleanShotList(shotList ?? []);
+  if (status !== "CANCELLED" && !req.body?.allowCrewConflicts) {
+    await assertNoCrewConflict(null, shootDate, start, end, crew);
+  }
+
+  let shoot: typeof shootsTable.$inferSelect;
+  try {
+    [shoot] = await db
+      .insert(shootsTable)
+      .values({
+        title: title.trim(),
+        clientId: cleanClientId,
+        projectId: cleanProjectId,
+        shootDate,
+        startTime: start,
+        endTime: end,
+        locationName: locationName || "Studio A",
+        googleMapsUrl: safeMapsUrl,
+        status,
+        crewAssignees: crew,
+        equipmentList: equipment,
+        shotList: shots as any,
+        callSheetNotes: callSheetNotes || null,
+        createdBy: (req as any).userId,
+      })
+      .returning();
+  } catch (err) {
+    if (isFkViolation(err)) throw createError("A referenced client, project or user does not exist", 400, "FK_VIOLATION");
+    throw err;
+  }
 
   // Notify assigned crew members
-  if (Array.isArray(crewAssignees)) {
-    for (const crew of crewAssignees) {
-      if (crew.userId) {
-        NotificationService.createNotification({
-          userId: crew.userId,
-          title: `🎬 Production Shoot Scheduled: ${shoot.title}`,
-          message: `You are booked as ${crew.role || "Crew"} on ${shoot.shootDate} at ${shoot.locationName || "Studio"}.`,
-          type: "CONTENT",
-          priority: "HIGH",
-          actionUrl: "/content",
-        }).catch(() => {});
-      }
-    }
-  }
+  notifyCrew(
+    crew.map((c) => c.userId),
+    `🎬 Production Shoot Scheduled: ${shoot.title}`,
+    `You are booked on ${shoot.shootDate} at ${shoot.locationName || "Studio"}.`,
+  );
 
   return res.status(201).json(shoot);
 }));
@@ -191,30 +338,110 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
   } = req.body || {};
 
   if (status !== undefined && !SHOOT_STATUSES.includes(status)) {
-    throw createError(`status must be one of: ${SHOOT_STATUSES.join(", ")}`, 400, undefined, "status");
+    throw createError(`status must be one of: ${SHOOT_STATUSES.join(", ")}`, 400, "INVALID_VALUE", "status");
   }
-  const [shoot] = await db
-    .update(shootsTable)
-    .set({
-      ...(title !== undefined && { title }),
-      ...(clientId !== undefined && { clientId: validateOptionalUuid(clientId, "clientId") }),
-      ...(projectId !== undefined && { projectId: validateOptionalUuid(projectId, "projectId") }),
-      ...(shootDate !== undefined && { shootDate }),
-      ...(startTime !== undefined && { startTime }),
-      ...(endTime !== undefined && { endTime }),
-      ...(locationName !== undefined && { locationName }),
-      ...(googleMapsUrl !== undefined && { googleMapsUrl: validateMapsUrl(googleMapsUrl) }),
-      ...(status !== undefined && { status }),
-      ...(crewAssignees !== undefined && { crewAssignees }),
-      ...(equipmentList !== undefined && { equipmentList }),
-      ...(shotList !== undefined && { shotList }),
-      ...(callSheetNotes !== undefined && { callSheetNotes }),
-      updatedAt: new Date(),
-    })
-    .where(eq(shootsTable.id, id))
-    .returning();
+  if (title !== undefined && (typeof title !== "string" || !title.trim() || title.length > 200)) {
+    throw createError("title must be 1 to 200 characters", 400, "INVALID_VALUE", "title");
+  }
+  if (shootDate !== undefined && !validDate(shootDate)) {
+    throw createError("shootDate must be a valid YYYY-MM-DD date", 400, "INVALID_VALUE", "shootDate");
+  }
+  if (startTime !== undefined) validTime(startTime, "startTime");
+  if (endTime !== undefined) validTime(endTime, "endTime");
 
-  if (!shoot) throw createError("Shoot not found", 404);
+  const cleanClientId = clientId !== undefined ? validateOptionalUuid(clientId, "clientId") : undefined;
+  const cleanProjectId = projectId !== undefined ? validateOptionalUuid(projectId, "projectId") : undefined;
+  const mapsUrl = googleMapsUrl !== undefined ? validateMapsUrl(googleMapsUrl) : undefined;
+  const crew = crewAssignees !== undefined ? await cleanCrew(crewAssignees ?? []) : undefined;
+  const equipment = equipmentList !== undefined ? cleanStringList(equipmentList, "equipmentList", 200) : undefined;
+  const shots = shotList !== undefined ? cleanShotList(shotList ?? []) : undefined;
+
+  const result = await db.transaction(async (tx) => {
+    // Lock and re-read: the merged final state below (dates, times, crew) is validated against the current row.
+    const [current] = await tx.select().from(shootsTable).where(eq(shootsTable.id, id)).limit(1).for("update");
+    if (!current) throw createError("Shoot not found", 404);
+
+    const finalClientId = cleanClientId !== undefined ? cleanClientId : current.clientId;
+    const finalProjectId = cleanProjectId !== undefined ? cleanProjectId : current.projectId;
+    if (cleanClientId !== undefined || cleanProjectId !== undefined) {
+      await assertClientAndProject(finalClientId, finalProjectId);
+    }
+
+    const finalDate = shootDate ?? current.shootDate;
+    const finalStart = startTime ?? current.startTime ?? DEFAULT_START;
+    const finalEnd = endTime ?? current.endTime ?? DEFAULT_END;
+    if (toMin(finalEnd) <= toMin(finalStart)) throw createError("endTime must be after startTime", 400, "INVALID_VALUE", "endTime");
+    const finalStatus = status ?? current.status;
+    const finalCrew: CrewEntry[] =
+      crew ??
+      (Array.isArray(current.crewAssignees)
+        ? (current.crewAssignees as unknown[]).flatMap((c) =>
+            c && typeof c === "object" && typeof (c as any).userId === "string" ? [c as CrewEntry] : [],
+          )
+        : []);
+
+    const scheduleChanged = finalDate !== current.shootDate || finalStart !== (current.startTime ?? DEFAULT_START) || finalEnd !== (current.endTime ?? DEFAULT_END);
+    const needsConflictCheck = (crew !== undefined || scheduleChanged || (status !== undefined && current.status === "CANCELLED"));
+    if (needsConflictCheck && finalStatus !== "CANCELLED" && !req.body?.allowCrewConflicts) {
+      await assertNoCrewConflict(id, finalDate, finalStart, finalEnd, finalCrew);
+    }
+
+    let row: typeof shootsTable.$inferSelect;
+    try {
+      [row] = await tx
+        .update(shootsTable)
+        .set({
+          ...(title !== undefined && { title: title.trim() }),
+          ...(cleanClientId !== undefined && { clientId: cleanClientId }),
+          ...(cleanProjectId !== undefined && { projectId: cleanProjectId }),
+          ...(shootDate !== undefined && { shootDate }),
+          ...(startTime !== undefined && { startTime }),
+          ...(endTime !== undefined && { endTime }),
+          ...(locationName !== undefined && { locationName }),
+          ...(mapsUrl !== undefined && { googleMapsUrl: mapsUrl }),
+          ...(status !== undefined && { status }),
+          ...(crew !== undefined && { crewAssignees: crew }),
+          ...(equipment !== undefined && { equipmentList: equipment }),
+          ...(shots !== undefined && { shotList: shots as any }),
+          ...(callSheetNotes !== undefined && { callSheetNotes }),
+          updatedAt: new Date(),
+        })
+        .where(eq(shootsTable.id, id))
+        .returning();
+    } catch (err) {
+      if (isFkViolation(err)) throw createError("A referenced client, project or user does not exist", 400, "FK_VIOLATION");
+      throw err;
+    }
+    return { row, before: current, scheduleChanged, finalCrew };
+  });
+
+  const { row: shoot, before, scheduleChanged, finalCrew } = result;
+
+  // Tell the crew what changed (review 5.2-10): new members, removed members, a cancellation or a new schedule.
+  const beforeIds = new Set(
+    (Array.isArray(before.crewAssignees) ? (before.crewAssignees as unknown[]) : []).flatMap((c) =>
+      c && typeof c === "object" && typeof (c as any).userId === "string" ? [(c as any).userId as string] : [],
+    ),
+  );
+  const afterIds = new Set(finalCrew.map((c) => c.userId));
+  const added = [...afterIds].filter((u) => !beforeIds.has(u));
+  const removed = [...beforeIds].filter((u) => !afterIds.has(u));
+  const cancelled = shoot.status === "CANCELLED" && before.status !== "CANCELLED";
+  if (cancelled) {
+    notifyCrew([...afterIds], `❌ Shoot Cancelled: ${shoot.title}`, `The shoot on ${shoot.shootDate} was cancelled.`);
+  } else {
+    notifyCrew(added, `🎬 Production Shoot Scheduled: ${shoot.title}`, `You are booked on ${shoot.shootDate} at ${shoot.locationName || "Studio"}.`);
+    notifyCrew(removed, `Shoot Update: ${shoot.title}`, `You are no longer assigned to the shoot on ${shoot.shootDate}.`);
+    const detailsChanged = scheduleChanged || (locationName !== undefined && locationName !== before.locationName);
+    if (detailsChanged) {
+      notifyCrew(
+        [...afterIds].filter((u) => !added.includes(u)),
+        `🎬 Shoot Updated: ${shoot.title}`,
+        `Now ${shoot.shootDate}, ${shoot.startTime || DEFAULT_START}-${shoot.endTime || DEFAULT_END} at ${shoot.locationName || "Studio"}.`,
+      );
+    }
+  }
+
   return res.json(shoot);
 }));
 
@@ -260,7 +487,7 @@ router.get("/:id/call-sheet-pdf", requirePermission("content.view"), asyncHandle
 
   if (!shoot) throw createError("Shoot not found", 404);
 
-  const crew = Array.isArray(shoot.crewAssignees) ? (shoot.crewAssignees as any[]) : [];
+  const crew = Array.isArray(shoot.crewAssignees) ? (shoot.crewAssignees as any[]).filter((c) => c && typeof c === "object") : [];
   const equipment = Array.isArray(shoot.equipmentList) ? (shoot.equipmentList as string[]) : [];
   const shots = Array.isArray(shoot.shotList) ? (shoot.shotList as any[]) : [];
 

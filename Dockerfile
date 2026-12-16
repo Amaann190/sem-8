@@ -14,6 +14,8 @@ COPY lib/api-client-react/package.json lib/api-client-react/package.json
 COPY lib/api-zod/package.json lib/api-zod/package.json
 COPY lib/db/package.json lib/db/package.json
 COPY lib/money/package.json lib/money/package.json
+COPY lib/permissions/package.json lib/permissions/package.json
+COPY lib/api-spec/package.json lib/api-spec/package.json
 RUN npm ci
 
 COPY tsconfig.base.json tsconfig.json ./
@@ -46,4 +48,6 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
+# The server applies the database migrations (dist/drizzle) under an advisory lock before it listens, and exits 1 if one fails.
+# To migrate without starting the server (release step): node dist/index.mjs --migrate
 CMD ["node", "--enable-source-maps", "dist/index.mjs"]

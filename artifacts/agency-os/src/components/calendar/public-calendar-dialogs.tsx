@@ -12,34 +12,23 @@ import {
   Clock, CheckCircle2, XCircle, AlertTriangle, MessageSquare, Send,
   Sparkles, ExternalLink, Tag, FileText, ImageIcon, Layers
 } from "lucide-react";
-import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { formatScheduleLabel, type PublicPost } from "./public-calendar-utils";
+import type { ChangeRequestForm, IdeaForm } from "./use-public-calendar";
 
 interface PublicCalendarDialogsProps {
-  viewPost: any | null;
-  setViewPost: (post: any | null) => void;
+  viewPost: PublicPost | null;
+  setViewPost: (post: PublicPost | null) => void;
   approvalConfig: Record<string, { label: string; className: string; icon: React.ReactNode }>;
   platformIcon: Record<string, React.ReactNode>;
-  extractHashtags: (text: string | null) => string[];
+  extractHashtags: (text: string | null | undefined) => string[];
   handleApprove: (postId: string) => void;
   isSubmittingApprove: boolean;
 
   showChangeModal: boolean;
   setShowChangeModal: (show: boolean) => void;
-  changeForm: {
-    subject: string;
-    category: string;
-    description: string;
-    priority: string;
-    attachmentUrl: string;
-  };
-  setChangeForm: React.Dispatch<React.SetStateAction<{
-    subject: string;
-    category: string;
-    description: string;
-    priority: string;
-    attachmentUrl: string;
-  }>>;
+  changeForm: ChangeRequestForm;
+  setChangeForm: React.Dispatch<React.SetStateAction<ChangeRequestForm>>;
   handleRequestChanges: (e: React.FormEvent) => void;
   isSubmittingChange: boolean;
   categoryOptions: string[];
@@ -53,18 +42,8 @@ interface PublicCalendarDialogsProps {
 
   showIdeaModal: boolean;
   setShowIdeaModal: (show: boolean) => void;
-  ideaForm: {
-    title: string;
-    platform: string;
-    contentType: string;
-    description: string;
-  };
-  setIdeaForm: React.Dispatch<React.SetStateAction<{
-    title: string;
-    platform: string;
-    contentType: string;
-    description: string;
-  }>>;
+  ideaForm: IdeaForm;
+  setIdeaForm: React.Dispatch<React.SetStateAction<IdeaForm>>;
   handleSubmitIdea: (e: React.FormEvent) => void;
   isSubmittingIdea: boolean;
 }
@@ -135,7 +114,7 @@ export function PublicCalendarDialogs({
                 {viewPost.scheduledAt && (
                   <p className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
                     <Clock className="h-3.5 w-3.5 shrink-0" />
-                    Scheduled for {format(new Date(viewPost.scheduledAt), "EEEE, MMMM d, yyyy 'at' hh:mm a")}
+                    Scheduled for {formatScheduleLabel(viewPost.scheduledAt)}
                   </p>
                 )}
               </div>
@@ -147,7 +126,7 @@ export function PublicCalendarDialogs({
                 </p>
                 {viewPost.mediaUrls && viewPost.mediaUrls.length > 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
-                    {viewPost.mediaUrls.map((url: string, idx: number) => (
+                    {viewPost.mediaUrls.map((url, idx) => (
                       <div key={idx} className="rounded-xl overflow-hidden border border-border bg-slate-100 dark:bg-slate-800 relative group">
                         <img src={url} alt={`Preview ${idx + 1}`} className="w-full h-48 object-cover" />
                         <a

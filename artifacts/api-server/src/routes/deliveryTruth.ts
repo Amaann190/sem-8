@@ -18,6 +18,7 @@ import { createError } from "../middleware/errorHandler";
 import { requireAnyPermission, requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { canViewAllClients, assertClientAccess } from "../lib/clientAccess";
+import { addDays, istDate, monthIST, todayIST } from "../lib/ist";
 
 const router = Router();
 
@@ -47,7 +48,7 @@ export interface AttentionAlert {
 export async function computeDeliveryTruth(params: { month?: string; clientId?: string }) {
   const month = params.month && /^\d{4}-\d{2}$/.test(params.month)
     ? params.month
-    : new Date().toISOString().slice(0, 7);
+    : monthIST();
   const clientFilter = params.clientId && isValidUUID(params.clientId) ? params.clientId : null;
 
   const [clients, projects, tasks, posts, ideas, refs, plans, outboxFailures, users] = await Promise.all([
@@ -66,8 +67,8 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
   const clientMap = new Map(clients.map((c) => [c.id, c]));
   const refIdeaSet = new Set(refs.map((r) => r.ideaId));
 
-  const todayStr = new Date().toISOString().split("T")[0];
-  const soonDate = new Date(Date.now() + 3 * 86400000).toISOString().split("T")[0];
+  const todayStr = todayIST();
+  const soonDate = addDays(todayStr, 3);
 
   const scopedPosts = posts.filter((p) => {
     if (clientFilter && p.clientId !== clientFilter) return false;
@@ -105,7 +106,7 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     nonCancelledPosts.filter((p) => p.status === "IN_REVIEW" || p.internalApprovalStatus === "PENDING").length;
 
   const overdueTasks = tasks.filter(
-    (t) => t.dueDate && t.dueDate.toISOString().split("T")[0] < todayStr && t.status !== "DONE" && t.status !== "CANCELLED",
+    (t) => t.dueDate && istDate(t.dueDate) < todayStr && t.status !== "DONE" && t.status !== "CANCELLED",
   ).length;
   const blockedWork = tasks.filter((t) => t.status === "BLOCKED").length;
 
@@ -265,7 +266,7 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
         entityId: t.id,
         actionUrl: "/tasks",
         responsibleName: "Unassigned",
-        dueDate: t.dueDate ? t.dueDate.toISOString().split("T")[0] : null,
+        dueDate: t.dueDate ? istDate(t.dueDate) : null,
       });
     }
   }
@@ -429,7 +430,7 @@ router.post("/snapshots", requirePermission("approvals.manage"), asyncHandler(as
   const { month, clientId } = req.body ?? {};
   const targetMonth = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))
     ? String(month)
-    : new Date().toISOString().slice(0, 7);
+    : monthIST();
 
   if (clientId && !isValidUUID(String(clientId))) {
     throw createError("Invalid clientId format", 400);

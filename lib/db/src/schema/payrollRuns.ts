@@ -1,4 +1,6 @@
 import { pgTable, text, integer, numeric, jsonb, timestamp, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { check } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
 
 /**
@@ -17,14 +19,17 @@ export const payrollRunsTable = pgTable("payroll_runs", {
   totalGross: numeric("total_gross", { precision: 14, scale: 2, mode: "number" }).notNull().default(0),
   totalNet: numeric("total_net", { precision: 14, scale: 2, mode: "number" }).notNull().default(0),
   finalizedBy: text("finalized_by").references(() => usersTable.id, { onDelete: "set null" }),
-  finalizedAt: timestamp("finalized_at"),
+  finalizedAt: timestamp("finalized_at", { withTimezone: true }),
   reopenedBy: text("reopened_by").references(() => usersTable.id, { onDelete: "set null" }),
-  reopenedAt: timestamp("reopened_at"),
+  reopenedAt: timestamp("reopened_at", { withTimezone: true }),
   reopenReason: text("reopen_reason"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("payroll_runs_month_unique_idx").on(table.month),
+  check("payroll_runs_status_check", sql`${table.status} IN ('DRAFT', 'FINALIZED')`),
+  index("payroll_runs_finalized_by_idx").on(table.finalizedBy),
+  index("payroll_runs_reopened_by_idx").on(table.reopenedBy),
 ]);
 
 /** Snapshot of every computed payroll field for one employee in one run. */
@@ -57,7 +62,7 @@ export const payslipsTable = pgTable("payslips", {
 
   /** Date lists, rules applied (weekly working days, holidays, caps) and per-day overtime. */
   detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("payslips_run_user_unique_idx").on(table.runId, table.userId),
   index("payslips_user_month_idx").on(table.userId, table.month),

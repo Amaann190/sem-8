@@ -1,8 +1,10 @@
-import { pgTable, text, timestamp, integer, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, integer, jsonb, index, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { clientsTable } from "./clients";
 import { usersTable } from "./users";
+import { tasksTable } from "./tasks";
+import { contentPostsTable } from "./content";
 
 export interface MonthlyContentTargets {
   REEL?: number;
@@ -22,10 +24,12 @@ export const monthlyContentPlansTable = pgTable("monthly_content_plans", {
   status: text("status").notNull().default("ACTIVE"), // ACTIVE | LOCKED | ARCHIVED
   notes: text("notes"),
   createdBy: text("created_by").references(() => usersTable.id, { onDelete: "set null" }),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
-  index("monthly_plans_client_month_idx").on(table.clientId, table.month),
+  // One plan per client and month.
+  uniqueIndex("monthly_plans_client_month_unique").on(table.clientId, table.month),
+  index("monthly_plans_created_by_idx").on(table.createdBy),
 ]);
 
 export const contentIdeasTable = pgTable("content_ideas", {
@@ -51,23 +55,29 @@ export const contentIdeasTable = pgTable("content_ideas", {
   assignedIdeatorId: text("assigned_ideator_id").references(() => usersTable.id, { onDelete: "set null" }),
   reviewerId: text("reviewer_id").references(() => usersTable.id, { onDelete: "set null" }),
   status: text("status").notNull().default("DRAFT"), // DRAFT | SUBMITTED_FOR_REVIEW | UNDER_REVIEW | CHANGES_REQUESTED | RESUBMITTED | APPROVED | REJECTED | READY_FOR_PRODUCTION
-  submissionDate: timestamp("submission_date"),
-  approvedAt: timestamp("approved_at"),
+  submissionDate: timestamp("submission_date", { withTimezone: true }),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
   approvedBy: text("approved_by").references(() => usersTable.id, { onDelete: "set null" }),
   rejectionReason: text("rejection_reason"),
   reviewerComments: text("reviewer_comments"),
   reopenReason: text("reopen_reason"),
   revisionCount: integer("revision_count").notNull().default(0),
-  linkedContentPostId: text("linked_content_post_id"),
-  linkedTaskId: text("linked_task_id"),
+  linkedContentPostId: text("linked_content_post_id").references((): AnyPgColumn => contentPostsTable.id, { onDelete: "set null" }),
+  linkedTaskId: text("linked_task_id").references(() => tasksTable.id, { onDelete: "set null" }),
   version: integer("version").notNull().default(1),
   createdBy: text("created_by").references(() => usersTable.id, { onDelete: "set null" }),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("content_ideas_client_month_idx").on(table.clientId, table.month),
   index("content_ideas_status_idx").on(table.status),
   index("content_ideas_ideator_idx").on(table.assignedIdeatorId),
+  index("content_ideas_plan_id_idx").on(table.planId),
+  index("content_ideas_reviewer_id_idx").on(table.reviewerId),
+  index("content_ideas_approved_by_idx").on(table.approvedBy),
+  index("content_ideas_created_by_idx").on(table.createdBy),
+  index("content_ideas_linked_content_post_id_idx").on(table.linkedContentPostId),
+  index("content_ideas_linked_task_id_idx").on(table.linkedTaskId),
 ]);
 
 export const ideaReferencesTable = pgTable("idea_references", {
@@ -79,9 +89,10 @@ export const ideaReferencesTable = pgTable("idea_references", {
   fileUrl: text("file_url"),
   notes: text("notes"),
   addedBy: text("added_by").references(() => usersTable.id, { onDelete: "set null" }),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("idea_references_idea_id_idx").on(table.ideaId),
+  index("idea_references_added_by_idx").on(table.addedBy),
 ]);
 
 export const insertMonthlyContentPlanSchema = createInsertSchema(monthlyContentPlansTable).omit({ id: true, createdAt: true, updatedAt: true });

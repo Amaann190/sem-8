@@ -66,11 +66,20 @@ export function toInputDate(dateVal?: string | null): string {
   return dateVal.split("T")[0] || "";
 }
 
-export function extractClientFields(client: any) {
+/** The client fields `extractClientFields` reads (a client record, or anything shaped like one). */
+export interface ClientFieldSource {
+  serviceType?: string | null;
+  platforms?: string | null;
+  targetAudience?: string | null;
+  audience?: string | null;
+  notes?: string | null;
+}
+
+export function extractClientFields(client: ClientFieldSource | null | undefined) {
   let serviceType = client?.serviceType || "";
   let platforms = client?.platforms || "";
   let targetAudience = client?.targetAudience || client?.audience || "";
-  let notes = client?.notes || "";
+  let notes: string = client?.notes || "";
 
   if (notes) {
     if (!serviceType) {

@@ -1,11 +1,11 @@
+import { buildProposalShareUrl } from "@/lib/share-url";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import {
   useListProposals, useCreateProposal, useUpdateProposal, useDeleteProposal,
-  useListClients, getListProposalsQueryKey,
+  useListClients, getListProposalsQueryKey, getListClientsQueryKey,
 } from "@workspace/api-client-react";
-import type { ProposalInput } from "@workspace/api-client-react";
+import type { Proposal, ProposalInput } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
+import { serverMessage } from "@/lib/server-error";
 
 const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   DRAFT: { label: "Draft", className: "bg-slate-100 text-slate-600" },
@@ -62,7 +63,7 @@ export default function ProposalsPage() {
 
   const { data: proposals, isLoading } = useListProposals();
   const { data: clients } = useListClients(undefined, {
-    query: { enabled: canManageModule(user, "clients") } as any,
+    query: { enabled: canManageModule(user, "clients"), queryKey: getListClientsQueryKey() },
   });
 
   const createMutation = useCreateProposal({
@@ -72,7 +73,7 @@ export default function ProposalsPage() {
         qc.invalidateQueries({ queryKey: getListProposalsQueryKey() });
         setDialogOpen(false);
       },
-      onError: () => toast.error("Failed to create proposal"),
+      onError: (err: unknown) => toast.error(serverMessage(err, "Failed to create proposal")),
     },
   });
 
@@ -84,7 +85,7 @@ export default function ProposalsPage() {
         setDialogOpen(false);
         setEditId(null);
       },
-      onError: () => toast.error("Failed to update proposal"),
+      onError: (err: unknown) => toast.error(serverMessage(err, "Failed to update proposal")),
     },
   });
 
@@ -95,38 +96,14 @@ export default function ProposalsPage() {
         toast.success("Proposal deleted");
         qc.invalidateQueries({ queryKey: getListProposalsQueryKey() });
       },
+      onError: (err: unknown) => toast.error(serverMessage(err, "Failed to delete proposal")),
     },
   });
 
-  const [isAiGenerating, setIsAiGenerating] = useState(false);
-  const { register, handleSubmit, control, reset, setValue } = useForm<ProposalFormData>({
+  const { register, handleSubmit, control, reset, setValue, formState: { errors } } = useForm<ProposalFormData>({
     defaultValues: { title: "", clientId: "", status: "DRAFT", template: "social" },
   });
 
-
-  const handleAiGenerate = async (clientName: string, template: string) => {
-    setIsAiGenerating(true);
-    try {
-      const res = await fetch("/api/ai/fill-form", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
-        body: JSON.stringify({
-          context: "proposal",
-          fields: ["title", "notes"],
-          hints: { clientName, template: TEMPLATE_CONFIG[template] ?? template },
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "AI generation failed");
-      if (data.title) setValue("title", data.title, { shouldDirty: true });
-      if (data.notes) setValue("notes", data.notes, { shouldDirty: true });
-      toast.success("AI generated proposal outline — review and customise before sending");
-    } catch (err: any) {
-      toast.error(err.message || "AI generation failed");
-    } finally {
-      setIsAiGenerating(false);
-    }
-  };
 
   const openAdd = () => {
     reset({ title: "", clientId: "", status: "DRAFT", template: "social", notes: "" });
@@ -134,7 +111,7 @@ export default function ProposalsPage() {
     setDialogOpen(true);
   };
 
-  const openEdit = (p: NonNullable<typeof proposals>[number]) => {
+  const openEdit = (p: Proposal) => {
     const freshP = (proposals ?? []).find(proj => proj.id === p.id) || p;
     setEditId(freshP.id);
     reset({ title: freshP.title ?? "", clientId: freshP.clientId ?? "", status: freshP.status ?? "DRAFT", template: freshP.template ?? "social", notes: freshP.notes ?? "" });
@@ -142,11 +119,15 @@ export default function ProposalsPage() {
   };
 
   const onSubmit = (data: ProposalFormData) => {
+    if (createMutation.isPending || updateMutation.isPending) return;
+    // "No client" is an empty select value; the API wants null, not an empty string.
+    const clientId = data.clientId || null;
     if (editId) {
-      updateMutation.mutate({ id: editId, data: data as ProposalInput });
+      updateMutation.mutate({ id: editId, data: { ...data, title: data.title.trim(), clientId } });
     } else {
-      const { status, ...inputData } = data;
-      createMutation.mutate({ data: inputData });
+      const { status: _status, ...inputData } = data;
+      const input: ProposalInput = { ...inputData, title: data.title.trim(), clientId };
+      createMutation.mutate({ data: input });
     }
   };
 
@@ -213,7 +194,7 @@ export default function ProposalsPage() {
                     <td className="px-4 py-3">
                       <Select
                         value={p.status ?? "DRAFT"}
-                        onValueChange={(v) => { if (v) updateMutation.mutate({ id: p.id, data: { status: v } }); }}
+                        onValueChange={(v) => { if (v && !updateMutation.isPending) updateMutation.mutate({ id: p.id, data: { status: v } }); }}
                       >
                         <SelectTrigger className="h-7 text-xs w-32 border-0 bg-transparent p-0 shadow-none focus:ring-0">
                           <Badge variant="secondary" className={cn("text-xs cursor-pointer", sc.className)}>
@@ -229,16 +210,15 @@ export default function ProposalsPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1 justify-end">
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(p)}>
+                        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Edit ${p.title ?? "proposal"}`} onClick={() => openEdit(p)}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
-                        {(p as any).shareToken && (
+                        {p.shareToken && (
                           <Button
                             size="icon" variant="ghost" className="h-7 w-7"
                             title="Copy client share link"
                             onClick={() => {
-                              const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-                              const url = `${window.location.origin}${base}/share/proposal/${encodeURIComponent((p as any).shareToken)}`;
+                              const url = buildProposalShareUrl(p.shareToken ?? "");
                               navigator.clipboard.writeText(url).then(
                                 () => toast.success("Share link copied"),
                                 () => toast.error("Could not copy the link"),
@@ -255,12 +235,12 @@ export default function ProposalsPage() {
                             const clientName = (clients ?? []).find((c) => c.id === p.clientId)?.companyName ?? p.clientName;
                             try {
                               const company = await ensureCompanySettings(qc);
-                              openPrintWindow(
+                              if (!openPrintWindow(
                                 buildProposalHtml({ ...p, clientName } as ProposalPdfData, company),
                                 `Proposal-${p.title ?? "draft"}`
-                              );
-                            } catch (err: any) {
-                              toast.error(err?.message || "Could not load the company details for printing");
+                              )) toast.error("Popup blocked. Please allow popups for this site.");
+                            } catch (err: unknown) {
+                              toast.error(serverMessage(err, "Could not load the company details for printing"));
                             }
                           }}
                         >
@@ -268,6 +248,8 @@ export default function ProposalsPage() {
                         </Button>
                         <Button
                           size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
+                          aria-label={`Delete ${p.title ?? "proposal"}`}
+                          disabled={deleteMutation.isPending}
                           onClick={async () => { if (await confirmAction({ title: `Delete proposal "${p.title}"?`, description: "This deletes the proposal.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: p.id }); }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -290,19 +272,26 @@ export default function ProposalsPage() {
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 mt-2">
             <WriteWithAI
               context="proposal"
-              onFill={(fields) => {                if (fields.title) setValue("title", fields.title, { shouldDirty: true });
-                if (fields.notes) setValue("notes", fields.notes, { shouldDirty: true });
+              onFill={(fields) => {
+                if (typeof fields.title === "string" && fields.title) setValue("title", fields.title, { shouldDirty: true });
+                if (typeof fields.notes === "string" && fields.notes) setValue("notes", fields.notes, { shouldDirty: true });
               }}
             />
             <div className="space-y-1.5">
               <Label>Title</Label>
-              <Input {...register("title", { required: "Required" })} placeholder="Social Media Management Proposal" data-testid="proposal-title" />
+              <Input
+                {...register("title", { validate: (v) => v.trim().length > 0 || "Title is required" })}
+                placeholder="Social Media Management Proposal"
+                data-testid="proposal-title"
+                aria-invalid={!!errors.title}
+              />
+              {errors.title && <p className="text-xs text-destructive">{errors.title.message}</p>}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Client</Label>
                 <Controller control={control} name="clientId" render={({ field }) => (
-                  <Select value={field.value ?? ""} onValueChange={field.onChange}>
+                  <Select value={field.value ?? ""} onValueChange={(v) => field.onChange(v ?? "")}>
                     <SelectTrigger><SelectValue placeholder="Select client" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="">No client</SelectItem>

@@ -14,38 +14,19 @@ import {
   canManageTaskWorkspace as canManageTaskWorkspaceFromModules,
 } from "./moduleAccess";
 import { resolveUserRbacPermissions } from "../services/rbacService";
+import {
+  isManagerRole,
+  MANAGER_DEFAULT_PERMISSIONS,
+  SUPER_ADMIN_PERMISSIONS,
+  type Permission,
+} from "@workspace/permissions";
 
 export const PRIVILEGED_ROLES = ["SUPER_ADMIN"] as const;
 
-// Roles are free text, so compare against an exact allow-list. Substring matching
-// would promote unrelated roles (for example "THREE_D_ARTIST" contains "HR").
-const MANAGER_ROLES: ReadonlySet<string> = new Set([
-  "SUPER_ADMIN",
-  "ADMIN",
-  "MANAGER",
-  "PROJECT_MANAGER",
-  "ACCOUNT_MANAGER",
-  "DIRECTOR",
-  "LEAD",
-  "PRODUCTION_COORDINATOR",
-  "PROJECT_COORDINATOR",
-  "COORDINATOR",
-  "PC",
-  "CREATIVE_DIRECTOR",
-  "CONTENT_LEAD",
-  "HEAD_OF_CONTENT",
-  "OPERATIONS",
-  "FOUNDER",
-  "CEO",
-  "COO",
-  "HR",
-]);
-
-export function isManagerRole(systemRole?: string | null): boolean {
-  if (!systemRole) return false;
-  const normalized = String(systemRole).trim().toUpperCase().replace(/[\s-]+/g, "_");
-  return MANAGER_ROLES.has(normalized);
-}
+// Permission keys, role defaults, module bundles and the manager-role list live in one registry
+// (lib/permissions). Re-exported here because most routes import them from this module.
+export { isManagerRole, MANAGER_ROLES } from "@workspace/permissions";
+export type { Permission } from "@workspace/permissions";
 
 export function isPrivilegedRole(systemRole?: string | null): boolean {
   if (!systemRole) return false;
@@ -80,158 +61,11 @@ export function canManageMeetingWorkspace(systemRole?: string | null, allowedMod
   return canManageEnabledSection(systemRole, "meetings", allowedModules);
 }
 
+/**
+ * Coarse access tier used by a few routes. "ADMIN" here means a Super Admin or a manager-class account when it
+ * comes from `authorizePermissions`, and the Super Admin only when it comes from `requireRole("ADMIN")`.
+ */
 export type UserRole = "ADMIN" | "EMPLOYEE";
-
-export type Permission =
-  | "users.manage"
-  | "users.view"
-  | "settings.view"
-  | "settings.update"
-  | "leave.approve"
-  | "leave.apply"
-  | "leave.view"
-  | "attendance.view"
-  | "attendance.manage"
-  | "time.log"
-  | "time.view"
-  | "meetings.create"
-  | "meetings.edit"
-  | "meetings.delete"
-  | "meetings.view"
-  | "attachments.upload"
-  | "attachments.view"
-  | "projects.create"
-  | "projects.edit"
-  | "projects.delete"
-  | "projects.view"
-  | "tasks.create"
-  | "tasks.edit"
-  | "tasks.delete"
-  | "tasks.view"
-  | "content.create"
-  | "content.edit"
-  | "content.delete"
-  | "content.view"
-  | "invoices.create"
-  | "invoices.edit"
-  | "invoices.delete"
-  | "invoices.view"
-  | "quotations.create"
-  | "quotations.edit"
-  | "quotations.delete"
-  | "quotations.view"
-  | "proposals.create"
-  | "proposals.edit"
-  | "proposals.delete"
-  | "proposals.view"
-  | "purchase_orders.create"
-  | "purchase_orders.edit"
-  | "purchase_orders.delete"
-  | "purchase_orders.view"
-  | "sales.create"
-  | "sales.edit"
-  | "sales.delete"
-  | "sales.view"
-  | "clients.create"
-  | "clients.edit"
-  | "clients.delete"
-  | "clients.view"
-  | "reports.view"
-  | "expenses.view"
-  | "expenses.manage"
-  | "approvals.view"
-  | "approvals.approve"
-  | "approvals.reject"
-  | "approvals.manage"
-  | "ideation.view"
-  | "ideation.create"
-  | "ideation.edit"
-  | "ideation.approve"
-  | "publishing.view"
-  | "publishing.publish"
-  | "publishing.manage";
-
-export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
-  ADMIN: [
-    "users.manage",
-    "users.view",
-    "settings.view",
-    "settings.update",
-    "leave.approve",
-    "leave.apply",
-    "leave.view",
-    "attendance.view",
-    "attendance.manage",
-    "time.log",
-    "time.view",
-    "meetings.create",
-    "meetings.edit",
-    "meetings.delete",
-    "meetings.view",
-    "attachments.upload",
-    "attachments.view",
-    "projects.create",
-    "projects.edit",
-    "projects.delete",
-    "projects.view",
-    "tasks.create",
-    "tasks.edit",
-    "tasks.delete",
-    "tasks.view",
-    "content.create",
-    "content.edit",
-    "content.delete",
-    "content.view",
-    "invoices.create",
-    "invoices.edit",
-    "invoices.delete",
-    "invoices.view",
-    "quotations.create",
-    "quotations.edit",
-    "quotations.delete",
-    "quotations.view",
-    "proposals.create",
-    "proposals.edit",
-    "proposals.delete",
-    "proposals.view",
-    "purchase_orders.create",
-    "purchase_orders.edit",
-    "purchase_orders.delete",
-    "purchase_orders.view",
-    "sales.create",
-    "sales.edit",
-    "sales.delete",
-    "sales.view",
-    "clients.create",
-    "clients.edit",
-    "clients.delete",
-    "clients.view",
-    "expenses.view",
-    "expenses.manage",
-    "reports.view",
-  ],
-  EMPLOYEE: [
-    "leave.apply",
-    "leave.view",
-    "attendance.view",
-    "time.log",
-    "time.view",
-    "users.view",
-    "attachments.upload",
-    "attachments.view",
-    "projects.view",
-    "projects.edit",
-    "tasks.view",
-    "tasks.edit",
-    "content.view",
-    "invoices.view",
-    "quotations.view",
-    "proposals.view",
-    "sales.view",
-    "clients.view",
-    "reports.view",
-  ],
-};
 
 export const requireAuth = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const header = req.headers.authorization;
@@ -277,33 +111,6 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
   return next();
 });
 
-const MANAGER_DEFAULT_PERMISSIONS: Permission[] = [
-  "projects.create",
-  "projects.edit",
-  "projects.view",
-  "projects.delete",
-  "tasks.create",
-  "tasks.edit",
-  "tasks.view",
-  "tasks.delete",
-  "content.create",
-  "content.edit",
-  "content.view",
-  "clients.create",
-  "clients.edit",
-  "clients.view",
-  "meetings.create",
-  "meetings.edit",
-  "meetings.view",
-  "time.view",
-  "time.log",
-  "attendance.view",
-  "reports.view",
-  "attachments.view",
-  "attachments.upload",
-  "users.view",
-];
-
 function authorizePermissions(
   requiredPermissions: Permission[],
   forbiddenMessage: string,
@@ -344,7 +151,7 @@ function authorizePermissions(
       ? "ADMIN"
       : "EMPLOYEE";
     const basePermissions: string[] = isSuperAdmin
-      ? [...ROLE_PERMISSIONS.ADMIN]
+      ? [...SUPER_ADMIN_PERMISSIONS]
       : getModulePermissions(user.allowedModules, { includeManage: isManager });
 
     const effectivePermissions = new Set<string>(basePermissions);
@@ -352,9 +159,6 @@ function authorizePermissions(
       for (const p of MANAGER_DEFAULT_PERMISSIONS) {
         effectivePermissions.add(p);
       }
-      effectivePermissions.add("approvals.view");
-      effectivePermissions.add("approvals.approve");
-      effectivePermissions.add("approvals.reject");
     }
 
     // Merge normalized DB RBAC permissions (multi-role + user overrides)
@@ -370,15 +174,6 @@ function authorizePermissions(
         // revoked, so deny rather than silently granting.
         logger.error({ err, userId }, "RBAC permission resolution failed; denying request");
         return res.status(503).json({ error: "Permission check temporarily unavailable" });
-      }
-    } else {
-      // SUPER_ADMIN always holds all approval/ideation/publishing permissions
-      for (const extra of [
-        "approvals.view", "approvals.approve", "approvals.reject", "approvals.manage",
-        "ideation.view", "ideation.create", "ideation.edit", "ideation.approve",
-        "publishing.view", "publishing.publish", "publishing.manage",
-      ]) {
-        effectivePermissions.add(extra);
       }
     }
 
@@ -414,6 +209,12 @@ export function requireAnyPermission(...permissions: Permission[]) {
   return authorizePermissions(permissions, `Forbidden: Missing required permission (one of ${permissions.join(", ")})`);
 }
 
+/**
+ * Role gate with deliberately narrow meaning: `requireRole("ADMIN")` passes ONLY for a SUPER_ADMIN (root).
+ * Managers and delegated admins hold permissions through `requirePermission`, not through this gate.
+ * The old per-role permission tables (`ROLE_PERMISSIONS`) were dead and are gone: role defaults live in
+ * @workspace/permissions (SUPER_ADMIN_PERMISSIONS, MANAGER_DEFAULT_PERMISSIONS, DEFAULT_EMPLOYEE_PERMISSIONS).
+ */
 export function requireRole(allowedRole: UserRole) {
   return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = (req as any).userId;

@@ -11,7 +11,7 @@ export const auditLogsTable = pgTable("audit_logs", {
   permissionsRemoved: jsonb("permissions_removed").$type<string[]>().default([]),
   reason: text("reason"),
   details: text("details"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("audit_logs_target_user_idx").on(table.targetUserId),
   index("audit_logs_admin_user_idx").on(table.adminUserId),

@@ -58,7 +58,7 @@ describe("Phase 3: Content Lifecycle, Versioning Invalidation & Publication Evid
         publicationProofUrl: "https://cdn.example.com/proof.png",
       });
     expect(noUploadPub.status).toBe(400);
-    expect(noUploadPub.body.error).toMatch(/final asset/i);
+    expect(noUploadPub.body.error.message).toMatch(/final asset/i);
 
     // 3. Uploading a new creative version invalidates previous approval
     const verRes = await request(app)

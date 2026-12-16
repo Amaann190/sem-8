@@ -8,9 +8,8 @@ export const holidaysTable = pgTable("holidays", {
   date: text("date").notNull(), // YYYY-MM-DD
   type: text("type").notNull().default("NATIONAL"), // NATIONAL | FESTIVAL | COMPANY
   isPaid: boolean("is_paid").notNull().default(true),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
-  index("holidays_date_idx").on(table.date),
   uniqueIndex("holidays_date_unique_idx").on(table.date),
 ]);
 

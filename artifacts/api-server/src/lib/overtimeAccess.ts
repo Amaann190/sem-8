@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { hasPermission, isManagerRole, requirePermission, type Permission } from "../middleware/auth";
+import { hasPermission, isManagerRole, requirePermission } from "../middleware/auth";
 import { isRootRequest } from "./payrollAccess";
 
 /**
@@ -18,7 +18,7 @@ export function canApproveOvertime(req: Request): boolean {
   if (isRootRequest(req)) return true;
   if (r.userIsDelegatedAdmin) return true;
   if (isManagerRole(r.userSystemRole) || isManagerRole(r.userRoleText)) return true;
-  if (hasPermission(req, "attendance.manage" as Permission)) return true;
+  if (hasPermission(req, "attendance.manage")) return true;
   const configured: unknown = r.userConfiguredModules;
   return Array.isArray(configured) && configured.some((m) => String(m).trim().toLowerCase() === "attendance");
 }

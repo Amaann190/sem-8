@@ -7,10 +7,8 @@ export const storedFilesTable = pgTable("stored_files", {
   mimeType: text("mime_type").notNull(),
   size: integer("size").notNull(),
   data: text("data").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (table) => [
-  index("stored_files_filename_idx").on(table.filename),
-]);
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 export type StoredFile = typeof storedFilesTable.$inferSelect;
 export type InsertStoredFile = typeof storedFilesTable.$inferInsert;

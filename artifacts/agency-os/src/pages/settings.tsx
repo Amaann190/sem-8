@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Building2, Palette, ShieldAlert, BadgeIndianRupee, Sun, Moon,
-  Shield, Plug, Bell, CheckCircle2, Lock, Key, Clock,
+  Shield, Plug, Bell, Lock, Key, Clock,
   Sparkles, Check
 } from "lucide-react";
 import { useForm, Controller } from "react-hook-form";
@@ -27,6 +27,8 @@ import { CompanyLogo } from "@/components/common/CompanyLogo";
 import { UserAccessManagement } from "@/components/UserAccessManagement";
 import { canManageModule } from "@/lib/permissions";
 import { CompanyDetailsForm } from "@/components/common/company-details-form";
+import { CURRENCIES, currencyOptionLabel } from "@/lib/currencies";
+import { serverMessage } from "@/lib/server-error";
 
 /** `agency_settings.working_days` is a comma list of weekday numbers, 0 = Sunday ... 6 = Saturday. */
 type SettingsForm = AgencySettingsUpdate & { workingDays?: string };
@@ -60,8 +62,8 @@ export default function SettingsPage() {
         toast.success("Settings updated successfully");
         qc.invalidateQueries({ queryKey: getGetSettingsQueryKey() });
       },
-      onError: (err: any) => {
-        toast.error(err.message || "Failed to update settings");
+      onError: (err: unknown) => {
+        toast.error(serverMessage(err, "Failed to update settings"));
       },
     },
   });
@@ -84,6 +86,9 @@ export default function SettingsPage() {
         taxPercent: settings.taxPercent ?? 18,
         workDayStart: settings.workDayStart ?? "09:00",
         workDayEnd: settings.workDayEnd ?? "18:00",
+        gracePeriodMin: settings.gracePeriodMin ?? 30,
+        halfDayCutoffTime: settings.halfDayCutoffTime ?? "12:00",
+        absentCutoffTime: settings.absentCutoffTime ?? "11:00",
       });
     }
   }, [settings, reset]);
@@ -97,11 +102,15 @@ export default function SettingsPage() {
       toast.error("Select at least one working weekday.");
       return;
     }
+    if (updateMutation.isPending) return;
     const data: SettingsForm = { ...formData, workingDays: [...workingDays].sort((a, b) => a - b).join(",") };
-    // Convert taxPercent to number
-    if (data.taxPercent !== undefined) {
-      data.taxPercent = Number(data.taxPercent);
-    }
+    // An empty tax percent means "leave unchanged", not 0 (a 0% default would zero the tax on new documents).
+    const rawTax = String(formData.taxPercent ?? "").trim();
+    if (rawTax === "") delete data.taxPercent;
+    else data.taxPercent = Number(rawTax);
+    const rawGrace = String(formData.gracePeriodMin ?? "").trim();
+    if (rawGrace === "") delete data.gracePeriodMin;
+    else data.gracePeriodMin = Number(rawGrace);
     updateMutation.mutate({ data });
   };
 
@@ -267,7 +276,8 @@ export default function SettingsPage() {
                       <div className="space-y-2">
                         <Label className="text-xs font-medium">Agency Name *</Label>
                         <Input
-                          {...register("agencyName", { required: "Required" })}
+                          {...register("agencyName", { required: "Required", validate: (v) => String(v ?? "").trim().length > 0 || "Required" })}
+                          aria-invalid={!!errors.agencyName}
                           disabled={!canUpdateSettings}
                           placeholder="AGENCY OS"
                           data-testid="agency-name-input"
@@ -349,6 +359,52 @@ export default function SettingsPage() {
                           />
                         </div>
                       </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div className="space-y-2">
+                          <Label className="text-xs font-medium">Late Grace Period (minutes)</Label>
+                          <Input
+                            {...register("gracePeriodMin", {
+                              validate: (v) => {
+                                const t = String(v ?? "").trim();
+                                if (t === "") return true;
+                                const n = Number(t);
+                                return (Number.isInteger(n) && n >= 0 && n <= 480) || "Enter whole minutes from 0 to 480";
+                              },
+                            })}
+                            disabled={!canUpdateSettings}
+                            type="number"
+                            min={0}
+                            max={480}
+                            aria-invalid={!!errors.gracePeriodMin}
+                            data-testid="agency-grace-period"
+                            className="h-10"
+                          />
+                          <p className="text-[11px] text-muted-foreground">Check-ins after start time plus this many minutes are marked Late.</p>
+                          {errors.gracePeriodMin && <p className="text-xs text-destructive">{errors.gracePeriodMin.message}</p>}
+                        </div>
+                        <div className="space-y-2">
+                          <Label className="text-xs font-medium">Half-Day Cutoff</Label>
+                          <Input
+                            {...register("halfDayCutoffTime")}
+                            disabled={!canUpdateSettings}
+                            type="time"
+                            data-testid="agency-half-day-cutoff"
+                            className="h-10"
+                          />
+                          <p className="text-[11px] text-muted-foreground">Check-ins after this time count as a half day.</p>
+                        </div>
+                        <div className="space-y-2">
+                          <Label className="text-xs font-medium">Mark-Absent Cutoff</Label>
+                          <Input
+                            {...register("absentCutoffTime")}
+                            disabled={!canUpdateSettings}
+                            type="time"
+                            data-testid="agency-absent-cutoff"
+                            className="h-10"
+                          />
+                          <p className="text-[11px] text-muted-foreground">Absent can only be marked for today after this time (IST).</p>
+                        </div>
+                      </div>
                       <div className="space-y-2">
                         <Label className="text-xs font-medium">Working Weekdays</Label>
                         <div className="flex flex-wrap gap-2" role="group" aria-label="Working weekdays">
@@ -399,6 +455,7 @@ export default function SettingsPage() {
                     {/* Brand Color Picker */}
                     <div className="space-y-3">
                       <Label className="text-xs font-medium">Brand Accent Color</Label>
+                      <p className="text-[11px] text-muted-foreground">Saved with your settings, but not yet applied to the app theme or printed documents.</p>
                       <div className="flex flex-wrap items-center gap-4 p-4 rounded-xl border border-border bg-muted/20">
                         <Input
                           {...register("primaryColor")}
@@ -506,10 +563,9 @@ export default function SettingsPage() {
                                 <SelectValue placeholder="Select currency" />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="INR">INR (₹ - Indian Rupee)</SelectItem>
-                                <SelectItem value="USD">USD ($ - US Dollar)</SelectItem>
-                                <SelectItem value="AED">AED (Dh - UAE Dirham)</SelectItem>
-                                <SelectItem value="GBP">GBP (£ - British Pound)</SelectItem>
+                                {CURRENCIES.map((c) => (
+                                  <SelectItem key={c.code} value={c.code}>{currencyOptionLabel(c)}</SelectItem>
+                                ))}
                               </SelectContent>
                             </Select>
                           )}
@@ -530,13 +586,23 @@ export default function SettingsPage() {
                         <div className="space-y-2">
                           <Label className="text-xs font-medium">Tax Percent (%)</Label>
                           <Input
-                            {...register("taxPercent")}
+                            {...register("taxPercent", {
+                              validate: (v) => {
+                                const t = String(v ?? "").trim();
+                                if (t === "") return true;
+                                const n = Number(t);
+                                return (Number.isFinite(n) && n >= 0 && n <= 100) || "Enter a percentage from 0 to 100";
+                              },
+                            })}
                             disabled={!canUpdateSettings}
                             type="number"
+                            step="any"
+                            aria-invalid={!!errors.taxPercent}
                             placeholder="18"
                             data-testid="agency-tax-percent"
                             className="h-10"
                           />
+                          {errors.taxPercent && <p className="text-xs text-destructive">{errors.taxPercent.message}</p>}
                         </div>
                       </div>
                     </div>
@@ -570,27 +636,14 @@ export default function SettingsPage() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-6">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <Label className="text-xs font-medium">Session Inactivity Timeout (minutes)</Label>
-                        <Input
-                          type="number"
-                          defaultValue={60}
-                          disabled={!canUpdateSettings}
-                          className="h-10"
-                        />
-                        <p className="text-[11px] text-muted-foreground">Auto logout after inactivity (15–1440 min)</p>
-                      </div>
-                      <div className="space-y-2">
-                        <Label className="text-xs font-medium">Daily Attendance Cutoff (24h)</Label>
-                        <Input
-                          type="time"
-                          defaultValue="10:30"
-                          disabled={!canUpdateSettings}
-                          className="h-10"
-                        />
-                        <p className="text-[11px] text-muted-foreground">Check-ins after this time are tagged as Late</p>
-                      </div>
+                    <div className="p-3 rounded-lg border bg-muted/20 text-xs text-muted-foreground space-y-1">
+                      <p className="font-medium text-foreground">How sessions work</p>
+                      <p>
+                        Sign-in uses a short-lived access token that refreshes quietly in the background while you work, and a
+                        sign-out ends it everywhere. The token lifetime is set on the server, so it is not editable here, and
+                        there is no inactivity auto-logout setting yet.
+                      </p>
+                      <p>Attendance rules (late grace period, half-day and absent cutoffs) are on the General tab.</p>
                     </div>
 
                     <div className="border-t border-border pt-4 space-y-3">
@@ -602,15 +655,11 @@ export default function SettingsPage() {
                         </div>
                         <div className="p-3 rounded-lg border bg-muted/20 flex items-center justify-between">
                           <span className="text-muted-foreground flex items-center gap-2"><Key className="h-3.5 w-3.5 text-indigo-500" /> JWT Token Expiry</span>
-                          <Badge variant="outline" className="text-[10px] bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40">24 Hours</Badge>
+                          <Badge variant="outline" className="text-[10px] bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40">Short-lived + auto-refresh</Badge>
                         </div>
                         <div className="p-3 rounded-lg border bg-muted/20 flex items-center justify-between">
                           <span className="text-muted-foreground flex items-center gap-2"><Clock className="h-3.5 w-3.5 text-blue-500" /> Audit Logging</span>
                           <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 dark:bg-blue-950/40">Active</Badge>
-                        </div>
-                        <div className="p-3 rounded-lg border bg-muted/20 flex items-center justify-between">
-                          <span className="text-muted-foreground flex items-center gap-2"><Shield className="h-3.5 w-3.5 text-amber-500" /> Database Fallback Mode</span>
-                          <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 dark:bg-amber-950/40">Disabled (Supabase)</Badge>
                         </div>
                       </div>
                     </div>
@@ -637,8 +686,8 @@ export default function SettingsPage() {
                           <Sparkles className="h-4 w-4 text-violet-500" />
                           <h4 className="text-sm font-semibold">Ayrshare Social Publishing API</h4>
                         </div>
-                        <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 border-emerald-200">
-                          <CheckCircle2 className="h-3 w-3 mr-1" /> Configured
+                        <Badge variant="outline" className="text-muted-foreground">
+                          Managed on the server
                         </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground">
@@ -653,8 +702,8 @@ export default function SettingsPage() {
                           <Sparkles className="h-4 w-4 text-indigo-500" />
                           <h4 className="text-sm font-semibold">AI Template Copilot (Gemini & Groq)</h4>
                         </div>
-                        <Badge className="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 border-indigo-200">
-                          <CheckCircle2 className="h-3 w-3 mr-1" /> Server Active
+                        <Badge variant="outline" className="text-muted-foreground">
+                          Managed on the server
                         </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground">
@@ -673,10 +722,13 @@ export default function SettingsPage() {
                       <Bell className="h-4 w-4 text-primary" /> Notification Triggers
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      Choose which system activities generate real-time alerts in your notification center.
+                      These alerts are sent by the system for everyone.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    <p className="text-xs rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 p-3">
+                      Per-alert preferences are not stored yet, so these switches are read-only and show the current behaviour.
+                    </p>
                     {[
                       { label: "New Lead Assignment", desc: "Alert when a new lead is assigned to your account", enabled: true },
                       { label: "Invoice Past Due", desc: "Send warning when unpaid invoices pass deadline", enabled: true },
@@ -690,9 +742,11 @@ export default function SettingsPage() {
                         </div>
                         <input
                           type="checkbox"
-                          defaultChecked={item.enabled}
-                          disabled={!canUpdateSettings}
-                          className="h-4 w-4 rounded border-input text-primary accent-primary cursor-pointer"
+                          checked={item.enabled}
+                          readOnly
+                          disabled
+                          aria-label={`${item.label} (read-only)`}
+                          className="h-4 w-4 rounded border-input text-primary accent-primary cursor-not-allowed opacity-60"
                         />
                       </div>
                     ))}

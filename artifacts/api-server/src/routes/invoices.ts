@@ -13,6 +13,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { parsePagination, setTotalCount } from "../lib/pagination";
 import { generateInvoiceMasterExcel } from "../lib/invoiceMasterExcel";
 import { generateInvoiceMasterPdf } from "../lib/invoiceMasterPdf";
 import { generateInvoiceMasterHtml } from "../lib/invoiceMasterHtml";
@@ -42,6 +43,8 @@ import {
   type DocumentTotals,
 } from "../lib/money";
 import { logger } from "../lib/logger";
+import { validateBody } from "../middleware/validate";
+import { CreateInvoiceBody, UpdateInvoiceBody, RecordInvoicePaymentBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -324,13 +327,22 @@ router.get("/next-number", requirePermission("invoices.view"), asyncHandler(asyn
   return res.json({ nextNumber: next.number, financialYear: next.financialYear });
 }));
 
-router.get("/", requirePermission("invoices.view"), asyncHandler(async (_req, res) => {
-  const rows = await db
+// Optional `?limit=&offset=` (or 1-based `?page=`). Without them every invoice is returned, exactly as before;
+// `X-Total-Count` is always set so a caller can page through the rest.
+router.get("/", requirePermission("invoices.view"), asyncHandler(async (req, res) => {
+  const page = parsePagination(req, { defaultLimit: null, maxLimit: 500 });
+  const [{ total }] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(invoicesTable)
+    .where(isNull(invoicesTable.deletedAt));
+  const query = db
     .select(invoiceColumns())
     .from(invoicesTable)
     .leftJoin(clientsTable, eq(invoicesTable.clientId, clientsTable.id))
     .where(isNull(invoicesTable.deletedAt))
-    .orderBy(desc(invoicesTable.createdAt));
+    .orderBy(desc(invoicesTable.createdAt), desc(invoicesTable.id));
+  const rows = page.requested ? await query.limit(page.limit).offset(page.offset) : await query;
+  setTotalCount(res, Number(total) || 0);
   return res.json(rows.map(withBalance));
 }));
 
@@ -346,7 +358,7 @@ router.get("/:id", requirePermission("invoices.view"), asyncHandler(async (req, 
 // Create / generate / convert
 // ---------------------------------------------------------------------------------------------
 
-router.post("/", requirePermission("invoices.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("invoices.create"), validateBody(CreateInvoiceBody), asyncHandler(async (req, res) => {
   const body = req.body ?? {};
   validateLineItems(body, "Invoices");
   const fields = readFields(body);
@@ -544,7 +556,7 @@ router.post("/:id/convert-to-tax-invoice", requirePermission("invoices.edit"), a
 // Update, cancel, delete
 // ---------------------------------------------------------------------------------------------
 
-router.patch("/:id", requirePermission("invoices.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("invoices.edit"), validateBody(UpdateInvoiceBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid invoice ID format", 400);
   const body = req.body ?? {};
@@ -744,7 +756,7 @@ router.get("/:id/payments", requirePermission("invoices.view"), asyncHandler(asy
 }));
 
 // POST /api/invoices/:id/payments: record a payment (with optional TDS); status is derived from the payments
-router.post("/:id/payments", requirePermission("invoices.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/payments", requirePermission("invoices.edit"), validateBody(RecordInvoicePaymentBody), asyncHandler(async (req, res) => {
   const invoiceId = req.params.id as string;
   if (!isValidUUID(invoiceId)) throw createError("Invalid invoice ID format", 400);
 

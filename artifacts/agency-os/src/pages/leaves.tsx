@@ -1,4 +1,5 @@
-import { useConfirm } from "@/components/common/confirm-dialog";
+import { usePromptText } from "@/components/common/confirm-dialog";
+import { serverMessage } from "@/lib/server-error";
 import { useState } from "react";
 import {
   useListLeaveRequests,
@@ -29,9 +30,18 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Calendar, Plus, Check, X, FileText, User } from "lucide-react";
-import { format, differenceInDays } from "date-fns";
+import { Calendar, Plus, Check, X, User } from "lucide-react";
+import { format, differenceInCalendarDays } from "date-fns";
 import { useForm, Controller } from "react-hook-form";
+
+/** The API rejects ranges longer than this (routes/leaves.ts MAX_LEAVE_RANGE_DAYS). */
+const MAX_LEAVE_RANGE_DAYS = 60;
+
+/** "YYYY-MM-DD" as a local calendar day (no UTC shift when formatting). */
+function parseDay(value: string): Date {
+  const [y, m, d] = String(value).slice(0, 10).split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
 
 const LEAVE_TYPE_MAP: Record<string, string> = {
   CASUAL: "Casual Leave",
@@ -47,7 +57,7 @@ const LEAVE_STATUS_MAP: Record<string, { label: string; className: string }> = {
 };
 
 export default function LeavesPage() {
-  const confirmAction = useConfirm();
+  const promptText = usePromptText();
   const qc = useQueryClient();
   const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -84,8 +94,8 @@ export default function LeavesPage() {
         setDialogOpen(false);
         reset();
       },
-      onError: (err: any) => {
-        toast.error(err.message || "Failed to submit request");
+      onError: (err: unknown) => {
+        toast.error(serverMessage(err, "Failed to submit request"));
       },
     },
   });
@@ -96,8 +106,8 @@ export default function LeavesPage() {
         toast.success("Leave request approved");
         qc.invalidateQueries({ queryKey: getListLeaveRequestsQueryKey() });
       },
-      onError: (err: any) => {
-        toast.error(err.message || "Failed to approve request");
+      onError: (err: unknown) => {
+        toast.error(serverMessage(err, "Failed to approve request"));
       },
     },
   });
@@ -108,13 +118,13 @@ export default function LeavesPage() {
         toast.success("Leave request rejected");
         qc.invalidateQueries({ queryKey: getListLeaveRequestsQueryKey() });
       },
-      onError: (err: any) => {
-        toast.error(err.message || "Failed to reject request");
+      onError: (err: unknown) => {
+        toast.error(serverMessage(err, "Failed to reject request"));
       },
     },
   });
 
-  const { register, handleSubmit, control, reset, formState: { errors } } = useForm<LeaveRequestInput>({
+  const { register, handleSubmit, control, reset, getValues, formState: { errors } } = useForm<LeaveRequestInput>({
     defaultValues: { type: "CASUAL", startDate: "", endDate: "", reason: "" },
   });
 
@@ -122,22 +132,44 @@ export default function LeavesPage() {
     createMutation.mutate({ data });
   };
 
+  // One review at a time per request: both buttons are disabled while either call for that row is in flight.
+  const reviewingId = approveMutation.isPending
+    ? approveMutation.variables?.id
+    : rejectMutation.isPending
+      ? rejectMutation.variables?.id
+      : undefined;
+  const reviewBusy = approveMutation.isPending || rejectMutation.isPending;
+
   const handleApprove = (id: string) => {
+    if (reviewBusy) return;
     approveMutation.mutate({ id });
   };
 
   const handleReject = async (id: string) => {
-    if (!(await confirmAction({ title: "Reject this leave request?", description: "The employee will be notified that the request was rejected.", confirmLabel: "Reject" }))) return;
-    rejectMutation.mutate({ id });
+    if (reviewBusy) return;
+    const reason = await promptText({
+      title: "Reject this leave request?",
+      description: "The employee will be notified that the request was rejected.",
+      confirmLabel: "Reject",
+      inputLabel: "Reason (optional)",
+      inputPlaceholder: "Shown to the employee in the notification",
+    });
+    if (reason === null) return;
+    rejectMutation.mutate({ id, data: reason.trim() ? { reason: reason.trim() } : undefined });
   };
 
   const calculateDays = (start: string, end: string) => {
-    try {
-      const days = differenceInDays(new Date(end), new Date(start)) + 1;
-      return isNaN(days) ? 0 : days;
-    } catch {
-      return 0;
-    }
+    const days = differenceInCalendarDays(parseDay(end), parseDay(start)) + 1;
+    return Number.isFinite(days) && days > 0 ? days : 0;
+  };
+
+  const validateEnd = (end: string) => {
+    const start = getValues("startDate");
+    if (!end || !start) return true;
+    if (end < start) return "End date cannot be before the start date";
+    if (calculateDays(start, end) > MAX_LEAVE_RANGE_DAYS) return `A request can cover at most ${MAX_LEAVE_RANGE_DAYS} days`;
+    if (start.slice(0, 4) !== end.slice(0, 4)) return "A request cannot span two calendar years; submit one per year";
+    return true;
   };
 
   return (
@@ -203,7 +235,7 @@ export default function LeavesPage() {
                             {LEAVE_TYPE_MAP[l.type] ?? l.type}
                           </TableCell>
                           <TableCell>
-                            {format(new Date(l.startDate), "dd MMM")} - {format(new Date(l.endDate), "dd MMM, yyyy")}
+                            {format(parseDay(l.startDate), "dd MMM")} - {format(parseDay(l.endDate), "dd MMM, yyyy")}
                           </TableCell>
                           <TableCell>{days} {days === 1 ? "day" : "days"}</TableCell>
                           <TableCell className="max-w-[200px] truncate" title={l.reason || ""}>
@@ -263,7 +295,7 @@ export default function LeavesPage() {
                             </TableCell>
                             <TableCell>{LEAVE_TYPE_MAP[l.type] ?? l.type}</TableCell>
                             <TableCell>
-                              {format(new Date(l.startDate), "dd MMM")} - {format(new Date(l.endDate), "dd MMM, yyyy")}
+                              {format(parseDay(l.startDate), "dd MMM")} - {format(parseDay(l.endDate), "dd MMM, yyyy")}
                             </TableCell>
                             <TableCell>{days} {days === 1 ? "day" : "days"}</TableCell>
                             <TableCell className="max-w-[200px] truncate" title={l.reason || ""}>
@@ -275,8 +307,9 @@ export default function LeavesPage() {
                                   size="sm"
                                   variant="ghost"
                                   onClick={() => handleApprove(l.id)}
+                                  disabled={reviewBusy}
                                   className="h-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
-                                  title="Approve"
+                                  title={reviewingId === l.id ? "Working..." : "Approve"}
                                   data-testid={`approve-leave-${l.id}`}
                                 >
                                   <Check className="h-4 w-4" />
@@ -285,8 +318,9 @@ export default function LeavesPage() {
                                   size="sm"
                                   variant="ghost"
                                   onClick={() => handleReject(l.id)}
+                                  disabled={reviewBusy}
                                   className="h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                                  title="Reject"
+                                  title={reviewingId === l.id ? "Working..." : "Reject"}
                                   data-testid={`reject-leave-${l.id}`}
                                 >
                                   <X className="h-4 w-4" />
@@ -334,8 +368,9 @@ export default function LeavesPage() {
               <div className="space-y-1.5">
                 <Label>Start Date</Label>
                 <Input
-                  {...register("startDate", { required: "Required" })}
+                  {...register("startDate", { required: "Required", deps: ["endDate"] })}
                   type="date"
+                  aria-invalid={!!errors.startDate}
                   data-testid="leave-start-date"
                 />
                 {errors.startDate && <p className="text-xs text-destructive">{errors.startDate.message}</p>}
@@ -343,8 +378,9 @@ export default function LeavesPage() {
               <div className="space-y-1.5">
                 <Label>End Date</Label>
                 <Input
-                  {...register("endDate", { required: "Required" })}
+                  {...register("endDate", { required: "Required", validate: validateEnd })}
                   type="date"
+                  aria-invalid={!!errors.endDate}
                   data-testid="leave-end-date"
                 />
                 {errors.endDate && <p className="text-xs text-destructive">{errors.endDate.message}</p>}

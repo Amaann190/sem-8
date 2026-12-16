@@ -178,7 +178,11 @@ export function wrapInLetterhead(
 
 // ─── PDF Window Printing Launcher ─────────────────────────────────────────────
 
-export function openPrintWindow(htmlContent: string, title = "Document") {
+/**
+ * Opens the document in a sandboxed print window. Returns `true` when the window opened and `false` when the
+ * browser blocked the popup (a toast already tells the user), so callers must only report "PDF ready" on `true`.
+ */
+export function openPrintWindow(htmlContent: string, title = "Document"): boolean {
   // Documents open in a sandboxed window (no same-origin access), see lib/secure-open.ts.
   const features = "width=1040,height=900";
 
@@ -186,8 +190,9 @@ export function openPrintWindow(htmlContent: string, title = "Document") {
   if (htmlContent.trim().startsWith("<!DOCTYPE html>") || htmlContent.trim().startsWith("<html")) {
     if (!openSandboxedHtml(htmlContent, title, { autoPrint: true, features })) {
       toast.error("Please allow popups for this site to download or print PDFs.");
+      return false;
     }
-    return;
+    return true;
   }
   const doc = `
     <!DOCTYPE html>
@@ -401,7 +406,9 @@ export function openPrintWindow(htmlContent: string, title = "Document") {
   `;
   if (!openSandboxedHtml(doc, title, { autoPrint: true, features })) {
     toast.error("Please allow popups for this site to download or print PDFs.");
+    return false;
   }
+  return true;
 }
 
 // ─── Invoice PDF HTML Generator ───────────────────────────────────────────────
@@ -409,6 +416,8 @@ export function openPrintWindow(htmlContent: string, title = "Document") {
 export interface InvoiceData {
   id?: string | null;
   number?: string | null;
+  /** Older saved invoices carry the number here instead of `number`. */
+  invoiceNumber?: string | null;
   invoiceDate?: string | null;
   dueDate?: string | null;
   currency?: string | null;
@@ -420,6 +429,8 @@ export interface InvoiceData {
   clientPhone?: string | null;
   clientGstin?: string | null;
   billingAddress?: string | null;
+  /** Older saved invoices carry the address here instead of `billingAddress`. */
+  clientAddress?: string | null;
   clientCity?: string | null;
   clientPostalCode?: string | null;
   clientState?: string | null;
@@ -474,13 +485,13 @@ export function invoiceIsInterState(inv: InvoiceData, company: CompanySettings):
 }
 
 export function buildInvoiceHtml(inv: InvoiceData, company: CompanySettings = EMPTY_COMPANY): string {
-  const invNumber = inv.number || (inv as any).invoiceNumber || "—";
+  const invNumber = inv.number || inv.invoiceNumber || "—";
   const formattedDate = formatDocDate(inv.invoiceDate);
   const currency = inv.currency || "INR";
   const s = sym(currency);
   const clientName = inv.clientName || "—";
   const clientAddress = [
-    inv.billingAddress || (inv as any).clientAddress,
+    inv.billingAddress || inv.clientAddress,
     inv.clientCity,
     inv.clientState,
     inv.clientPostalCode,
@@ -1366,266 +1377,4 @@ export function buildPurchaseOrderHtml(po: PurchaseOrderPdfData, company: Compan
   `;
 
   return wrapInLetterhead(bodyContent, { company, requireGstin: true, thankYouNote: "Thank you for your business!" });
-}
-
-export interface WorkReportPdfData {
-  id: string;
-  title: string;
-  period: string;
-  startDate?: string;
-  endDate?: string;
-  status: string;
-  employeeName?: string;
-  employeeDesignation?: string;
-  userEmail?: string;
-  clientHandled?: string;
-  managerName?: string;
-  employeeId?: string;
-  department?: string;
-  role?: string;
-  approvedByName?: string;
-  managerRemarks?: string;
-  projects?: Array<{
-    projectName?: string;
-    clientName?: string;
-    taskDescription?: string;
-    completionPercentage?: number;
-    hoursSpent?: number;
-    status?: string;
-    managerComment?: string;
-    remarks?: string;
-  }>;
-  selfAssessment?: string;
-  summary?: string;
-  managerFeedback?: string;
-  currentVersion?: number;
-  submittedAt?: string;
-  reviewedAt?: string;
-  approvedAt?: string;
-  [key: string]: any;
-}
-
-export function buildWorkReportHtml(r: WorkReportPdfData, company: CompanySettings = EMPTY_COMPANY): string {
-  const projects = Array.isArray(r.projects) ? r.projects : [];
-  const empName = r.employeeName || "Employee";
-  const empEmail = r.userEmail || "N/A";
-  const managerName = r.managerName || "Reporting Manager";
-
-  const totalHours = projects.reduce((acc, p) => acc + (Number(p.hoursSpent) || 0), 0);
-  const completedProjects = projects.filter((p) => p.status === "Completed" || Number(p.completionPercentage) === 100);
-  const pendingProjects = projects.filter((p) => p.status !== "Completed" && Number(p.completionPercentage) < 100);
-  const completedCount = completedProjects.length;
-  const pendingCount = pendingProjects.length;
-  const completionRate = projects.length > 0 ? Math.round(projects.reduce((acc, p) => acc + (Number(p.completionPercentage) || 0), 0) / projects.length) : 0;
-
-  const uniqueClients = Array.from(new Set(projects.map((p) => p.clientName).filter(Boolean)));
-  const clientsListStr = uniqueClients.length > 0 ? uniqueClients.join(", ") : (r.clientHandled || "N/A");
-  const clientCount = uniqueClients.length > 0 ? uniqueClients.length : (r.clientHandled && r.clientHandled !== "N/A" ? r.clientHandled.split(',').filter(Boolean).length : 0);
-
-  const bodyContent = `
-    <!-- Document Title & Header Meta -->
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
-      <div>
-        <div style="font-size:24px;font-weight:900;color:#3451FF;letter-spacing:1px;line-height:1">EMPLOYEE WORK REPORT</div>
-        <div style="font-size:14px;font-weight:700;color:#0f172a;margin-top:4px">${esc(r.title)}</div>
-        <div style="font-size:11.5px;color:#64748b;margin-top:3px">
-          Reporting Period: <strong style="color:#334155">${esc(r.period)}</strong> (${esc(r.startDate || "N/A")} to ${esc(r.endDate || "N/A")})
-        </div>
-      </div>
-      <div style="text-align:right">
-        <span class="badge badge-${r.status.replace(/\s+/g, '')}">${esc(r.status)}</span>
-        <div style="font-size:11px;font-family:monospace;color:#64748b;margin-top:6px">Report ID: #${esc(r.id.slice(0, 8).toUpperCase())}</div>
-        <div style="font-size:11px;color:#64748b;margin-top:2px">Version v${r.currentVersion ?? 1}</div>
-      </div>
-    </div>
-
-    <!-- 1. Employee Information -->
-    <div class="section-box">
-      <div class="section-box-title">Employee Information</div>
-      <div class="grid-3" style="font-size:11.5px">
-        <div>
-          <span style="color:#64748b">Employee Name:</span>
-          <div style="font-weight:700;color:#0f172a;margin-top:2px">${esc(empName)}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Employee ID / Email:</span>
-          <div style="font-weight:700;color:#0f172a;margin-top:2px">${esc(r.employeeId || empEmail)}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Department / Role:</span>
-          <div style="font-weight:700;color:#0f172a;margin-top:2px">${esc(r.department || "Engineering")} / ${esc(r.employeeDesignation || r.role || "Team Member")}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Reporting Manager:</span>
-          <div style="font-weight:600;color:#334155;margin-top:2px">${esc(managerName)}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Reporting Period:</span>
-          <div style="font-weight:600;color:#334155;margin-top:2px">${esc(r.period)}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Submission Date:</span>
-          <div style="font-weight:600;color:#334155;margin-top:2px">${r.submittedAt ? new Date(r.submittedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Not Submitted'}</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 2. Client Summary -->
-    <div class="section-box">
-      <div class="section-box-title">Client Summary</div>
-      <div class="grid-3" style="font-size:11.5px">
-        <div>
-          <span style="color:#64748b">Clients Handled This Month:</span>
-          <div style="font-weight:700;color:#0f172a;margin-top:2px">${esc(r.clientHandled || "N/A")}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Client Names:</span>
-          <div style="font-weight:600;color:#334155;margin-top:2px">${esc(clientsListStr)}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Number of Clients:</span>
-          <div style="font-weight:700;color:#3451FF;margin-top:2px">${clientCount}</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 3. Projects & Deliverables -->
-    <div class="section-header">Projects &amp; Deliverables</div>
-    <table class="items-table">
-      <thead>
-        <tr>
-          <th style="width:28px;text-align:center">#</th>
-          <th style="text-align:left">Project</th>
-          <th style="text-align:left">Client</th>
-          <th style="text-align:left">Description / Deliverables</th>
-          <th style="text-align:right">Hours</th>
-          <th style="text-align:center">Completion %</th>
-          <th style="text-align:center">Status</th>
-          <th style="text-align:left">Remarks</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${
-          projects.length > 0
-            ? projects.map((p, idx) => {
-                const pStatus = p.status || "In Progress";
-                const stBadgeClass = pStatus === "Completed" ? "badge-Approved" : (pStatus === "In Progress" ? "badge-Submitted" : "badge-Draft");
-                return `
-              <tr>
-                <td style="color:#64748b;text-align:center">${idx + 1}</td>
-                <td style="font-weight:700;color:#0f172a">${esc(p.projectName || "Unassigned")}</td>
-                <td style="color:#475569">${esc(p.clientName || "—")}</td>
-                <td style="color:#334155">${esc(p.taskDescription || "—")}</td>
-                <td style="text-align:right;font-weight:600">${Number(p.hoursSpent || 0)} hrs</td>
-                <td style="text-align:center;font-weight:700;color:#3451FF">${Number(p.completionPercentage || 0)}%</td>
-                <td style="text-align:center"><span class="badge ${stBadgeClass}">${esc(pStatus)}</span></td>
-                <td style="color:#64748b;font-size:10.5px">${esc(p.managerComment || p.remarks || "—")}</td>
-              </tr>`;
-              }).join("")
-            : `<tr><td colspan="8" style="text-align:center;color:#64748b;font-style:italic">No projects or deliverables recorded.</td></tr>`
-        }
-      </tbody>
-    </table>
-
-    <!-- 4. Attendance Summary -->
-    <div class="section-box">
-      <div class="section-box-title">Attendance Summary</div>
-      <div class="grid-3" style="font-size:11.5px">
-        <div>
-          <span style="color:#64748b">Active Reporting Window:</span>
-          <div style="font-weight:600;color:#0f172a;margin-top:2px">${esc(r.startDate || "N/A")} to ${esc(r.endDate || "N/A")}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Logged Work Hours:</span>
-          <div style="font-weight:700;color:#3451FF;margin-top:2px">${totalHours} Hours</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Attendance Status:</span>
-          <div style="font-weight:600;color:#059669;margin-top:2px">Present &amp; Active Logged</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 5. Performance Summary -->
-    <div class="section-header">Performance Summary</div>
-    <div class="grid-4" style="margin-bottom:20px">
-      <div class="stat-card">
-        <div class="stat-value">${projects.length}</div>
-        <div class="stat-label">Total Projects</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value" style="color:#059669">${completedCount}</div>
-        <div class="stat-label">Projects Completed</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value" style="color:#d97706">${pendingCount}</div>
-        <div class="stat-label">Projects Pending</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">${completionRate}%</div>
-        <div class="stat-label">Completion Rate</div>
-      </div>
-    </div>
-
-    <!-- 6. Self Assessment -->
-    <div class="section-header">Self Assessment</div>
-    <div class="text-content" style="margin-bottom:20px">
-      ${esc(r.selfAssessment) || "<span style='color:#94a3b8;font-style:italic'>No self assessment notes provided for this period.</span>"}
-    </div>
-
-    <!-- 7. Manager Feedback (CONDITIONAL: Hidden if empty) -->
-    ${
-      r.managerFeedback && r.managerFeedback.trim() !== ""
-        ? `
-    <div class="section-header">Manager Feedback</div>
-    <div class="text-content" style="background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a;margin-bottom:20px">
-      <div style="font-weight:700;color:#1d4ed8;margin-bottom:4px">Manager Remarks:</div>
-      ${esc(r.managerFeedback)}
-    </div>
-    `
-        : ""
-    }
-
-    <!-- 8. Approval Information -->
-    <div class="section-box">
-      <div class="section-box-title">Approval Information</div>
-      <div class="grid-4" style="font-size:11px">
-        <div>
-          <span style="color:#64748b">Approved By:</span>
-          <div style="font-weight:700;color:#0f172a;margin-top:2px">${esc(r.approvedByName || (r.status === 'Approved' ? 'AGENCY OS Management' : 'N/A'))}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Approval Date:</span>
-          <div style="font-weight:600;color:#334155;margin-top:2px">${r.approvedAt ? new Date(r.approvedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Pending Approval'}</div>
-        </div>
-        <div>
-          <span style="color:#64748b">Report Status:</span>
-          <div style="margin-top:2px"><span class="badge badge-${r.status.replace(/\s+/g, '')}">${esc(r.status)}</span></div>
-        </div>
-        <div>
-          <span style="color:#64748b">Manager Remarks:</span>
-          <div style="font-weight:600;color:#334155;margin-top:2px">${esc(r.managerRemarks || r.managerFeedback || "None")}</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 9. Signatures -->
-    <div class="signature-grid">
-      <div class="signature-box">
-        <div class="signature-line">${esc(empName)}</div>
-        <div style="font-weight:600;color:#334155;font-size:10.5px;margin-top:2px">Employee Signature</div>
-        <div class="signature-sub">${esc(r.employeeDesignation || r.role || "Team Member")}</div>
-        <div class="signature-sub">Date: ${r.submittedAt ? new Date(r.submittedAt).toLocaleDateString('en-IN') : '________________'}</div>
-      </div>
-
-      <div class="signature-box">
-        <div class="signature-line">AGENCY OS Management</div>
-        <div style="font-weight:600;color:#334155;font-size:10.5px;margin-top:2px">Manager Signature</div>
-        <div class="signature-sub">Authorised Signatory</div>
-        <div class="signature-sub">Date: ${r.approvedAt ? new Date(r.approvedAt).toLocaleDateString('en-IN') : 'Pending Approval'}</div>
-      </div>
-    </div>
-  `;
-
-  return wrapInLetterhead(bodyContent, { company, thankYouNote: "Official Employee Work Performance & Activity Report" });
 }

@@ -1,7 +1,7 @@
-import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
-import { useListUsers, useUpdateUser, getListUsersQueryKey } from "@workspace/api-client-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useListUsers, useUpdateUser, useListAuditLogs, getListUsersQueryKey, getListAuditLogsQueryKey } from "@workspace/api-client-react";
+import type { User, UserUpdate } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -11,72 +11,50 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  ShieldAlert, ShieldCheck, UserCheck, Search, Shield, Key, History,
-  CheckCircle2, Lock, Eye, AlertCircle, Sparkles, Building2, Users
+  ShieldCheck, Search, Key, History, Eye, Sparkles, Building2, Users
 } from "lucide-react";
 import { useAuth } from "@/App";
 import { cn } from "@/lib/utils";
-
-const ROLE_LABELS: Record<string, string> = {
-  SUPER_ADMIN: "Super Admin",
-  MANAGER: "Manager",
-  ACCOUNT_MANAGER: "Account Manager",
-  CREATIVE_STRATEGIST: "Creative Strategist",
-  DESIGNER: "Designer",
-  DEVELOPER: "Developer",
-  CONTENT_CREATOR: "Content Creator",
-  EMPLOYEE: "Employee",
-  CLIENT: "Client",
-};
-
-const ALL_MODULES = [
-  { id: "clients", label: "Clients & Leads", desc: "Manage client profiles, contacts & accounts" },
-  { id: "sales", label: "Sales & Pipelines", desc: "Access deal pipelines and sales tracking" },
-  { id: "projects", label: "Projects", desc: "Create, edit, and oversee client projects" },
-  { id: "tasks", label: "Tasks & Workflows", desc: "Assign, update, and manage task boards" },
-  { id: "meetings", label: "Meetings & Schedule", desc: "Organize client meetings and team syncs" },
-  { id: "content", label: "Content Ideation", desc: "Manage social posts and creative ideation" },
-  { id: "finance", label: "Finance & Invoices", desc: "Invoices, quotations, proposals & purchase orders" },
-  { id: "reports", label: "Reports & Analytics", desc: "Access agency performance and financial reports" },
-  { id: "team", label: "User & Team Management", desc: "Manage team members and access controls" },
-  { id: "settings", label: "System Settings", desc: "Configure global agency settings and parameters" },
-];
+import { serverMessage } from "@/lib/server-error";
+import { ENABLE_PROPOSALS } from "@/lib/constants";
+import { grantableModules, hasSelectedModule, moduleLabel, toggleModule } from "@/lib/module-registry";
+import { roleLabelFor } from "@/lib/role-config";
+import { RoleMatrixEditor } from "@/components/access/role-matrix-editor";
 
 export function UserAccessManagement() {
   const qc = useQueryClient();
   const { user: currentUser } = useAuth();
   const isRootAdmin = currentUser?.systemRole === "SUPER_ADMIN";
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedUser, setSelectedUser] = useState<any | null>(null);
+  const modules = grantableModules(ENABLE_PROPOSALS);
 
-  const { data: users, isLoading } = useListUsers();
+  const { data: users } = useListUsers();
 
-  const { data: auditLogs, isLoading: loadingLogs, refetch: refetchLogs } = useQuery({
-    queryKey: ["user-audit-logs"],
-    queryFn: async () => {
-      const token = getAuthToken();
-      const res = await fetch("/api/users/audit-logs", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error("Failed to fetch audit logs");
-      return res.json();
-    },
-  });
+  const { data: auditLogs, isLoading: loadingLogs, refetch: refetchLogs } = useListAuditLogs();
 
   const updateMutation = useUpdateUser({
     mutation: {
-      onSuccess: () => {
+      // Returning the promise keeps `isPending` true until the refreshed list is in, so a second toggle
+      // can never be built from stale `allowedModules` (lost update).
+      onSuccess: async () => {
         toast.success("User access permissions updated");
-        qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
-        refetchLogs();
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: getListUsersQueryKey() }),
+          qc.invalidateQueries({ queryKey: getListAuditLogsQueryKey() }),
+        ]);
       },
-      onError: (err: any) => {
-        toast.error(err?.message || "Failed to update permissions");
+      onError: (err: unknown) => {
+        toast.error(serverMessage(err, "Failed to update permissions"));
       },
     },
   });
+  const busy = updateMutation.isPending;
+  const update = (id: string, data: UserUpdate) => {
+    if (busy) return;
+    updateMutation.mutate({ id, data });
+  };
 
-  const handleToggleDelegation = (user: any, enabled: boolean) => {
+  const handleToggleDelegation = (user: User, enabled: boolean) => {
     if (!isRootAdmin) {
       toast.error("Only a Super Admin can change delegated access.");
       return;
@@ -86,19 +64,16 @@ export function UserAccessManagement() {
       return;
     }
 
-    updateMutation.mutate({
-      id: user.id,
-      data: {
-        isDelegatedAdmin: enabled,
-        portalMode: user.portalMode || "MODE_1",
-        viewAllClients: enabled ? user.viewAllClients : false,
-        allowedModules: user.allowedModules || [],
-        auditReason: enabled ? "Granted delegated administrative privileges" : "Revoked delegated administrative access",
-      } as any,
+    update(user.id, {
+      isDelegatedAdmin: enabled,
+      portalMode: user.portalMode || "MODE_1",
+      viewAllClients: enabled ? user.viewAllClients : false,
+      allowedModules: user.allowedModules || [],
+      auditReason: enabled ? "Granted delegated administrative privileges" : "Revoked delegated administrative access",
     });
   };
 
-  const handleModeChange = (user: any, mode: "MODE_1" | "MODE_2") => {
+  const handleModeChange = (user: User, mode: "MODE_1" | "MODE_2") => {
     if (!isRootAdmin) {
       toast.error("Only a Super Admin can change portal access mode.");
       return;
@@ -107,50 +82,39 @@ export function UserAccessManagement() {
       toast.error("You cannot modify your own portal mode.");
       return;
     }
-    updateMutation.mutate({
-      id: user.id,
-      data: {
-        isDelegatedAdmin: user.isDelegatedAdmin,
-        portalMode: mode,
-        auditReason: `Updated portal access mode to ${mode === "MODE_1" ? "Mode 1 (Employee Portal)" : "Mode 2 (Admin Portal)"}`,
-      } as any,
+    update(user.id, {
+      isDelegatedAdmin: user.isDelegatedAdmin,
+      portalMode: mode,
+      auditReason: `Updated portal access mode to ${mode === "MODE_1" ? "Mode 1 (Employee Portal)" : "Mode 2 (Admin Portal)"}`,
     });
   };
 
-  const handleToggleViewAllClients = (user: any, enabled: boolean) => {
+  const handleToggleViewAllClients = (user: User, enabled: boolean) => {
     if (!isRootAdmin) {
       toast.error("Only a Super Admin can change client access scope.");
       return;
     }
-    updateMutation.mutate({
-      id: user.id,
-      data: {
-        viewAllClients: enabled,
-        auditReason: enabled ? "Granted 'View All Clients' privilege" : "Revoked 'View All Clients' privilege",
-      } as any,
+    update(user.id, {
+      viewAllClients: enabled,
+      auditReason: enabled ? "Granted 'View All Clients' privilege" : "Revoked 'View All Clients' privilege",
     });
   };
 
-  const handleToggleModule = (user: any, moduleId: string) => {
+  const handleToggleModule = (user: User, moduleId: string) => {
     if (!isRootAdmin) {
       toast.error("Only a Super Admin can change module access.");
       return;
     }
     const currentMods: string[] = user.allowedModules || [];
-    const nextMods = currentMods.includes(moduleId)
-      ? currentMods.filter((m) => m !== moduleId)
-      : [...currentMods, moduleId];
+    const nextMods = toggleModule(currentMods, moduleId);
 
-    updateMutation.mutate({
-      id: user.id,
-      data: {
-        allowedModules: nextMods,
-        auditReason: `Updated module permissions: ${currentMods.includes(moduleId) ? "Removed" : "Added"} ${moduleId}`,
-      } as any,
+    update(user.id, {
+      allowedModules: nextMods,
+      auditReason: `Updated module permissions: ${hasSelectedModule(currentMods, moduleId) ? "Removed" : "Added"} ${moduleId}`,
     });
   };
 
-  const filteredUsers = (users ?? []).filter((u: any) => {
+  const filteredUsers = (users ?? []).filter((u) => {
     const term = searchTerm.toLowerCase();
     return u.name.toLowerCase().includes(term) || u.email.toLowerCase().includes(term) || (u.systemRole || "").toLowerCase().includes(term);
   });
@@ -194,7 +158,7 @@ export function UserAccessManagement() {
           </div>
 
           <div className="grid grid-cols-1 gap-4">
-            {filteredUsers.map((u: any) => {
+            {filteredUsers.map((u) => {
               const isSelf = u.id === currentUser?.id;
               const isPrimaryAdmin = ["SUPER_ADMIN", "ADMIN", "MANAGER"].includes(u.systemRole);
 
@@ -205,7 +169,7 @@ export function UserAccessManagement() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3 border-border/60">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className={cn("h-10 w-10 rounded-full flex items-center justify-center font-bold text-sm shrink-0", u.isDelegatedAdmin ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
-                          {u.name.split(" ").map((n: string) => n[0]).join("").slice(0, 2).toUpperCase()}
+                          {u.name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -225,7 +189,7 @@ export function UserAccessManagement() {
                         <div className="text-right">
                           <p className="text-[11px] text-muted-foreground">Primary Role</p>
                           <Badge variant="secondary" className="text-xs font-medium whitespace-nowrap">
-                            {ROLE_LABELS[u.systemRole] || u.systemRole}
+                            {roleLabelFor(u.systemRole)}
                           </Badge>
                         </div>
 
@@ -238,7 +202,7 @@ export function UserAccessManagement() {
                           <Switch
                             checked={Boolean(u.isDelegatedAdmin)}
                             onCheckedChange={(val) => handleToggleDelegation(u, val)}
-                            disabled={!isRootAdmin || isSelf || isPrimaryAdmin || updateMutation.isPending}
+                            disabled={!isRootAdmin || isSelf || isPrimaryAdmin || busy}
                             data-testid={`toggle-delegation-${u.id}`}
                           />
                         </div>
@@ -262,20 +226,22 @@ export function UserAccessManagement() {
                             </div>
                             <div className="flex gap-2">
                               <Button
+                                type="button"
                                 size="sm"
                                 variant={u.portalMode === "MODE_1" || !u.portalMode ? "default" : "outline"}
                                 className="h-7 text-xs"
                                 onClick={() => handleModeChange(u, "MODE_1")}
-                                disabled={!isRootAdmin || isSelf}
+                                disabled={!isRootAdmin || isSelf || busy}
                               >
                                 Mode 1: Employee Portal
                               </Button>
                               <Button
+                                type="button"
                                 size="sm"
                                 variant={u.portalMode === "MODE_2" ? "default" : "outline"}
                                 className="h-7 text-xs"
                                 onClick={() => handleModeChange(u, "MODE_2")}
-                                disabled={!isRootAdmin || isSelf}
+                                disabled={!isRootAdmin || isSelf || busy}
                               >
                                 Mode 2: Full Admin Portal
                               </Button>
@@ -299,7 +265,7 @@ export function UserAccessManagement() {
                           <Switch
                             checked={Boolean(u.viewAllClients)}
                             onCheckedChange={(val) => handleToggleViewAllClients(u, val)}
-                            disabled={!isRootAdmin || isSelf}
+                            disabled={!isRootAdmin || isSelf || busy}
                           />
                         </div>
 
@@ -313,8 +279,8 @@ export function UserAccessManagement() {
                             Enable specific administrative capabilities for this user:
                           </p>
                           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
-                            {ALL_MODULES.map((m) => {
-                              const isEnabled = (u.allowedModules || []).includes(m.id);
+                            {modules.map((m) => {
+                              const isEnabled = hasSelectedModule(u.allowedModules, m.id);
                               return (
                                 <div
                                   key={m.id}
@@ -330,7 +296,7 @@ export function UserAccessManagement() {
                                   <Switch
                                     checked={isEnabled}
                                     onCheckedChange={() => handleToggleModule(u, m.id)}
-                                    disabled={!isRootAdmin || isSelf}
+                                    disabled={!isRootAdmin || isSelf || busy}
                                   />
                                 </div>
                               );
@@ -345,14 +311,14 @@ export function UserAccessManagement() {
                           Assigned Modules
                           {(u.allowedModules?.length ?? 0) > 0 && (
                             <span className="ml-1 text-[10px] bg-muted rounded-full px-1.5 py-0.5">
-                              {u.allowedModules.length}
+                              {u.allowedModules?.length}
                             </span>
                           )}
                         </p>
                         <div className="flex flex-wrap gap-1.5">
-                          {(u.allowedModules || []).map((mod: string) => (
+                          {(u.allowedModules || []).map((mod) => (
                             <Badge key={mod} variant="outline" className="text-[10px] uppercase tracking-wide">
-                              {mod}
+                              {moduleLabel(mod)}
                             </Badge>
                           ))}
                           {(!u.allowedModules || u.allowedModules.length === 0) && (
@@ -398,10 +364,10 @@ export function UserAccessManagement() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {auditLogs.map((log: any) => (
+                      {auditLogs.map((log) => (
                         <tr key={log.id} className="hover:bg-muted/30">
                           <td className="py-2.5 px-4 whitespace-nowrap text-muted-foreground">
-                            {new Date(log.createdAt).toLocaleString()}
+                            {log.createdAt ? new Date(log.createdAt).toLocaleString() : "—"}
                           </td>
                           <td className="py-2.5 px-4 font-medium">{log.adminUserName || "Admin"}</td>
                           <td className="py-2.5 px-4 font-medium">{log.targetUserName || "User"}</td>
@@ -460,195 +426,9 @@ export function UserAccessManagement() {
 
         {/* ROLE PERMISSION MATRIX TAB */}
         <TabsContent value="matrix" className="space-y-4">
-          <RolePermissionMatrixEditor isRootAdmin={isRootAdmin} onSaved={refetchLogs} />
+          <RoleMatrixEditor isRootAdmin={isRootAdmin} onSaved={() => { void refetchLogs(); }} />
         </TabsContent>
       </Tabs>
     </div>
-  );
-}
-
-const SCOPES = ["OWN", "ASSIGNED", "TEAM", "DEPARTMENT", "PROJECT", "ORG"] as const;
-
-function RolePermissionMatrixEditor({
-  isRootAdmin,
-  onSaved,
-}: {
-  isRootAdmin: boolean;
-  onSaved: () => void;
-}) {
-  const [selectedRoleId, setSelectedRoleId] = useState<string>("");
-  const [draftPerms, setDraftPerms] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-
-  const { data: matrix, isLoading, refetch } = useQuery<{
-    roles: Array<{ id: string; name: string; description?: string | null }>;
-    permissions: Array<{ id: string; code: string; module: string; action: string }>;
-    rolePermissions: Array<{ roleId: string; permissionId: string; scope: string }>;
-  }>({
-    queryKey: ["/api/roles/matrix"],
-    queryFn: async () => {
-      const token = getAuthToken();
-      const res = await fetch("/api/roles/matrix", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error("Failed to load role matrix");
-      return res.json();
-    },
-  });
-
-  const roles = matrix?.roles ?? [];
-  const permissions = matrix?.permissions ?? [];
-  const activeRoleId = selectedRoleId || roles[0]?.id || "";
-
-  const selectRole = (roleId: string) => {
-    setSelectedRoleId(roleId);
-    const map: Record<string, string> = {};
-    for (const rp of matrix?.rolePermissions ?? []) {
-      if (rp.roleId === roleId) map[rp.permissionId] = rp.scope || "ORG";
-    }
-    setDraftPerms(map);
-  };
-
-  // Initialize draft when matrix loads and no draft has been touched
-  const effectiveMap: Record<string, string> =
-    selectedRoleId || Object.keys(draftPerms).length > 0
-      ? draftPerms
-      : (matrix?.rolePermissions ?? [])
-          .filter((rp) => rp.roleId === activeRoleId)
-          .reduce((acc, rp) => ({ ...acc, [rp.permissionId]: rp.scope || "ORG" }), {} as Record<string, string>);
-
-  const modules = Array.from(new Set(permissions.map((p) => p.module)));
-
-  async function saveMatrix() {
-    if (!activeRoleId) return;
-    setSaving(true);
-    try {
-      const token = getAuthToken();
-      const payload = Object.entries(effectiveMap).map(([permissionId, scope]) => ({ permissionId, scope }));
-      const res = await fetch(`/api/roles/${activeRoleId}/permissions`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ permissions: payload }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to update role matrix");
-      }
-      toast.success("Role permission matrix saved & sessions refreshed");
-      await refetch();
-      onSaved();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to save role permissions");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <CardTitle className="text-sm flex items-center gap-2">
-              <Key className="h-4 w-4 text-primary" /> Owner-Editable Role Permission Matrix
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Configure granular action permissions and scopes per role. Changes revoke active sessions immediately.
-            </CardDescription>
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              value={activeRoleId}
-              onChange={(e) => selectRole(e.target.value)}
-              className="h-8 rounded-md border border-border bg-background px-2.5 text-xs font-medium"
-            >
-              {roles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-            <Button size="sm" className="h-8 text-xs" disabled={!isRootAdmin || saving || !activeRoleId} onClick={saveMatrix}>
-              {saving ? "Saving…" : "Save Role Matrix"}
-            </Button>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {isLoading ? (
-          <div className="py-8 text-center text-xs text-muted-foreground">Loading permission matrix…</div>
-        ) : (
-          <div className="overflow-x-auto border rounded-lg">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-muted/50 border-b">
-                  <th className="py-2 px-3 text-left font-semibold">Module</th>
-                  <th className="py-2 px-3 text-left font-semibold">Action Permissions & Scope</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {modules.map((mod) => {
-                  const modPerms = permissions.filter((p) => p.module === mod);
-                  return (
-                    <tr key={mod} className="hover:bg-muted/20">
-                      <td className="py-2.5 px-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground align-top w-36">
-                        {mod.replace(/_/g, " ")}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex flex-wrap gap-2">
-                          {modPerms.map((perm) => {
-                            const enabled = Boolean(effectiveMap[perm.id]);
-                            const scope = effectiveMap[perm.id] || "ORG";
-                            return (
-                              <div
-                                key={perm.id}
-                                className={cn(
-                                  "flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]",
-                                  enabled ? "border-primary/40 bg-primary/5" : "border-border bg-background",
-                                )}
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={enabled}
-                                  disabled={!isRootAdmin}
-                                  onChange={(e) => {
-                                    const next = { ...effectiveMap };
-                                    if (e.target.checked) next[perm.id] = scope;
-                                    else delete next[perm.id];
-                                    setDraftPerms(next);
-                                  }}
-                                />
-                                <span className="font-medium">{perm.action}</span>
-                                {enabled && (
-                                  <select
-                                    value={scope}
-                                    disabled={!isRootAdmin}
-                                    onChange={(e) => setDraftPerms({ ...effectiveMap, [perm.id]: e.target.value })}
-                                    className="bg-transparent text-[10px] font-mono text-primary outline-none"
-                                  >
-                                    {SCOPES.map((sc) => (
-                                      <option key={sc} value={sc}>
-                                        {sc}
-                                      </option>
-                                    ))}
-                                  </select>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </CardContent>
-    </Card>
   );
 }

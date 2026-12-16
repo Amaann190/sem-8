@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { istParts } from "@/lib/ist";
 
 export interface ShootDetails {
   category: string;
@@ -160,20 +161,22 @@ export function getMeetingDisplayTitle(title: string): string {
   return title.startsWith(SHOOT_TITLE_PREFIX) ? title.slice(SHOOT_TITLE_PREFIX.length) : title;
 }
 
+/** A Date whose local fields show the IST wall-clock time of an instant (so date-fns prints IST in any browser zone). */
+function istWallClock(isoString: string): Date {
+  const p = istParts(isoString);
+  return new Date(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
+}
+
+/** Format an instant in IST. */
 export function formatDateTime(isoString: string, fmt = "MMM d, yyyy h:mm a") {
   if (!isoString) return "";
   try {
-    return format(new Date(isoString), fmt);
+    return format(istWallClock(isoString), fmt);
   } catch {
     return isoString;
   }
 }
 
 export function formatTimeOnly(isoString: string, fmt = "h:mm a") {
-  if (!isoString) return "";
-  try {
-    return format(new Date(isoString), fmt);
-  } catch {
-    return isoString;
-  }
+  return formatDateTime(isoString, fmt);
 }

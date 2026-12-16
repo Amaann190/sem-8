@@ -8,7 +8,10 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
 import { syncUserEmployeeAndRole } from "../services/userService";
+import { parsePagination, setTotalCount } from "../lib/pagination";
 import { isRootUser, countOtherActiveRoots, normalizeRoleName, ROLE_NAME_PATTERN, isElevatedRoleName } from "../lib/userGuards";
+import { validateBody } from "../middleware/validate";
+import { CreateUserBody, UpdateUserBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -68,7 +71,14 @@ function parseModules(row: any) {
 }
 
 router.get("/audit-logs", requirePermission("users.view"), asyncHandler(async (req, res) => {
-  const logs = await db.select().from(auditLogsTable).orderBy(desc(auditLogsTable.createdAt)).limit(100);
+  // Newest first. Default page is 100 rows (as before), `limit` is capped at 500, `offset` pages further back,
+  // and `X-Total-Count` carries the number of audit rows.
+  const page = parsePagination(req, { defaultLimit: 100, maxLimit: 500 });
+  const [logs, [{ total }]] = await Promise.all([
+    db.select().from(auditLogsTable).orderBy(desc(auditLogsTable.createdAt), desc(auditLogsTable.id)).limit(page.limit).offset(page.offset),
+    db.select({ total: sql<number>`count(*)::int` }).from(auditLogsTable),
+  ]);
+  setTotalCount(res, Number(total) || 0);
   return res.json(logs);
 }));
 
@@ -89,7 +99,7 @@ function normalizeEmail(value: unknown): string {
   return email;
 }
 
-router.post("/", requirePermission("users.manage"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("users.manage"), validateBody(CreateUserBody), asyncHandler(async (req, res) => {
   const { name, email: rawEmail, password, systemRole, role, department, isActive, allowedModules, isDelegatedAdmin, portalMode, viewAllClients } = req.body || {};
   if (!name || !rawEmail) throw createError("Name and email are required", 400);
   if (typeof name !== "string") throw createError("Name must be a string", 400, undefined, "name");
@@ -186,7 +196,7 @@ const ROOT_ONLY_FIELDS = [
   "monthlySalary",
 ] as const;
 
-router.patch("/:id", requirePermission("users.manage"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("users.manage"), validateBody(UpdateUserBody), asyncHandler(async (req, res) => {
   const incoming = req.body && typeof req.body === "object" ? req.body : {};
   const auditReason = typeof incoming.auditReason === "string" ? incoming.auditReason.slice(0, 500) : undefined;
 
@@ -305,7 +315,8 @@ router.patch("/:id", requirePermission("users.manage"), asyncHandler(async (req,
 
   if (!row) throw createError("User not found", 404);
 
-  await syncUserEmployeeAndRole(row);
+  // Pass the old system role so a demoted user does not keep the previous role's RBAC row.
+  await syncUserEmployeeAndRole(row, { previousSystemRole: oldUser.systemRole });
 
   // Record every access-related change so an administrator can identify the
   // actor, target, exact module delta, and before/after state.

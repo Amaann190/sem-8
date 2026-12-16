@@ -7,6 +7,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "./custom-fetch";
 import { getGetTodayAttendanceQueryKey, getListAttendanceQueryKey } from "./generated/api";
 
+// HAND-WRITTEN wrappers (not generated). The spec describes the same endpoints as startOvertime / stopOvertime
+// (generated hooks useStartOvertime / useStopOvertime). These keep the names the web app already imports and
+// also refresh the attendance queries after a punch.
 export const overtimeCheckIn = async (options?: RequestInit): Promise<any> => {
   return customFetch<any>("/api/attendance/overtime-check-in", {
     ...options,

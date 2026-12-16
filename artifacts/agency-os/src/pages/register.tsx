@@ -1,4 +1,3 @@
-import { useAuth } from "@/App";
 import { useLocation } from "wouter";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -6,10 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Briefcase, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { CompanyLogo } from "@/components/common/CompanyLogo";
 import { useRegister } from "@workspace/api-client-react";
+import { serverMessage } from "@/lib/server-error";
 
 interface RegisterForm {
   name: string;
@@ -19,7 +19,6 @@ interface RegisterForm {
 }
 
 export default function RegisterPage() {
-  const { login } = useAuth();
   const [, navigate] = useLocation();
   const [showPass, setShowPass] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -32,20 +31,19 @@ export default function RegisterPage() {
 
   const registerMutation = useRegister({
     mutation: {
-      onSuccess: (data: any) => {
-        toast.success(data?.message || "Registration successful! Please wait for admin approval before logging in.");
+      onSuccess: (data) => {
+        const message = data && typeof data === "object" && "message" in data && typeof data.message === "string" ? data.message : "";
+        toast.success(message || "Registration successful! Please wait for admin approval before logging in.");
         navigate("/login");
       },
-      onError: (error: any) => {
-        const message = error?.response?.data?.error || error?.message || "Registration failed. Please try again.";
-        toast.error(message);
-      },
+      onError: (error: unknown) => toast.error(serverMessage(error, "Registration failed. Please try again.")),
     },
   });
 
   const onSubmit = (values: RegisterForm) => {
+    if (registerMutation.isPending) return;
     registerMutation.mutate({
-      data: { name: values.name, email: values.email, password: values.password },
+      data: { name: values.name.trim(), email: values.email.trim(), password: values.password },
     });
   };
 
@@ -70,7 +68,9 @@ export default function RegisterPage() {
                   type="text"
                   placeholder="John Doe"
                   data-testid="name-input"
-                  {...register("name", { required: "Full name is required" })}
+                  {...register("name", { validate: (v) => v.trim().length > 0 || "Full name is required" })}
+                  aria-invalid={!!errors.name}
+                  autoComplete="name"
                 />
                 {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
               </div>
@@ -82,7 +82,12 @@ export default function RegisterPage() {
                   type="email"
                   placeholder="you@agency.com"
                   data-testid="email-input"
-                  {...register("email", { required: "Email is required" })}
+                  {...register("email", {
+                    required: "Email is required",
+                    validate: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) || "Enter a valid email",
+                  })}
+                  aria-invalid={!!errors.email}
+                  autoComplete="email"
                 />
                 {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
               </div>
@@ -95,6 +100,8 @@ export default function RegisterPage() {
                     type={showPass ? "text" : "password"}
                     placeholder="••••••••"
                     data-testid="password-input"
+                    autoComplete="new-password"
+                    aria-invalid={!!errors.password}
                     {...register("password", {
                       required: "Password is required",
                       minLength: { value: 8, message: "Password must be at least 8 characters" },
@@ -103,6 +110,7 @@ export default function RegisterPage() {
                   <button
                     type="button"
                     onClick={() => setShowPass((s) => !s)}
+                    aria-label={showPass ? "Hide password" : "Show password"}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
                     {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -119,6 +127,8 @@ export default function RegisterPage() {
                     type={showConfirm ? "text" : "password"}
                     placeholder="••••••••"
                     data-testid="confirm-password-input"
+                    autoComplete="new-password"
+                    aria-invalid={!!errors.confirmPassword}
                     {...register("confirmPassword", {
                       required: "Please confirm your password",
                       validate: (value) => value === password || "Passwords do not match",
@@ -127,6 +137,7 @@ export default function RegisterPage() {
                   <button
                     type="button"
                     onClick={() => setShowConfirm((s) => !s)}
+                    aria-label={showConfirm ? "Hide password" : "Show password"}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
                     {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

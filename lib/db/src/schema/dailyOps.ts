@@ -6,7 +6,10 @@ import {
   boolean,
   jsonb,
   index,
+  uniqueIndex,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { tasksTable } from "./tasks";
 import { usersTable } from "./users";
 
@@ -24,12 +27,12 @@ export const taskEventsTable = pgTable(
     actorName: text("actor_name"),
     fromStatus: text("from_status"),
     toStatus: text("to_status"),
-    fromAssigneeId: text("from_assignee_id"),
-    toAssigneeId: text("to_assignee_id"),
+    fromAssigneeId: text("from_assignee_id").references(() => usersTable.id, { onDelete: "set null" }),
+    toAssigneeId: text("to_assignee_id").references(() => usersTable.id, { onDelete: "set null" }),
     completedBy: text("completed_by").references(() => usersTable.id, { onDelete: "set null" }),
     metadata: jsonb("metadata").$type<Record<string, any>>().default({}),
     idempotencyKey: text("idempotency_key"),
-    occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index("task_events_task_id_occurred_idx").on(table.taskId, table.occurredAt),
@@ -37,7 +40,10 @@ export const taskEventsTable = pgTable(
     index("task_events_actor_id_idx").on(table.actorId),
     index("task_events_completed_by_idx").on(table.completedBy),
     index("task_events_event_type_idx").on(table.eventType),
-    index("task_events_idempotency_idx").on(table.idempotencyKey),
+    // A repeated event with the same key is rejected (NULL keys are not constrained).
+    uniqueIndex("task_events_idempotency_unique").on(table.idempotencyKey).where(sql`${table.idempotencyKey} IS NOT NULL`),
+    index("task_events_from_assignee_idx").on(table.fromAssigneeId),
+    index("task_events_to_assignee_idx").on(table.toAssigneeId),
   ]
 );
 
@@ -53,7 +59,7 @@ export const dailyOpsSettingsTable = pgTable("daily_ops_settings", {
   whatsappTemplateName: text("whatsapp_template_name").default("daily_ops_report"),
   whatsappTemplateLang: text("whatsapp_template_lang").default("en"),
   updatedBy: text("updated_by"),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const dailyOpsRecipientsTable = pgTable(
@@ -72,8 +78,8 @@ export const dailyOpsRecipientsTable = pgTable(
     receiveEmployeeReports: boolean("receive_employee_reports").notNull().default(true),
     isActive: boolean("is_active").notNull().default(true),
     createdBy: text("created_by"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index("daily_ops_recipients_active_idx").on(table.isActive),
@@ -90,10 +96,10 @@ export const dailyOpsReportsTable = pgTable(
     reportingDate: text("reporting_date").notNull(), // YYYY-MM-DD in reporting timezone
     version: integer("version").notNull().default(1),
     isLatest: boolean("is_latest").notNull().default(true),
-    supersedesReportId: text("supersedes_report_id"),
+    supersedesReportId: text("supersedes_report_id").references((): AnyPgColumn => dailyOpsReportsTable.id, { onDelete: "set null" }),
     correctionReason: text("correction_reason"),
     timezone: text("timezone").notNull().default("Asia/Kolkata"),
-    cutoffTimestamp: timestamp("cutoff_timestamp").notNull(),
+    cutoffTimestamp: timestamp("cutoff_timestamp", { withTimezone: true }).notNull(),
     triggerType: text("trigger_type").notNull().default("SCHEDULED"), // SCHEDULED | MANUAL | CORRECTION
     agencyMetrics: jsonb("agency_metrics").$type<Record<string, any>>().notNull(),
     employeeMetrics: jsonb("employee_metrics").$type<Array<Record<string, any>>>().notNull(),
@@ -104,10 +110,11 @@ export const dailyOpsReportsTable = pgTable(
     sourceMetadata: jsonb("source_metadata").$type<Record<string, any>>().notNull(),
     deliveryStatus: text("delivery_status").notNull().default("PENDING"), // PENDING | SENT | PARTIAL | FAILED | SKIPPED
     generatedBy: text("generated_by"),
-    generatedAt: timestamp("generated_at").defaultNow().notNull(),
+    generatedAt: timestamp("generated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    index("daily_ops_reports_date_ver_idx").on(table.reportingDate, table.version),
+    uniqueIndex("daily_ops_reports_date_ver_unique").on(table.reportingDate, table.version),
+    index("daily_ops_reports_supersedes_idx").on(table.supersedesReportId),
     index("daily_ops_reports_latest_idx").on(table.isLatest),
     index("daily_ops_reports_delivery_idx").on(table.deliveryStatus),
   ]
@@ -133,14 +140,15 @@ export const dailyOpsDeliveryLogsTable = pgTable(
     maxAttempts: integer("max_attempts").notNull().default(3),
     providerMessageId: text("provider_message_id"),
     errorMessage: text("error_message"),
-    nextRetryAt: timestamp("next_retry_at"),
-    sentAt: timestamp("sent_at"),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    nextRetryAt: timestamp("next_retry_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index("daily_ops_delivery_logs_report_idx").on(table.reportId),
-    index("daily_ops_delivery_logs_dedupe_idx").on(table.dedupeKey),
+    uniqueIndex("daily_ops_delivery_logs_dedupe_unique").on(table.dedupeKey),
+    index("daily_ops_delivery_logs_recipient_idx").on(table.recipientId),
     index("daily_ops_delivery_logs_status_idx").on(table.status),
   ]
 );
@@ -148,8 +156,8 @@ export const dailyOpsDeliveryLogsTable = pgTable(
 export const schedulerLocksTable = pgTable("scheduler_locks", {
   lockName: text("lock_name").primaryKey(),
   lockedBy: text("locked_by").notNull(),
-  lockedAt: timestamp("locked_at").defaultNow().notNull(),
-  expiresAt: timestamp("expires_at").notNull(),
+  lockedAt: timestamp("locked_at", { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   lastRunKey: text("last_run_key"),
 });
 

@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import net from "node:net";
@@ -11,7 +10,6 @@ import {
   testDbEnv,
 } from "./test-env";
 
-const root = path.resolve(__dirname, "../..");
 const WAIT_MS = Number(process.env.TEST_DB_WAIT_MS || 60 * 1000);
 
 function isListening(host: string, port: number): Promise<boolean> {
@@ -106,18 +104,15 @@ export default async function setup(): Promise<() => Promise<void>> {
     await admin.end();
   }
 
-  // 2. Build the schema from the Drizzle definitions (same as `npm run push --workspace=@workspace/db`).
-  const push = spawnSync("npm run push-force --workspace=@workspace/db", {
-    cwd: root,
-    env: { ...process.env },
-    shell: true,
-    encoding: "utf8",
-  });
-  if (push.status !== 0) {
-    throw new Error(`drizzle-kit push failed (exit ${push.status}):\n${push.stdout}\n${push.stderr}`);
+  // 2. Build the schema by running the real migrations (the same code the API runs at startup and `npm run db:migrate`
+  //    runs), so every test run proves the migrations work on an empty database. There is no `drizzle-kit push` here.
+  const { runMigrations } = await import("../../lib/db/src/migrate");
+  const migrated = await runMigrations({ connectionString: url, log: () => {} });
+  if (migrated.mode !== "fresh") {
+    throw new Error(`Expected the migrations to build a fresh schema, got mode "${migrated.mode}"`);
   }
 
-  // 3. Run the API's own bootstrap (extra tables, default SUPER_ADMIN seeding, user sync).
+  // 3. Run the API's own bootstrap (data only: default SUPER_ADMIN seeding, holidays, user sync). It creates no tables.
   const { bootstrapDatabase } = await import("../../artifacts/api-server/src/lib/bootstrap");
   await bootstrapDatabase();
   const { pool } = await import("@workspace/db");

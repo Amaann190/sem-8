@@ -10,7 +10,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePromptText } from "@/components/common/confirm-dialog";
-import { apiJson } from "@/lib/api-json";
+import { apiJson } from "@/lib/api-fetch";
+import { currentMonthIST } from "@/lib/ist";
 
 interface OvertimeRow {
   id: string;
@@ -53,7 +54,7 @@ export function OvertimePanel({
 }) {
   const qc = useQueryClient();
   const promptText = usePromptText();
-  const [month, setMonth] = useState(format(new Date(), "yyyy-MM"));
+  const [month, setMonth] = useState(currentMonthIST);
   const access = useQuery<{ canApprove: boolean }>({
     queryKey: ["attendance-overtime-access"],
     queryFn: () => apiJson<{ canApprove: boolean }>("/api/attendance/overtime/access"),

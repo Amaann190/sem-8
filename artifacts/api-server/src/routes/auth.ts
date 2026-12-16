@@ -19,6 +19,8 @@ import { requireAuth } from "../middleware/auth";
 import { authLogger } from "../lib/logger";
 import { syncUserEmployeeAndRole } from "../services/userService";
 import { NotificationService } from "../services/notificationService";
+import { validateBody } from "../middleware/validate";
+import { LoginBody, RegisterBody, ChangePasswordBody } from "@workspace/api-zod";
 
 function parseAllowedModules(val: unknown): string[] {
   if (Array.isArray(val)) return val as string[];
@@ -112,7 +114,7 @@ function publicUser(user: {
   };
 }
 
-router.post("/auth/login", asyncHandler(async (req, res) => {
+router.post("/auth/login", validateBody(LoginBody, "Email and password are required"), asyncHandler(async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password || typeof email !== "string" || typeof password !== "string") {
     throw createError("Email and password are required", 400);
@@ -355,7 +357,7 @@ router.post("/auth/logout", asyncHandler(async (req, res) => {
   return res.json({ message: "Logged out" });
 }));
 
-router.post("/auth/register", asyncHandler(async (req, res) => {
+router.post("/auth/register", validateBody(RegisterBody), asyncHandler(async (req, res) => {
   const { name, email: rawEmail, password } = req.body || {};
   if (!name || !rawEmail || !password || typeof name !== "string" || typeof rawEmail !== "string" || typeof password !== "string") {
     throw createError("Name, email, and password are required", 400);
@@ -414,7 +416,7 @@ router.post("/auth/register", asyncHandler(async (req, res) => {
   });
 }));
 
-router.post(["/auth/change-password", "/change-password"], requireAuth, asyncHandler(async (req, res) => {
+router.post(["/auth/change-password", "/change-password"], requireAuth, validateBody(ChangePasswordBody), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const { currentPassword, newPassword } = req.body || {};
 
