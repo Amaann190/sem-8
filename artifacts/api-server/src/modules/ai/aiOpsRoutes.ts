@@ -82,11 +82,20 @@ router.patch(
     if (shadowModeEnabled !== undefined) updates.shadowModeEnabled = Boolean(shadowModeEnabled);
     if (activeModel !== undefined) updates.activeModel = String(activeModel);
     if (fastModel !== undefined) updates.fastModel = String(fastModel);
-    if (weightStyle !== undefined) updates.weightStyle = Number(weightStyle);
-    if (weightWorkload !== undefined) updates.weightWorkload = Number(weightWorkload);
-    if (weightQuality !== undefined) updates.weightQuality = Number(weightQuality);
-    if (weightReliability !== undefined) updates.weightReliability = Number(weightReliability);
-    if (weightFamiliarity !== undefined) updates.weightFamiliarity = Number(weightFamiliarity);
+    const weights: Record<string, unknown> = { weightStyle, weightWorkload, weightQuality, weightReliability, weightFamiliarity };
+    for (const [key, raw] of Object.entries(weights)) {
+      if (raw === undefined) continue;
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0 || n > 100) {
+        throw createError(`${key} must be a number between 0 and 100`, 400);
+      }
+      updates[key] = n;
+    }
+    for (const [key, raw] of Object.entries({ activeModel, fastModel })) {
+      if (raw !== undefined && (typeof raw !== "string" || raw.length > 100)) {
+        throw createError(`${key} must be a string of at most 100 characters`, 400);
+      }
+    }
 
     const [updated] = await db
       .insert(aiSettingsTable)
@@ -130,6 +139,13 @@ router.get(
   "/conversations/:id/messages",
   asyncHandler(async (req: any, res) => {
     assertAiManager(req);
+    const [conv] = await db
+      .select({ id: aiConversationsTable.id, userId: aiConversationsTable.userId })
+      .from(aiConversationsTable)
+      .where(eq(aiConversationsTable.id, String(req.params.id)));
+    if (!conv || (conv.userId !== req.userId && String(req.userSystemRole).toUpperCase() !== "SUPER_ADMIN")) {
+      throw createError("Conversation not found", 404);
+    }
     const msgs = await db
       .select()
       .from(aiMessagesTable)

@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import {
   useListLeaveRequests,
@@ -46,6 +47,7 @@ const LEAVE_STATUS_MAP: Record<string, { label: string; className: string }> = {
 };
 
 export default function LeavesPage() {
+  const confirmAction = useConfirm();
   const qc = useQueryClient();
   const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -124,7 +126,8 @@ export default function LeavesPage() {
     approveMutation.mutate({ id });
   };
 
-  const handleReject = (id: string) => {
+  const handleReject = async (id: string) => {
+    if (!(await confirmAction({ title: "Reject this leave request?", description: "The employee will be notified that the request was rejected.", confirmLabel: "Reject" }))) return;
     rejectMutation.mutate({ id });
   };
 

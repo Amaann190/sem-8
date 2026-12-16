@@ -4,7 +4,8 @@ import {
   dailyOpsRecipientsTable,
   usersTable,
 } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
+import { isManagerRole } from "../../middleware/auth";
 import { logger } from "../../lib/logger";
 import {
   approveAndExecuteBatch,
@@ -44,31 +45,26 @@ async function resolveAuthorizedTelegramManager(chatId: string): Promise<{
 
   if (!recip || !recip.isActive) return null;
 
-  if (recip.userId) {
-    const [u] = await db
-      .select({ id: usersTable.id, systemRole: usersTable.systemRole, role: usersTable.role })
-      .from(usersTable)
-      .where(eq(usersTable.id, recip.userId));
-    if (u) {
-      return {
-        userId: u.id,
-        userRole: u.systemRole || u.role || "MANAGER",
-        recipientName: recip.name,
-      };
-    }
-  }
+  // A chat must be linked to a real, active manager. A group chat with no linked user is never
+  // allowed to act as anyone (previously it silently became the first SUPER_ADMIN).
+  if (!recip.userId) return null;
 
-  // Fallback to primary SUPER_ADMIN for group recipients like AGENCYOS management
-  const [admin] = await db
-    .select({ id: usersTable.id, systemRole: usersTable.systemRole })
+  const [u] = await db
+    .select({
+      id: usersTable.id,
+      systemRole: usersTable.systemRole,
+      role: usersTable.role,
+      isActive: usersTable.isActive,
+      isDelegatedAdmin: usersTable.isDelegatedAdmin,
+    })
     .from(usersTable)
-    .where(eq(usersTable.systemRole, "SUPER_ADMIN"))
-    .limit(1);
+    .where(and(eq(usersTable.id, recip.userId), isNull(usersTable.deletedAt)));
+  if (!u || !u.isActive) return null;
+  if (!(isManagerRole(u.systemRole) || isManagerRole(u.role) || u.isDelegatedAdmin)) return null;
 
-  if (!admin) return null;
   return {
-    userId: admin.id,
-    userRole: admin.systemRole || "SUPER_ADMIN",
+    userId: u.id,
+    userRole: u.systemRole || u.role || "MANAGER",
     recipientName: recip.name,
   };
 }
@@ -118,8 +114,8 @@ export async function handleTelegramUpdate(update: any): Promise<{ handled: bool
       const batchId = data.slice("ai_reject:".length);
       await db
         .update(aiActionBatchesTable)
-        .set({ status: "REJECTED", rejectedReason: "Rejected via Telegram", updatedAt: new Date() })
-        .where(eq(aiActionBatchesTable.id, batchId));
+        .set({ status: "REJECTED", rejectedReason: `Rejected via Telegram by ${auth.recipientName}`, updatedAt: new Date() })
+        .where(and(eq(aiActionBatchesTable.id, batchId), eq(aiActionBatchesTable.status, "PENDING_APPROVAL")));
       await tgCall("answerCallbackQuery", { callback_query_id: cq.id, text: "Batch Rejected" });
       await tgCall("sendMessage", { chat_id: chatId, text: "❌ AI assignment batch rejected." });
       return { handled: true, action: "rejected_batch" };

@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -9,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Users, AlertTriangle, Clock, ArrowRightLeft } from "lucide-react";
 
 function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+  const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 

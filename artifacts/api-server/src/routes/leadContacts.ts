@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { leadContactsTable } from "@workspace/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { loadAccessibleLead } from "../lib/leadAccess";
 
 const router = Router();
 
@@ -14,6 +15,7 @@ router.get("/:id/contacts", requirePermission("sales.view"), asyncHandler(async 
   if (!isValidUUID(id)) {
     throw createError("Invalid lead ID format", 400);
   }
+  await loadAccessibleLead(req, id);
   const rows = await db
     .select()
     .from(leadContactsTable)
@@ -28,7 +30,8 @@ router.post("/:id/contacts", requirePermission("sales.create"), asyncHandler(asy
     throw createError("Invalid lead ID format", 400);
   }
   
-  const { type, subject, body } = req.body as { type?: string; subject: string; body?: string };
+  await loadAccessibleLead(req, id);
+  const { type, subject, body } = (req.body || {}) as { type?: string; subject: string; body?: string };
   if (!subject || typeof subject !== "string" || subject.trim() === "") {
     throw createError("subject is required and must be a non-empty string", 400);
   }
@@ -54,9 +57,11 @@ router.delete("/:id/contacts/:contactId", requirePermission("sales.delete"), asy
   if (!isValidUUID(contactId)) {
     throw createError("Invalid contact ID format", 400);
   }
+  await loadAccessibleLead(req, id);
+  // Scope the delete to the lead in the URL, so a contact of another lead cannot be removed.
   await db
     .delete(leadContactsTable)
-    .where(eq(leadContactsTable.id, contactId));
+    .where(and(eq(leadContactsTable.id, contactId), eq(leadContactsTable.leadId, id)));
   return res.status(204).send();
 }));
 

@@ -42,6 +42,7 @@ export const clientsTable = pgTable("clients", {
   deliverableQuotas: jsonb("deliverable_quotas").$type<{ type: string; label: string; monthlyQuota: number }[]>().default([]),
   brandKit: jsonb("brand_kit").$type<Record<string, any>>().default({}),
   portalToken: text("portal_token"),
+  portalTokenExpiresAt: timestamp("portal_token_expires_at"),
   gstin: text("gstin"),
   state: text("state"),
   billingAddress: text("billing_address"),

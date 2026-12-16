@@ -5,7 +5,7 @@ import { eq, desc, sql, and } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
-import { requirePermission } from "../middleware/auth";
+import { requirePermission, requireAnyPermission, hasPermission } from "../middleware/auth";
 
 const router = Router();
 
@@ -37,8 +37,15 @@ function sanitizeExpense(body: any) {
 }
 
 // Summary for accounting & dashboard
-router.get("/summary", requirePermission("invoices.view"), asyncHandler(async (_req, res) => {
-  const expenses = await db.select().from(employeeExpensesTable);
+// Finance-wide visibility needs invoices.view or expenses.manage; plain expense users only see their own.
+function seesAllExpenses(req: any): boolean {
+  return hasPermission(req, "expenses.manage") || hasPermission(req, "invoices.view");
+}
+
+router.get("/summary", requireAnyPermission("invoices.view", "expenses.view"), asyncHandler(async (req, res) => {
+  const expenses = seesAllExpenses(req)
+    ? await db.select().from(employeeExpensesTable)
+    : await db.select().from(employeeExpensesTable).where(eq(employeeExpensesTable.userId, (req as any).userId));
 
   let totalExpenses = 0;
   let approvedExpenses = 0;
@@ -74,9 +81,10 @@ router.get("/summary", requirePermission("invoices.view"), asyncHandler(async (_
 }));
 
 // List expenses with employee and project info
-router.get("/", requirePermission("invoices.view"), asyncHandler(async (req, res) => {
+router.get("/", requireAnyPermission("invoices.view", "expenses.view"), asyncHandler(async (req, res) => {
   const { category, status, userId } = req.query as Record<string, string>;
   const conditions = [];
+  if (!seesAllExpenses(req)) conditions.push(eq(employeeExpensesTable.userId, (req as any).userId));
 
   if (category) conditions.push(eq(employeeExpensesTable.category, category));
   if (status) conditions.push(eq(employeeExpensesTable.status, status));
@@ -124,10 +132,20 @@ router.get("/", requirePermission("invoices.view"), asyncHandler(async (req, res
 }));
 
 // Create expense
-router.post("/", asyncHandler(async (req, res) => {
+router.post("/", requireAnyPermission("expenses.view", "invoices.view"), asyncHandler(async (req, res) => {
   const currentUserId = (req as any).userId;
   const { id: _id, createdAt: _ts, ...body } = req.body;
+  // Approval state is server-controlled; the submitter cannot pre-approve or file for someone else
+  // unless they can manage expenses.
+  delete body.status;
+  delete body.approvedBy;
+  delete body.approvedAt;
+  delete body.reimbursedAt;
+  delete body.rejectionReason;
   const sanitized = sanitizeExpense(body);
+  const targetUserId = hasPermission(req, "expenses.manage") && typeof body.userId === "string" && isValidUUID(body.userId)
+    ? body.userId
+    : currentUserId;
 
   if (!sanitized.description) {
     throw createError("Description is required", 400);
@@ -151,7 +169,7 @@ router.post("/", asyncHandler(async (req, res) => {
   const [row] = await db
     .insert(employeeExpensesTable)
     .values({
-      userId: body.userId || currentUserId,
+      userId: targetUserId,
       clientId: sanitized.clientId || null,
       projectId: sanitized.projectId || null,
       vendorId: sanitized.vendorId || null,
@@ -177,7 +195,7 @@ router.post("/", asyncHandler(async (req, res) => {
 }));
 
 // Approve expense
-router.patch("/:id/approve", requirePermission("invoices.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id/approve", requirePermission("expenses.manage"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
   const currentUserId = (req as any).userId;
@@ -190,19 +208,19 @@ router.patch("/:id/approve", requirePermission("invoices.edit"), asyncHandler(as
       approvedAt: new Date(),
       updatedAt: new Date(),
     })
-    .where(eq(employeeExpensesTable.id, id))
+    .where(and(eq(employeeExpensesTable.id, id), eq(employeeExpensesTable.status, "SUBMITTED")))
     .returning();
 
-  if (!row) throw createError("Expense not found", 404);
+  if (!row) throw createError("Expense not found or not awaiting approval", 404);
   return res.json(row);
 }));
 
 // Reject expense
-router.patch("/:id/reject", requirePermission("invoices.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id/reject", requirePermission("expenses.manage"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
 
-  const { rejectionReason } = req.body;
+  const rejectionReason = typeof req.body?.rejectionReason === "string" ? req.body.rejectionReason.slice(0, 500) : undefined;
   const [row] = await db
     .update(employeeExpensesTable)
     .set({
@@ -210,15 +228,15 @@ router.patch("/:id/reject", requirePermission("invoices.edit"), asyncHandler(asy
       rejectionReason: rejectionReason || "Rejected by manager/accountant",
       updatedAt: new Date(),
     })
-    .where(eq(employeeExpensesTable.id, id))
+    .where(and(eq(employeeExpensesTable.id, id), eq(employeeExpensesTable.status, "SUBMITTED")))
     .returning();
 
-  if (!row) throw createError("Expense not found", 404);
+  if (!row) throw createError("Expense not found or not awaiting approval", 404);
   return res.json(row);
 }));
 
 // Mark reimbursed
-router.patch("/:id/reimburse", requirePermission("invoices.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id/reimburse", requirePermission("expenses.manage"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
 
@@ -229,15 +247,15 @@ router.patch("/:id/reimburse", requirePermission("invoices.edit"), asyncHandler(
       reimbursedAt: new Date(),
       updatedAt: new Date(),
     })
-    .where(eq(employeeExpensesTable.id, id))
+    .where(and(eq(employeeExpensesTable.id, id), eq(employeeExpensesTable.status, "APPROVED")))
     .returning();
 
-  if (!row) throw createError("Expense not found", 404);
+  if (!row) throw createError("Expense not found or not approved", 404);
   return res.json(row);
 }));
 
 // Delete expense
-router.delete("/:id", requirePermission("invoices.delete"), asyncHandler(async (req, res) => {
+router.delete("/:id", requirePermission("expenses.manage"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
 

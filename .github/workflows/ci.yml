@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # npm ci also installs the optional @embedded-postgres/linux-x64 binary used by the tests.
+      - run: npm ci
+
+      - name: Typecheck (libs, web, api)
+        run: npm run typecheck
+
+      # The test setup starts its own throwaway Postgres on 127.0.0.1:55432; nothing external is needed.
+      - name: Tests
+        run: npm test
+        env:
+          JWT_SECRET: ci-only-test-secret
+
+      - name: Build
+        run: npm run build
+
+      - name: Audit (production deps, informational)
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true

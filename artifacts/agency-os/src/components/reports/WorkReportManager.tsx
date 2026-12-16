@@ -1,3 +1,6 @@
+import { openAuthenticatedHtml } from "@/lib/secure-open";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import React, { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
@@ -57,37 +60,12 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 async function downloadWorkReportPdf(reportId: string, title?: string) {
-  try {
-    const token = typeof window !== "undefined" ? (localStorage.getItem("agency_token") || localStorage.getItem("token")) : null;
-    toast.info("Preparing printable report...");
-    const res = await fetch(`/api/work-reports/${reportId}/pdf`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(errText || `Failed to generate report view (${res.status})`);
-    }
-
-    const html = await res.text();
-    const printWindow = window.open("", "_blank");
-    if (printWindow) {
-      printWindow.document.open();
-      printWindow.document.write(html);
-      printWindow.document.close();
-      toast.success("Printable report opened! Use Print to save as PDF.");
-    } else {
-      toast.error("Popup blocked. Please allow popups for printable reports.");
-    }
-  } catch (err: any) {
-    console.error("Error opening printable report:", err);
-    toast.error(err.message || "Failed to open printable report");
-  }
+  toast.info("Preparing printable report...");
+  await openAuthenticatedHtml(`/api/work-reports/${encodeURIComponent(reportId)}/pdf`, title || "Work Report");
 }
 
 export function WorkReportManager() {
+  const confirmAction = useConfirm();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<string>("all");
@@ -95,7 +73,7 @@ export function WorkReportManager() {
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
 
-  const token = typeof window !== "undefined" ? (localStorage.getItem("agency_token") || localStorage.getItem("token")) : null;
+  const token = typeof window !== "undefined" ? (getAuthToken()) : null;
 
   // Fetch reports list
   const { data: reports = [], isLoading, refetch } = useQuery({
@@ -578,8 +556,8 @@ export function WorkReportManager() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => {
-                              if (window.confirm("Are you sure you want to delete this work report?")) {
+                            onClick={async () => {
+                              if (await confirmAction({ title: "Delete this work report?", description: "The work report will be removed.", confirmLabel: "Delete" })) {
                                 deleteReportListMutation.mutate(report.id);
                               }
                             }}
@@ -618,8 +596,9 @@ function WorkReportEditorView({
   currentUserId?: string;
   onRefresh: () => void;
 }) {
+  const confirmAction = useConfirm();
   const queryClient = useQueryClient();
-  const token = typeof window !== "undefined" ? (localStorage.getItem("agency_token") || localStorage.getItem("token")) : null;
+  const token = typeof window !== "undefined" ? (getAuthToken()) : null;
 
   // Fetch projects list for project selection dropdown
   const { data: systemProjects = [] } = useQuery<any[]>({
@@ -917,7 +896,7 @@ function WorkReportEditorView({
   const handleAutoFill = async () => {
     setIsAutoFilling(true);
     try {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const res = await fetch(`/api/work-reports/auto-fill?startDate=${formData.startDate || ""}&endDate=${formData.endDate || ""}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -1569,7 +1548,7 @@ function WorkReportEditorView({
             <Button
               variant="destructive"
               size="sm"
-              onClick={() => deleteDraftMutation.mutate()}
+              onClick={async () => { if (await confirmAction({ title: "Delete this draft report?", description: "The draft will be removed. This cannot be undone.", confirmLabel: "Delete Draft" })) deleteDraftMutation.mutate(); }}
               disabled={deleteDraftMutation.isPending}
               className="text-xs"
             >

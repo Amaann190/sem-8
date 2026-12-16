@@ -8,6 +8,8 @@ export default defineConfig({
     testTimeout: 90000,
     hookTimeout: 30000,
     fileParallelism: false,
+    globalSetup: ["./tests/setup/global-setup.ts"],
+    setupFiles: ["./tests/setup/setup-env.ts"],
     include: [
       "tests/**/*.test.ts",
       "tests/**/*.test.tsx",
@@ -37,11 +39,8 @@ export default defineConfig({
     jsx: "automatic"
   },
   resolve: {
+    dedupe: ["react", "react-dom", "drizzle-orm"],
     alias: {
-      "drizzle-orm": path.resolve(__dirname, "./lib/db/node_modules/drizzle-orm"),
-      "react": path.resolve(__dirname, "./artifacts/agency-os/node_modules/react"),
-      "react-dom": path.resolve(__dirname, "./artifacts/agency-os/node_modules/react-dom"),
-      "@testing-library/react": path.resolve(__dirname, "./tests/frontend/testing-library-shim.tsx"),
       "@workspace/db/schema": path.resolve(__dirname, "./lib/db/src/schema"),
       "@workspace/db": path.resolve(__dirname, "./lib/db/src"),
       "@workspace/api-zod": path.resolve(__dirname, "./lib/api-zod/src"),

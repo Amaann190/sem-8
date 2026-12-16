@@ -113,8 +113,8 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
 
   const fetchCalendar = () => {
     setIsLoading(true);
-    const querySuffix = queryToken ? `?token=${encodeURIComponent(queryToken)}` : "";
-    fetch(`/public/calendar/${shareToken}${querySuffix}`)
+    // The token travels in the path only (never re-sent as ?token= to avoid Referer/log leaks).
+    fetch(`/public/calendar/${encodeURIComponent(shareToken)}`)
       .then((res) => {
         if (!res.ok) {
           if (res.status === 410) throw new Error("This share link has expired or been revoked.");

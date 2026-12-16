@@ -11,9 +11,10 @@ import {
   projectsTable,
   projectMilestonesTable,
 } from "@workspace/db/schema";
-import { eq, and, desc, asc, or, inArray } from "drizzle-orm";
+import { eq, and, desc, asc, inArray, isNull } from "drizzle-orm";
 import { NotificationService } from "../services/notificationService";
 import { logger, notificationLogger } from "../lib/logger";
+import { safeHttpUrl } from "../lib/htmlSafety";
 
 const router = Router();
 
@@ -27,58 +28,20 @@ function getQueryParam(val: unknown): string | undefined {
   return val ? String(val) : undefined;
 }
 
-async function getValidShare(rawToken: string, queryToken?: string) {
-  const token = (rawToken || queryToken || "").trim();
-  if (!token) {
-    return { error: "Share token or post identifier is required", status: 400 };
+/**
+ * Resolves a share link from the unguessable share token in the URL path ONLY.
+ * Share row ids, post ids and ?token= query values are not credentials and are never accepted.
+ */
+async function getValidShare(rawToken: string, _queryToken?: string) {
+  const token = (rawToken || "").trim();
+  if (!token || token.length > 128) {
+    return { error: "Share token is required", status: 400 };
   }
 
-  // 1. Try matching by shareToken directly
-  let [share] = await db
+  const [share] = await db
     .select()
     .from(clientCalendarSharesTable)
     .where(eq(clientCalendarSharesTable.shareToken, token));
-
-  // 2. Try matching by primary key share ID
-  if (!share) {
-    [share] = await db
-      .select()
-      .from(clientCalendarSharesTable)
-      .where(eq(clientCalendarSharesTable.id, token));
-  }
-
-  // 3. Fallback: if token is actually a post ID, or queryToken was passed (?token=...)
-  if (!share) {
-    const [post] = await db
-      .select({ clientId: contentPostsTable.clientId })
-      .from(contentPostsTable)
-      .where(eq(contentPostsTable.id, token));
-
-    if (post && post.clientId) {
-      if (queryToken) {
-        [share] = await db
-          .select()
-          .from(clientCalendarSharesTable)
-          .where(and(eq(clientCalendarSharesTable.clientId, post.clientId), eq(clientCalendarSharesTable.shareToken, queryToken.trim())));
-      }
-      if (!share) {
-        [share] = await db
-          .select()
-          .from(clientCalendarSharesTable)
-          .where(and(eq(clientCalendarSharesTable.clientId, post.clientId), eq(clientCalendarSharesTable.isRevoked, "false")))
-          .orderBy(desc(clientCalendarSharesTable.createdAt))
-          .limit(1);
-      }
-    }
-  }
-
-  // 4. Try matching queryToken directly if provided
-  if (!share && queryToken) {
-    [share] = await db
-      .select()
-      .from(clientCalendarSharesTable)
-      .where(eq(clientCalendarSharesTable.shareToken, queryToken.trim()));
-  }
 
   if (!share) {
     return { error: "Share link not found", status: 404 };
@@ -93,6 +56,39 @@ async function getValidShare(rawToken: string, queryToken?: string) {
   }
 
   return { share };
+}
+
+// Internal production stages the client must not see on a shared calendar.
+const INTERNAL_ONLY_STATUSES = ["SCRIPTING", "SHOOTING", "DESIGNING", "PRODUCTION"];
+const CLIENT_PLATFORMS = ["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "TIKTOK", "YOUTUBE", "PINTEREST", "TWITTER"];
+const CLIENT_CONTENT_TYPES = ["POST", "REEL", "STORY", "CAROUSEL", "VIDEO", "SHORTS"];
+
+function clip(value: unknown, max: number): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+/** Allow-listed view of a content post for clients: no internal owners, scripts-in-progress or stamps. */
+function publicPost(p: any) {
+  return {
+    id: p.id,
+    clientId: p.clientId,
+    title: p.title,
+    caption: p.caption,
+    platform: p.platform,
+    contentType: p.contentType,
+    format: p.format,
+    status: p.status,
+    approvalStatus: p.approvalStatus,
+    scheduledAt: p.scheduledAt,
+    mediaUrls: p.mediaUrls,
+    mediaFiles: p.mediaFiles,
+    assetsLink: p.assetsLink,
+    coverImageUrl: p.coverImageUrl,
+    ideation: p.ideation,
+    script: p.script,
+    rejectionNote: p.rejectionNote,
+    needsRevision: p.needsRevision,
+  };
 }
 
 // ─── GET Client Shared Calendar ──────────────────────────────
@@ -117,11 +113,16 @@ router.get(["/calendar/:shareToken", "/content/:shareToken", "/content-calendar/
       .from(clientsTable)
       .where(eq(clientsTable.id, share.clientId));
 
-    const posts = await db
+    const allPosts = await db
       .select()
       .from(contentPostsTable)
       .where(eq(contentPostsTable.clientId, share.clientId));
+    const posts = allPosts
+      .filter((p) => !INTERNAL_ONLY_STATUSES.includes(String(p.status || "").toUpperCase()))
+      .map(publicPost);
 
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Cache-Control", "no-store");
     return res.json({
       label: share.label || `${client?.companyName || "Client"} Content Calendar`,
       clientId: share.clientId,
@@ -158,6 +159,10 @@ router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/appr
       return res.status(404).json({ error: "Content item not found" });
     }
 
+    if (INTERNAL_ONLY_STATUSES.includes(String(post.status || "").toUpperCase())) {
+      return res.status(409).json({ error: "This item is not ready for client review" });
+    }
+
     const [updatedPost] = await db
       .update(contentPostsTable)
       .set({
@@ -186,7 +191,7 @@ router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/appr
       referenceType: "CONTENT",
     }).catch((err) => notificationLogger.error({ err }, "Error notifying team of content approval"));
 
-    return res.json(updatedPost);
+    return res.json(publicPost(updatedPost));
   } catch (err) {
     logger.error({ err }, "[publicCalendar] Error approving post");
     return res.status(500).json({ error: "Internal server error" });
@@ -217,7 +222,10 @@ router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/rejec
       return res.status(404).json({ error: "Content item not found" });
     }
 
-    const rejectionNote = reason?.trim() || "Rejected by client";
+    if (INTERNAL_ONLY_STATUSES.includes(String(post.status || "").toUpperCase())) {
+      return res.status(409).json({ error: "This item is not ready for client review" });
+    }
+    const rejectionNote = clip(reason, 1000) || "Rejected by client";
 
     const [updatedPost] = await db
       .update(contentPostsTable)
@@ -245,7 +253,7 @@ router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/rejec
       referenceType: "CONTENT",
     }).catch((err) => notificationLogger.error({ err }, "Error notifying team of content rejection"));
 
-    return res.json(updatedPost);
+    return res.json(publicPost(updatedPost));
   } catch (err) {
     logger.error({ err }, "[publicCalendar] Error rejecting post");
     return res.status(500).json({ error: "Internal server error" });
@@ -258,7 +266,13 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
     const queryToken = getQueryParam(req.query.token);
-    const { subject, category, description, priority, attachmentUrl } = req.body as {
+    const {
+      subject: rawSubject,
+      category: rawCategory,
+      description: rawDescription,
+      priority: rawPriority,
+      attachmentUrl: rawAttachmentUrl,
+    } = (req.body || {}) as {
       subject?: string;
       category?: string;
       description?: string;
@@ -280,6 +294,18 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
 
     if (!post) {
       return res.status(404).json({ error: "Content item not found" });
+    }
+
+    if (INTERNAL_ONLY_STATUSES.includes(String(post.status || "").toUpperCase())) {
+      return res.status(409).json({ error: "This item is not ready for client review" });
+    }
+    const subject = clip(rawSubject, 200);
+    const description = clip(rawDescription, 2000);
+    const category = clip(rawCategory, 50);
+    const priority = clip(rawPriority, 20).toUpperCase();
+    const attachmentUrl = rawAttachmentUrl ? safeHttpUrl(rawAttachmentUrl) : null;
+    if (rawAttachmentUrl && !attachmentUrl) {
+      return res.status(400).json({ error: "attachmentUrl must be a valid http(s) URL" });
     }
 
     const commentText = `[CLIENT REVISION REQUEST - ${category ? category.toUpperCase() : "GENERAL"} - ${priority || "NORMAL"}]\nSubject: ${subject || "Revision Requested"}\nDescription: ${description || "No details provided"}${attachmentUrl ? `\nAttachment: ${attachmentUrl}` : ""}`;
@@ -348,7 +374,7 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
       referenceType: "CONTENT",
     }).catch((err) => notificationLogger.error({ err }, "Error notifying team of change request"));
 
-    return res.json(updatedPost);
+    return res.json(publicPost(updatedPost));
   } catch (err) {
     logger.error({ err }, "[publicCalendar] Error requesting changes");
     return res.status(500).json({ error: "Internal server error" });
@@ -360,7 +386,7 @@ router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/cont
   try {
     const shareToken = getParam(req.params.shareToken);
     const queryToken = getQueryParam(req.query.token);
-    const { title, description, platform, contentType, category } = req.body as {
+    const { title, description, platform, contentType, category } = (req.body || {}) as {
       title?: string;
       description?: string;
       platform?: string;
@@ -368,7 +394,7 @@ router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/cont
       category?: string;
     };
 
-    if (!title || !title.trim()) {
+    if (!title || typeof title !== "string" || !title.trim()) {
       return res.status(400).json({ error: "Idea title is required" });
     }
 
@@ -383,14 +409,14 @@ router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/cont
       .insert(contentPostsTable)
       .values({
         clientId: share.clientId,
-        title: title.trim(),
-        caption: description?.trim() || null,
-        ideation: description?.trim() || null,
+        title: clip(title, 200),
+        caption: clip(description, 2000) || null,
+        ideation: clip(description, 2000) || null,
         status: "IDEA",
         approvalStatus: "PENDING",
-        platform: platform || "INSTAGRAM",
-        contentType: contentType || "POST",
-        format: category || "CLIENT_IDEA",
+        platform: CLIENT_PLATFORMS.includes(String(platform).toUpperCase()) ? String(platform).toUpperCase() : "INSTAGRAM",
+        contentType: CLIENT_CONTENT_TYPES.includes(String(contentType).toUpperCase()) ? String(contentType).toUpperCase() : "POST",
+        format: clip(category, 50) || "CLIENT_IDEA",
       })
       .returning();
 
@@ -408,7 +434,7 @@ router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/cont
       referenceType: "CONTENT",
     }).catch((err) => notificationLogger.error({ err }, "Error notifying team of content idea"));
 
-    return res.status(201).json(newPost);
+    return res.status(201).json(publicPost(newPost));
   } catch (err) {
     logger.error({ err }, "[publicCalendar] Error submitting idea");
     return res.status(500).json({ error: "Internal server error" });
@@ -446,8 +472,8 @@ router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:share
     const newComment = {
       id: crypto.randomUUID(),
       userId: null,
-      authorName: authorName || "Client Reviewer",
-      comment: comment.trim(),
+      authorName: clip(authorName, 80) || "Client Reviewer",
+      comment: comment.trim().slice(0, 2000),
       timestampSec: timestampSec !== undefined && timestampSec !== null ? Number(timestampSec) : null,
       frameCoordX: frameCoordX !== undefined && frameCoordX !== null ? Number(frameCoordX) : null,
       frameCoordY: frameCoordY !== undefined && frameCoordY !== null ? Number(frameCoordY) : null,
@@ -472,46 +498,82 @@ router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:share
 // ─── Public Client Portal (Deliverables, Content, Projects, Invoices) ───
 router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
   try {
-    const token = req.params.token as string;
+    const token = String(req.params.token || "").trim();
+    if (!token || token.length > 128) {
+      return res.status(404).json({ error: "Client portal not found or expired token" });
+    }
     const [client] = await db
       .select()
       .from(clientsTable)
-      .where(eq(clientsTable.portalToken, token));
+      .where(and(eq(clientsTable.portalToken, token), isNull(clientsTable.deletedAt)));
 
     if (!client) {
       return res.status(404).json({ error: "Client portal not found or expired token" });
     }
+    if (client.portalTokenExpiresAt && new Date(client.portalTokenExpiresAt) < new Date()) {
+      return res.status(410).json({ error: "This portal link has expired. Please ask your account manager for a new one." });
+    }
 
-    // 1. Content posts
-    const posts = await db
+    // 1. Content posts (client-safe projection; internal production stages hidden)
+    const allPosts = await db
       .select()
       .from(contentPostsTable)
       .where(eq(contentPostsTable.clientId, client.id))
       .orderBy(asc(contentPostsTable.scheduledAt));
+    const posts = allPosts
+      .filter((p) => !INTERNAL_ONLY_STATUSES.includes(String(p.status || "").toUpperCase()))
+      .map(publicPost);
 
-    // 2. Projects & Milestones
-    const projects = await db
+    // 2. Projects & Milestones (allow-listed columns only)
+    const projectRows = await db
       .select()
       .from(projectsTable)
       .where(eq(projectsTable.clientId, client.id))
       .orderBy(desc(projectsTable.createdAt));
+    const projects = projectRows.map((p) => ({
+      id: p.id,
+      name: p.name,
+      status: p.status,
+      description: p.description,
+      startDate: p.startDate,
+      dueDate: p.dueDate,
+      completionPercentage: p.completionPercentage,
+    }));
 
     const projectIds = projects.map(p => p.id);
     let milestones: any[] = [];
     if (projectIds.length > 0) {
-      milestones = await db
+      const milestoneRows = await db
         .select()
         .from(projectMilestonesTable)
         .where(inArray(projectMilestonesTable.projectId, projectIds))
         .orderBy(asc(projectMilestonesTable.orderIndex));
+      milestones = milestoneRows.map((m) => ({
+        id: m.id,
+        projectId: m.projectId,
+        title: m.title,
+        description: m.description,
+        status: m.status,
+        dueDate: m.dueDate,
+        completedAt: m.completedAt,
+      }));
     }
 
     // 3. Proposals
-    const proposals = await db
+    const proposalRows = await db
       .select()
       .from(proposalsTable)
       .where(eq(proposalsTable.clientId, client.id))
       .orderBy(desc(proposalsTable.createdAt));
+    const proposals = proposalRows.map((p) => ({
+      id: p.id,
+      title: p.title,
+      status: p.status,
+      value: p.value,
+      validUntil: p.validUntil,
+      signedAt: p.signedAt,
+      createdAt: p.createdAt,
+    }));
 
     // 4. Invoices
     const invoices = await db
@@ -532,6 +594,8 @@ router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
       .where(eq(invoicesTable.clientId, client.id))
       .orderBy(desc(invoicesTable.createdAt));
 
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Cache-Control", "no-store");
     return res.json({
       client: {
         id: client.id,
@@ -557,15 +621,24 @@ router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
 });
 
 // ─── Public Interactive Web Proposal & E-Signature ───────────────
+// Proposals are addressed ONLY by their random share token (never by the database id).
+const SIGNABLE_PROPOSAL_STATUSES = ["DRAFT", "SENT"];
+
+async function findProposalByShareToken(rawToken: unknown) {
+  const token = String(rawToken || "").trim();
+  if (!token || token.length > 128) return null;
+  const [proposal] = await db
+    .select()
+    .from(proposalsTable)
+    .where(and(eq(proposalsTable.shareToken, token), isNull(proposalsTable.deletedAt)));
+  return proposal || null;
+}
+
 router.get(["/proposals/:token", "/proposal/:token"], async (req, res) => {
   try {
-    const token = req.params.token as string;
-    const [proposal] = await db
-      .select()
-      .from(proposalsTable)
-      .where(or(eq(proposalsTable.shareToken, token), eq(proposalsTable.id, token)));
+    const proposal = await findProposalByShareToken(req.params.token);
 
-    if (!proposal) {
+    if (!proposal || proposal.status === "REVOKED") {
       return res.status(404).json({ error: "Proposal not found or link expired" });
     }
 
@@ -575,8 +648,19 @@ router.get(["/proposals/:token", "/proposal/:token"], async (req, res) => {
       client = c || null;
     }
 
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Cache-Control", "no-store");
     return res.json({
-      ...proposal,
+      id: proposal.id,
+      title: proposal.title,
+      status: proposal.status,
+      template: proposal.template,
+      value: proposal.value,
+      validUntil: proposal.validUntil,
+      scope: proposal.scope,
+      deliverables: proposal.deliverables,
+      timeline: proposal.timeline,
+      createdAt: proposal.createdAt,
       clientName: client?.companyName || "Client",
       pricingTiers: proposal.pricingTiers || [],
       optionalAddOns: proposal.optionalAddOns || [],
@@ -593,59 +677,84 @@ router.get(["/proposals/:token", "/proposal/:token"], async (req, res) => {
 
 router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, res) => {
   try {
-    const token = req.params.token as string;
     const { signatureName, selectedTierId, selectedAddOnIds = [] } = req.body || {};
 
     if (!signatureName || typeof signatureName !== "string" || !signatureName.trim()) {
       return res.status(400).json({ error: "Full signature name is required to accept" });
     }
+    const signer = signatureName.trim().slice(0, 120);
 
-    const [proposal] = await db
-      .select()
-      .from(proposalsTable)
-      .where(or(eq(proposalsTable.shareToken, token), eq(proposalsTable.id, token)));
-
-    if (!proposal) {
+    const proposal = await findProposalByShareToken(req.params.token);
+    if (!proposal || proposal.status === "REVOKED") {
       return res.status(404).json({ error: "Proposal not found" });
     }
+    if (proposal.signedAt || !SIGNABLE_PROPOSAL_STATUSES.includes(String(proposal.status || "DRAFT"))) {
+      return res.status(409).json({ error: "This proposal has already been signed or is no longer open for signature" });
+    }
+
+    // The chosen tier / add-ons must exist on this proposal.
+    const tiers = Array.isArray(proposal.pricingTiers) ? proposal.pricingTiers : [];
+    const addOns = Array.isArray(proposal.optionalAddOns) ? proposal.optionalAddOns : [];
+    if (selectedTierId && !tiers.some((t) => t.id === selectedTierId)) {
+      return res.status(400).json({ error: "Unknown pricing tier" });
+    }
+    const addOnIds = (Array.isArray(selectedAddOnIds) ? selectedAddOnIds : []).filter(
+      (id: unknown): id is string => typeof id === "string" && addOns.some((a) => a.id === id),
+    );
 
     const now = new Date();
 
+    // Atomic: only one request can move the proposal from open to signed.
     const [updated] = await db
       .update(proposalsTable)
       .set({
         status: "APPROVED",
-        signatureName: signatureName.trim(),
+        signatureName: signer,
         signedAt: now,
         selectedTierId: selectedTierId || proposal.selectedTierId,
-        selectedAddOnIds: Array.isArray(selectedAddOnIds) ? selectedAddOnIds : [],
+        selectedAddOnIds: addOnIds,
         updatedAt: now,
       })
-      .where(eq(proposalsTable.id, proposal.id))
+      .where(and(eq(proposalsTable.id, proposal.id), isNull(proposalsTable.signedAt), inArray(proposalsTable.status, SIGNABLE_PROPOSAL_STATUSES)))
       .returning();
 
-    // Auto-create draft quotation for accounting
+    if (!updated) {
+      return res.status(409).json({ error: "This proposal has already been signed or is no longer open for signature" });
+    }
+
+    // Auto-create the quotation once, only when the proposal carries a real value (no invented amounts).
     try {
-      const qNum = `Q-${Date.now().toString().slice(-6)}`;
-      const totalAmount = Number(proposal.value) || 50000;
-      await db.insert(quotationsTable).values({
-        number: qNum,
-        clientId: proposal.clientId,
-        clientName: "Client",
-        quotationDate: now.toISOString().split("T")[0],
-        status: "APPROVED",
-        currency: "INR",
-        subtotal: totalAmount,
-        taxAmount: Math.round(totalAmount * 0.18),
-        total: Math.round(totalAmount * 1.18),
-        notes: `Auto-generated quotation from approved interactive proposal "${proposal.title}" signed by ${signatureName.trim()}.`,
-      });
-    } catch (_) {}
+      const totalAmount = Number(proposal.value);
+      if (Number.isFinite(totalAmount) && totalAmount > 0) {
+        let clientName = "Client";
+        if (proposal.clientId) {
+          const [c] = await db.select({ companyName: clientsTable.companyName }).from(clientsTable).where(eq(clientsTable.id, proposal.clientId));
+          clientName = c?.companyName || clientName;
+        }
+        const qNum = `Q-${Date.now().toString().slice(-6)}`;
+        await db.insert(quotationsTable).values({
+          number: qNum,
+          clientId: proposal.clientId,
+          clientName,
+          quotationDate: now.toISOString().split("T")[0],
+          status: "APPROVED",
+          currency: "INR",
+          subtotal: totalAmount,
+          taxAmount: Math.round(totalAmount * 0.18),
+          total: Math.round(totalAmount * 1.18),
+          notes: `Auto-generated quotation from approved interactive proposal "${proposal.title}" signed by ${signer}.`,
+        });
+      } else {
+        logger.warn({ proposalId: proposal.id }, "Proposal signed without a value; no quotation was auto-created");
+      }
+    } catch (qErr) {
+      logger.warn({ qErr, proposalId: proposal.id }, "Failed to auto-create quotation for signed proposal");
+    }
 
     // Notify agency team
     NotificationService.notifyAdminsAndManagers({
       title: "🎉 Proposal Accepted & Digitally Signed!",
-      message: `"${proposal.title}" was approved & signed by ${signatureName.trim()}.`,
+      message: `"${proposal.title}" was approved & signed by ${signer}.`,
       type: "FINANCE",
       priority: "URGENT",
       actionUrl: `/proposals`,
@@ -653,7 +762,19 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
       referenceType: "PROPOSAL",
     }).catch(() => {});
 
-    return res.json({ success: true, message: "Proposal accepted and signed successfully", proposal: updated });
+    return res.json({
+      success: true,
+      message: "Proposal accepted and signed successfully",
+      proposal: {
+        id: updated.id,
+        title: updated.title,
+        status: updated.status,
+        signatureName: updated.signatureName,
+        signedAt: updated.signedAt,
+        selectedTierId: updated.selectedTierId,
+        selectedAddOnIds: updated.selectedAddOnIds,
+      },
+    });
   } catch (err) {
     logger.error({ err }, "[publicProposal] Error accepting proposal");
     return res.status(500).json({ error: "Internal server error" });
@@ -661,4 +782,3 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
 });
 
 export default router;
-

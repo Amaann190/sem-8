@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { activityLogsTable } from "@workspace/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { assertClientAccess } from "../lib/clientAccess";
 
 const router = Router();
 
@@ -14,6 +15,7 @@ router.get("/clients/:clientId/activity", requirePermission("clients.view"), asy
   if (!isValidUUID(clientId)) {
     throw createError("Invalid clientId format", 400);
   }
+  await assertClientAccess(req, clientId);
   const rows = await db
     .select()
     .from(activityLogsTable)
@@ -28,6 +30,7 @@ router.post("/clients/:clientId/activity", requirePermission("clients.edit"), as
   if (!isValidUUID(clientId)) {
     throw createError("Invalid clientId format", 400);
   }
+  await assertClientAccess(req, clientId);
   const { type, title, description, metadata } = req.body as {
     type: string;
     title: string;
@@ -58,9 +61,11 @@ router.delete("/clients/:clientId/activity/:id", requirePermission("clients.edit
   if (!isValidUUID(id)) {
     throw createError("Invalid activity log ID format", 400);
   }
+  await assertClientAccess(req, clientId);
+  // Scope the delete to the client in the URL so ids from other clients cannot be removed.
   await db
     .delete(activityLogsTable)
-    .where(eq(activityLogsTable.id, id));
+    .where(and(eq(activityLogsTable.id, id), eq(activityLogsTable.clientId, clientId)));
   return res.status(204).send();
 }));
 

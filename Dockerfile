@@ -1,36 +1,48 @@
-# --- Production Dockerfile for AgencyOS ---
-FROM node:20-alpine AS builder
+# syntax=docker/dockerfile:1
+# AgencyOS production image. Build: docker build -t agency-os .
+# Run:   docker run -p 3000:3000 --env-file .env -v agencyos-data:/data agency-os
 
+# ---- build stage: full install, typed libs, bundle API + web ----
+FROM node:22-alpine AS builder
 WORKDIR /app
 
-# Install pnpm
-RUN npm install -g pnpm
+# Install first (cacheable layer): manifests only
+COPY package.json package-lock.json .npmrc ./
+COPY artifacts/agency-os/package.json artifacts/agency-os/package.json
+COPY artifacts/api-server/package.json artifacts/api-server/package.json
+COPY lib/api-client-react/package.json lib/api-client-react/package.json
+COPY lib/api-zod/package.json lib/api-zod/package.json
+COPY lib/db/package.json lib/db/package.json
+RUN npm ci
 
-# Copy package manifests and workspace configuration
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json tsconfig.json ./
+COPY tsconfig.base.json tsconfig.json ./
 COPY artifacts ./artifacts
 COPY lib ./lib
+RUN npm run build
 
-# Install all dependencies and build monorepo packages
-RUN pnpm install --frozen-lockfile
-RUN pnpm run build
-
-# --- Production Runner ---
-FROM node:20-alpine AS runner
-
+# ---- runtime stage ----
+# The API bundle (dist/index.mjs, built by artifacts/api-server/build.mjs) inlines all of its
+# dependencies and the pino worker files sit next to it, so no node_modules are needed at runtime.
+# If you ever mark a package as `external` in build.mjs, run `npm ci --omit=dev` here instead.
+FROM node:22-alpine AS runner
 WORKDIR /app
 
-ENV NODE_ENV=production
-ENV SERVE_STATIC=true
-ENV PORT=3000
+ENV NODE_ENV=production \
+    SERVE_STATIC=true \
+    PORT=3000 \
+    UPLOADS_DIR=/data/uploads \
+    LOG_DIRECTORY=/data/logs
 
-# Copy runtime assets and production dependencies
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/artifacts/agency-os/public/templates ./dist/public/templates
+COPY --from=builder --chown=node:node /app/dist ./dist
 
+# Writable state (uploads, logs) lives on a volume owned by the non-root user
+RUN mkdir -p /data/uploads /data/logs && chown -R node:node /data
+VOLUME ["/data"]
+
+USER node
 EXPOSE 3000
 
-CMD ["node", "dist/index.mjs"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
+CMD ["node", "--enable-source-maps", "dist/index.mjs"]

@@ -182,27 +182,28 @@ export class RotatingLogManager {
   }
 }
 
-export const logManager = new RotatingLogManager();
+// Production (Render, Docker, Vercel...) logs to stdout only: the platform collects it and the
+// container filesystem is ephemeral. Rotating log files are a development convenience.
+export const logManager: RotatingLogManager | null = isProduction ? null : new RotatingLogManager();
 
-const fileDestination = {
-  write(chunk: string) {
-    logManager.writeLogLine(chunk);
-  },
-};
+const streams: pino.StreamEntry[] = [];
 
-const streams: pino.StreamEntry[] = [
-  { stream: fileDestination },
-];
-
-if (!isProduction) {
+if (isProduction) {
+  streams.push({ stream: process.stdout });
+} else {
+  streams.push({
+    stream: {
+      write(chunk: string) {
+        logManager?.writeLogLine(chunk);
+      },
+    },
+  });
   streams.push({
     stream: pino.transport({
       target: "pino-pretty",
       options: { colorize: true },
     }),
   });
-} else {
-  streams.push({ stream: process.stdout });
 }
 
 export const logger = pino(

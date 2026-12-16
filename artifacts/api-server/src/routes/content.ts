@@ -17,7 +17,9 @@ import { eq, and, sql, desc, inArray } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID, isPastDate } from "../lib/validation";
-import { requirePermission, requireAnyPermission } from "../middleware/auth";
+import { requirePermission, requireAnyPermission, isManagerRole } from "../middleware/auth";
+import { assertClientAccess, accessibleClientIds } from "../lib/clientAccess";
+import { escapeHtml, findUnsafeLinkField, sendSandboxedHtml } from "../lib/htmlSafety";
 import { logger } from "../lib/logger";
 import { NotificationService } from "../services/notificationService";
 import {
@@ -34,39 +36,52 @@ export function isManagerOrAdmin(
   userRole?: string | null,
 ): boolean {
   if (isDelegatedAdmin) return true;
-  const normalizedSystem = String(systemRole || "").trim().toUpperCase();
+  // Exact role matching (shared helper): substring matching would promote unrelated roles.
   const normalizedRole = String(userRole || "").trim().toUpperCase();
+  return isManagerRole(systemRole) || normalizedRole === "ADMIN" || normalizedRole === "MANAGER";
+}
 
-  const managerOrAdminRoles = [
-    "SUPER_ADMIN",
-    "ADMIN",
-    "MANAGER",
-    "ACCOUNT_MANAGER",
-    "PROJECT_MANAGER",
-    "HR",
-    "DIRECTOR",
-    "LEAD",
-    "PRODUCTION_COORDINATOR",
-    "PROJECT_COORDINATOR",
-    "COORDINATOR",
-    "PC",
-    "CREATIVE_DIRECTOR",
-    "CONTENT_LEAD",
-    "HEAD_OF_CONTENT",
-    "OPERATIONS",
-    "FOUNDER",
-    "CEO",
-    "COO",
-  ];
+// Fields that carry links and are rendered as href/src in the UI.
+const CONTENT_LINK_FIELDS = [
+  "assetsLink",
+  "referenceUrl",
+  "referenceLinks",
+  "mediaUrls",
+  "mediaFiles",
+  "coverImageUrl",
+  "rawFootageUrl",
+  "trendingAudioUrl",
+] as const;
 
-  return (
-    managerOrAdminRoles.some((r) => normalizedSystem.includes(r)) ||
-    normalizedRole === "ADMIN" ||
-    normalizedRole === "MANAGER"
-  );
+// Approval/publish stamps are written by the server only. They are never accepted from a request body.
+const SERVER_ONLY_CONTENT_FIELDS = [
+  "approvedBy",
+  "approvedAt",
+  "internalApprovedBy",
+  "internalApprovedAt",
+  "verifiedBy",
+  "verifiedAt",
+  "verificationStatus",
+  "publishedBy",
+  "publishedAt",
+  "publishingStatus",
+  "finalUploadedBy",
+  "finalUploadedAt",
+  "deletedAt",
+  "createdBy",
+  "updatedBy",
+] as const;
+
+function stripServerOnlyContentFields(body: Record<string, any>) {
+  for (const key of SERVER_ONLY_CONTENT_FIELDS) delete body[key];
 }
 
 function sanitizeContentPost(body: any, isUpdate = false) {
+  stripServerOnlyContentFields(body);
+  const badLink = findUnsafeLinkField(body, CONTENT_LINK_FIELDS);
+  if (badLink) {
+    throw createError(`${badLink} must contain only http(s) links or uploaded files`, 400, undefined, badLink);
+  }
   return sanitizeAndValidate(body, {
     uuids: ["clientId"],
     textDates: ["scheduledAt", "shootDate", "taskDueDate"],
@@ -303,7 +318,25 @@ router.post("/batch-upload", requirePermission("content.create"), asyncHandler(a
   const userId = (req as any).userId || "system";
   const createdList = [];
 
+  const batchIsManager = isManagerOrAdmin(
+    (req as any).userSystemRole,
+    Boolean((req as any).userIsDelegatedAdmin),
+    (req as any).userRole,
+  );
+  if (posts.length > 100) throw createError("A batch upload may contain at most 100 posts", 400);
+
   for (const item of posts) {
+    if (!item || typeof item !== "object") throw createError("Each post must be an object", 400);
+    const badLink = findUnsafeLinkField(item, CONTENT_LINK_FIELDS);
+    if (badLink) throw createError(`${badLink} must contain only http(s) links or uploaded files`, 400, undefined, badLink);
+    if (item.clientId !== undefined && item.clientId !== null && item.clientId !== "" && !isValidUUID(String(item.clientId))) {
+      throw createError("Invalid clientId format", 400, undefined, "clientId");
+    }
+    // Managers may upload for any client; everyone else only for clients they are assigned to.
+    if (!batchIsManager) {
+      if (!item.clientId) throw createError("clientId is required for batch upload", 400, undefined, "clientId");
+      await assertClientAccess(req, String(item.clientId));
+    }
     const postRecord: any = {
       title: item.title || "Ready Upload Post",
       clientId: item.clientId || null,
@@ -384,13 +417,39 @@ router.post("/batch-approve", requirePermission("content.edit"), asyncHandler(as
 // ─── POST /api/content/:id/handoff (Role & Stage Transitions) ─
 router.post("/:id/handoff", requirePermission("content.edit"), asyncHandler(async (req, res) => {
   const contentId = req.params.id as string;
+  if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
   const { action, payload } = req.body || {};
+  if (!["TO_SHOOTING", "TO_PRODUCTION", "TO_IN_REVIEW", "ROUTE_REVISION"].includes(action)) {
+    throw createError("Unsupported handoff action", 400, undefined, "action");
+  }
+  const badHandoffLink = findUnsafeLinkField(payload, CONTENT_LINK_FIELDS);
+  if (badHandoffLink) {
+    throw createError(`${badHandoffLink} must contain only http(s) links or uploaded files`, 400, undefined, badHandoffLink);
+  }
 
   const [post] = await db.select().from(contentPostsTable).where(eq(contentPostsTable.id, contentId));
   if (!post) throw createError("Content post not found", 404);
 
   const updates: any = {};
   const currentUserId = (req as any).userId;
+
+  // Ownership: a handoff may only be performed by a manager or by someone on this post's pipeline.
+  const handoffIsManager = isManagerOrAdmin(
+    (req as any).userSystemRole,
+    Boolean((req as any).userIsDelegatedAdmin),
+    (req as any).userRole,
+  );
+  const onPipeline = [
+    post.currentOwnerId,
+    post.assigneeId,
+    post.ideationAssignedTo,
+    post.videographerId,
+    post.editorId,
+    post.approverId,
+  ].includes(currentUserId);
+  if (!handoffIsManager && !onPipeline) {
+    throw createError("Forbidden: You are not part of this post's production pipeline", 403);
+  }
 
   if (action === "TO_SHOOTING") {
     // Stage 1 -> Stage 2: Send brief & references to Videographer
@@ -652,6 +711,14 @@ router.post("/ai-script-generate", requirePermission("content.view"), asyncHandl
 router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(async (req, res) => {
   const { date, clientId } = req.query as { date?: string; clientId?: string };
   if (!date) throw createError("Query parameter 'date' (YYYY-MM-DD) is required", 400);
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw createError("Query parameter 'date' must be YYYY-MM-DD", 400, undefined, "date");
+  }
+  if (clientId !== undefined) {
+    if (typeof clientId !== "string") throw createError("Invalid clientId format", 400);
+    await assertClientAccess(req, clientId);
+  }
+  const esc = escapeHtml;
 
   const conditions = [eq(contentPostsTable.shootDate, date)];
   if (clientId) conditions.push(eq(contentPostsTable.clientId, clientId));
@@ -671,21 +738,21 @@ router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(a
 
     const scenesRows = scenes.map((s: any) => `
       <tr>
-        <td style="padding:6px 10px;border:1px solid #e2e8f0;font-weight:700;text-align:center">${s.sceneNo || 1}</td>
-        <td style="padding:6px 10px;border:1px solid #e2e8f0;font-family:monospace;font-size:11px">${s.timecode || "0:00"}</td>
-        <td style="padding:6px 10px;border:1px solid #e2e8f0">${s.visualDirection || "—"}</td>
-        <td style="padding:6px 10px;border:1px solid #e2e8f0">${s.spokenAudio || "—"}</td>
-        <td style="padding:6px 10px;border:1px solid #e2e8f0;font-weight:600;color:#6366f1">${s.onScreenText || "—"}</td>
+        <td style="padding:6px 10px;border:1px solid #e2e8f0;font-weight:700;text-align:center">${esc(s.sceneNo || 1)}</td>
+        <td style="padding:6px 10px;border:1px solid #e2e8f0;font-family:monospace;font-size:11px">${esc(s.timecode || "0:00")}</td>
+        <td style="padding:6px 10px;border:1px solid #e2e8f0">${esc(s.visualDirection || "—")}</td>
+        <td style="padding:6px 10px;border:1px solid #e2e8f0">${esc(s.spokenAudio || "—")}</td>
+        <td style="padding:6px 10px;border:1px solid #e2e8f0;font-weight:600;color:#6366f1">${esc(s.onScreenText || "—")}</td>
       </tr>
     `).join("");
 
     const shotsRows = shots.map((sh: any) => `
       <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-bottom:1px solid #f1f5f9;font-size:11.5px">
         <div>
-          <span style="font-weight:700;margin-right:8px">[ ] Shot ${sh.shotNumber}:</span>
-          <span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#f3f4f6;font-size:10px;font-weight:600;margin-right:6px">${sh.framing}</span>
-          <span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#eef2ff;color:#4f46e5;font-size:10px;font-weight:600;margin-right:8px">${sh.cameraMovement}</span>
-          <span>${sh.description}</span>
+          <span style="font-weight:700;margin-right:8px">[ ] Shot ${esc(sh.shotNumber)}:</span>
+          <span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#f3f4f6;font-size:10px;font-weight:600;margin-right:6px">${esc(sh.framing)}</span>
+          <span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#eef2ff;color:#4f46e5;font-size:10px;font-weight:600;margin-right:8px">${esc(sh.cameraMovement)}</span>
+          <span>${esc(sh.description)}</span>
         </div>
         <div style="font-family:monospace;color:#64748b;font-size:11px">Best Take: ________</div>
       </div>
@@ -696,15 +763,15 @@ router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(a
         <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #6366f1;padding-bottom:8px;margin-bottom:12px">
           <div>
             <span style="background:#6366f1;color:#ffffff;font-size:11px;font-weight:800;padding:2px 8px;border-radius:4px;margin-right:8px">POST #${idx+1}</span>
-            <strong style="font-size:15px;color:#0f172a">${p.title || "Social Post"}</strong>
-            <span style="color:#64748b;font-size:12px;margin-left:8px">(${p.format || p.contentType || "Reel"})</span>
+            <strong style="font-size:15px;color:#0f172a">${esc(p.title || "Social Post")}</strong>
+            <span style="color:#64748b;font-size:12px;margin-left:8px">(${esc(p.format || p.contentType || "Reel")})</span>
           </div>
-          <div style="font-size:11px;color:#64748b">Location: <strong>${p.shootLocation || "Studio"}</strong> | Time: <strong>${p.shootTimeSlot || "Morning"}</strong></div>
+          <div style="font-size:11px;color:#64748b">Location: <strong>${esc(p.shootLocation || "Studio")}</strong> | Time: <strong>${esc(p.shootTimeSlot || "Morning")}</strong></div>
         </div>
 
         ${p.conceptHook ? `
           <div style="background:#f8fafc;border-left:4px solid #f59e0b;padding:8px 12px;margin-bottom:12px;font-size:12px">
-            <strong style="color:#d97706">Visual & Verbal Hook:</strong> ${p.conceptHook}
+            <strong style="color:#d97706">Visual & Verbal Hook:</strong> ${esc(p.conceptHook)}
           </div>
         ` : ""}
 
@@ -741,7 +808,7 @@ router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(a
     <html>
     <head>
       <meta charset="utf-8" />
-      <title>Shoot Call Sheet — ${date}</title>
+      <title>Shoot Call Sheet — ${esc(date)}</title>
       <style>
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; margin: 24px; }
         @media print { body { margin: 12px; } }
@@ -751,7 +818,7 @@ router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(a
       <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #0f172a;padding-bottom:12px;margin-bottom:20px">
         <div>
           <h1 style="margin:0;font-size:24px;font-weight:900;letter-spacing:-0.5px">SHOOT DAY CALL SHEET</h1>
-          <p style="margin:4px 0 0 0;color:#64748b;font-size:13px">Client: <strong>${clientName}</strong> | Scheduled Date: <strong>${date}</strong></p>
+          <p style="margin:4px 0 0 0;color:#64748b;font-size:13px">Client: <strong>${esc(clientName)}</strong> | Scheduled Date: <strong>${esc(date)}</strong></p>
         </div>
         <div style="text-align:right">
           <div style="font-size:20px;font-weight:800;color:#6366f1">${posts.length} Posts to Shoot</div>
@@ -770,13 +837,13 @@ router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(a
     </html>
   `;
 
-  res.setHeader("Content-Type", "text/html");
-  return res.send(fullHtml);
+  return sendSandboxedHtml(res, fullHtml);
 }));
 
 // ─── PATCH /api/content/:id ───────────────────────────────────
 router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req, res) => {
   const contentId = req.params.id as string;
+  if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeContentPost(body, true);
 
@@ -802,6 +869,13 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
 
   if (!existing) {
     throw createError("Not found", 404);
+  }
+
+  // Approval-stamp and ownership fields are not editable by non-managers (set by the workflow endpoints).
+  if (!isManager) {
+    for (const key of ["publisherId", "approvalStatus", "internalApprovalStatus", "approverId", "linkedTaskId", "isFastTrack", "rejectionNote"]) {
+      delete (sanitized as any)[key];
+    }
   }
 
   // Strict rule: Other than a manager or administrator, no one can assign or unassign team members or edit post specs
@@ -1279,6 +1353,7 @@ router.post("/shares", requirePermission("content.create"), asyncHandler(async (
     uuids: ["clientId"],
     dates: ["expiresAt"],
   });
+  await assertClientAccess(req, sanitized.clientId);
 
   const { randomUUID } = await import("crypto");
 
@@ -1325,15 +1400,46 @@ router.post("/shares", requirePermission("content.create"), asyncHandler(async (
 
 router.get("/shares", requirePermission("content.view"), asyncHandler(async (req, res) => {
   const { clientId } = req.query;
+  if (clientId !== undefined) {
+    if (typeof clientId !== "string") throw createError("Invalid clientId format", 400);
+    await assertClientAccess(req, clientId);
+  }
+  const allowedClients = await accessibleClientIds(req);
+  const shareScope = [];
+  if (clientId) shareScope.push(eq(clientCalendarSharesTable.clientId, clientId as string));
+  if (allowedClients) {
+    if (allowedClients.length === 0) return res.json([]);
+    shareScope.push(inArray(clientCalendarSharesTable.clientId, allowedClients));
+  }
   const shares = await db
     .select()
     .from(clientCalendarSharesTable)
-    .where(clientId ? eq(clientCalendarSharesTable.clientId, clientId as string) : undefined);
-  return res.json(shares);
+    .where(shareScope.length ? and(...shareScope) : undefined);
+  // The share token is a credential: only managers see it. Everyone else gets metadata only.
+  const canSeeTokens = isManagerOrAdmin(
+    (req as any).userSystemRole,
+    Boolean((req as any).userIsDelegatedAdmin),
+    (req as any).userRole,
+  );
+  return res.json(shares.map((share) => {
+    if (canSeeTokens) return share;
+    const { shareToken: _token, ...metadata } = share as Record<string, unknown>;
+    return metadata;
+  }));
 }));
+
+// Loads a share link and verifies the caller may manage the client it belongs to.
+async function loadShareForManagement(req: any, id: string) {
+  if (!isValidUUID(id)) throw createError("Invalid share ID format", 400);
+  const [share] = await db.select().from(clientCalendarSharesTable).where(eq(clientCalendarSharesTable.id, id));
+  if (!share) throw createError("Share link not found", 404);
+  await assertClientAccess(req, share.clientId);
+  return share;
+}
 
 router.post("/shares/:id/regenerate", requirePermission("content.create"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
+  await loadShareForManagement(req, id);
   const { randomUUID } = await import("crypto");
   const newShareToken = randomUUID();
 
@@ -1352,11 +1458,16 @@ router.post("/shares/:id/regenerate", requirePermission("content.create"), async
 
 router.patch("/shares/:id", requirePermission("content.edit"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
-  const { label, expiresAt, isRevoked } = req.body;
+  await loadShareForManagement(req, id);
+  const { label, expiresAt, isRevoked } = req.body ?? {};
 
   const updateData: any = {};
-  if (label !== undefined) updateData.label = label;
-  if (expiresAt !== undefined) updateData.expiresAt = expiresAt ? new Date(expiresAt) : null;
+  if (label !== undefined) updateData.label = label === null ? null : String(label).slice(0, 200);
+  if (expiresAt !== undefined) {
+    const expiry = expiresAt ? new Date(expiresAt) : null;
+    if (expiry && isNaN(expiry.getTime())) throw createError("Invalid expiresAt", 400);
+    updateData.expiresAt = expiry;
+  }
   if (isRevoked !== undefined) updateData.isRevoked = String(isRevoked);
 
   const [updated] = await db
@@ -1371,6 +1482,7 @@ router.patch("/shares/:id", requirePermission("content.edit"), asyncHandler(asyn
 
 router.delete("/shares/:id", requirePermission("content.delete"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
+  await loadShareForManagement(req, id);
   await db.delete(clientCalendarSharesTable).where(eq(clientCalendarSharesTable.id, id));
   return res.status(204).send();
 }));
@@ -1610,7 +1722,7 @@ router.post("/:id/publish", requireAnyPermission("publishing.publish", "publishi
   return res.json(updated);
 }));
 
-router.post("/:id/verify-publication", requireAnyPermission("content.edit", "publishing.manage", "approvals.approve"), asyncHandler(async (req, res) => {
+router.post("/:id/verify-publication", requireAnyPermission("publishing.manage", "approvals.approve"), asyncHandler(async (req, res) => {
   const postId = req.params.id as string;
   if (!isValidUUID(postId)) throw createError("Invalid content ID format", 400);
 
@@ -1619,6 +1731,11 @@ router.post("/:id/verify-publication", requireAnyPermission("content.edit", "pub
   if (!post) throw createError("Content post not found", 404);
   if (post.publishingStatus !== "PUBLISHED" || (!post.publishedUrl && !post.platformPostId)) {
     throw createError("Cannot verify: post is not published with a live URL/identifier", 400);
+  }
+  // Four-eyes rule: whoever reported the publication cannot verify it. Only a root (SUPER_ADMIN, e.g. a
+  // solo founder) may verify their own report.
+  if (post.publishedBy && post.publishedBy === actorId && (req as any).userSystemRole !== "SUPER_ADMIN") {
+    throw createError("Forbidden: You cannot verify a publication you reported yourself", 403);
   }
 
   const [updated] = await db
@@ -1639,8 +1756,8 @@ router.post("/:id/verify-publication", requireAnyPermission("content.edit", "pub
 router.post("/auto-assign-month", requirePermission("content.edit"), asyncHandler(async (req, res) => {
   const actorId = (req as any).userId;
   const userRole = (req as any).userRole;
-  const systemRole = (req as any).systemRole;
-  const isDelegatedAdmin = (req as any).isDelegatedAdmin;
+  const systemRole = (req as any).userSystemRole;
+  const isDelegatedAdmin = Boolean((req as any).userIsDelegatedAdmin);
   if (!isManagerOrAdmin(systemRole, isDelegatedAdmin, userRole)) {
     throw createError("Forbidden: Only managers or admins can auto-assign content calendar tasks", 403);
   }

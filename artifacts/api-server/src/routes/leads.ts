@@ -13,15 +13,17 @@ import {
 import { and, eq, sql, desc } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { sanitizeAndValidate } from "../lib/validation";
+import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { canManageEnabledSection, requirePermission } from "../middleware/auth";
 import { NotificationService } from "../services/notificationService";
+import { loadAccessibleLead, PROTECTED_LEAD_FIELDS } from "../lib/leadAccess";
 
 const router = Router();
 
 const STAGES = ["LEAD", "CONTACTED", "DEMO_GIVEN", "PROPOSAL_SENT", "NEGOTIATION", "WON", "LOST"];
 
 function sanitizeLead(body: any, isUpdate = false) {
+  for (const key of PROTECTED_LEAD_FIELDS) delete body[key];
   if (!isUpdate && (!body.title || typeof body.title !== "string" || body.title.trim() === "")) {
     throw createError("Lead title is required", 400);
   }
@@ -109,6 +111,7 @@ router.patch("/:id", requirePermission("sales.edit"), asyncHandler(async (req, r
     "sales",
     (req as any).userConfiguredModules,
   );
+  if (!isValidUUID(req.params.id as string)) throw createError("Invalid lead ID format", 400);
   if (!canManageWorkspace) {
     const [ownedLead] = await db.select({ id: leadsTable.id })
       .from(leadsTable)
@@ -182,8 +185,7 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
   const leadId = req.params.id as string;
   const requesterId = (req as any).userId;
 
-  const [lead] = await db.select().from(leadsTable).where(eq(leadsTable.id, leadId));
-  if (!lead) throw createError("Lead not found", 404);
+  const lead = await loadAccessibleLead(req, leadId);
 
   const {
     createClient = true,
@@ -219,9 +221,10 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
       category: "RETAINER",
       status: "ACTIVE",
       monthlyRetainer: retainerAmount,
-      assignedTo: (lead as any).assignedTo || requesterId || null,
+      assignedTo: requesterId || null,
       notes: lead.notes ? `Converted from Lead: ${lead.title}\n\n${lead.notes}` : `Converted from Lead: ${lead.title}`,
       portalToken,
+      portalTokenExpiresAt: new Date(Date.now() + Math.max(1, parseInt(process.env.PORTAL_TOKEN_TTL_DAYS || "90", 10) || 90) * 86400000),
       deliverableQuotas: [
         { type: "REEL", label: "Reels / Shorts", monthlyQuota: 12 },
         { type: "CAROUSEL", label: "Carousels", monthlyQuota: 8 },
@@ -249,7 +252,7 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
         description: `Client onboarding project auto-generated upon winning lead "${lead.title}".`,
         startDate: new Date(),
         dueDate: new Date(Date.now() + 30 * 86400000),
-        assignedTo: (lead as any).assignedTo || requesterId || null,
+        assignedTo: requesterId || null,
         createdBy: requesterId,
       }).returning();
 

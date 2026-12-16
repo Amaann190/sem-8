@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
   "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
 const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
@@ -49,7 +50,7 @@ export const STATUS_CONFIG: Record<string, { label: string; variant: "default" |
 };
 
 export function getToken() {
-  return typeof window !== "undefined" ? localStorage.getItem("agency_token") : null;
+  return typeof window !== "undefined" ? getAuthToken() : null;
 }
 
 export function authHeaders(json = false) {

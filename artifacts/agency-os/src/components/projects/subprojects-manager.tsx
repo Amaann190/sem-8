@@ -1,3 +1,5 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -60,7 +62,7 @@ const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
 };
 
 function getAuthHeaders(json = true) {
-  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || localStorage.getItem("auth_token") || "";
+  const token = getAuthToken();
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
   };
@@ -159,6 +161,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
     onError: (err: any) => toast.error(err.message || "Failed to update subproject"),
   });
 
+  const confirmAction = useConfirm();
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
       const res = await fetch(`/api/projects/${projectId}/subprojects/${id}`, {
@@ -322,7 +325,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                           size="icon"
                           variant="ghost"
                           className="h-6 w-6 text-destructive hover:text-destructive"
-                          onClick={() => deleteMutation.mutate(sub.id)}
+                          onClick={async () => { if (await confirmAction({ title: `Delete subproject "${sub.name}"?`, description: "This deletes the subproject.", confirmLabel: "Delete" })) deleteMutation.mutate(sub.id); }}
                           title="Delete Subproject"
                         >
                           <Trash2 className="h-3 w-3" />

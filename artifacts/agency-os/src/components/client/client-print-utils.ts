@@ -1,16 +1,14 @@
+import { openSandboxedHtml } from "@/lib/secure-open";
 import type { ClientData, InvoiceData } from "./client-dashboard-types";
 
 export function printInvoice(inv: InvoiceData, client: ClientData) {
   if (typeof window === "undefined") return;
-  const printWindow = window.open("", "_blank");
-  if (!printWindow) return;
-  printWindow.document.write(`
+  openSandboxedHtml(`
     <html>
       <head>
         <title>Invoice: ${inv.number}</title>
         <style>
-          @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-          body { font-family: 'Inter', sans-serif; padding: 50px; color: #1e293b; line-height: 1.6; background-color: #ffffff; }
+          body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; padding: 50px; color: #1e293b; line-height: 1.6; background-color: #ffffff; }
           .invoice-container { max-width: 800px; margin: 0 auto; }
           .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #6366f1; padding-bottom: 25px; margin-bottom: 35px; }
           .brand-title { font-size: 26px; font-weight: 800; color: #4f46e5; margin: 0; letter-spacing: -0.025em; }
@@ -144,9 +142,7 @@ export function printInvoice(inv: InvoiceData, client: ClientData) {
             <p>3. This is a computer-generated tax invoice and requires no physical signature.</p>
           </div>
         </div>
-        <script>window.onload = function() { window.print(); window.close(); }</script>
       </body>
     </html>
-  `);
-  printWindow.document.close();
+  `, "Invoice", { autoPrint: true });
 }

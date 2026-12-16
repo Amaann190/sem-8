@@ -1,3 +1,6 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/App";
 import { SearchBar } from "@/components/common/SearchBar";
@@ -90,7 +93,7 @@ export default function HawanHubPage() {
     query: { enabled: canManageModule(user, "clients") } as any,
   });
 
-  const token = typeof window !== "undefined" ? localStorage.getItem("agency_token") : null;
+  const token = typeof window !== "undefined" ? getAuthToken() : null;
 
   function authHeaders() {
     return { Authorization: `Bearer ${token}` };
@@ -149,6 +152,7 @@ export default function HawanHubPage() {
     }
   }
 
+  const confirmAction = useConfirm();
   async function handleDeleteAccount(id: string) {
     try {
       await fetch(`/api/social-accounts/${id}`, { method: "DELETE", headers: { ...authHeaders(), "Content-Type": "application/json" } });
@@ -364,7 +368,7 @@ export default function HawanHubPage() {
                             <CheckCircle2 className="h-3 w-3 text-emerald-500" /> {acc.handle}
                           </p>
                         ) : acc.profileUrl ? (
-                          <a href={acc.profileUrl} target="_blank" rel="noreferrer" className="text-xs text-primary hover:underline mt-0.5 block truncate max-w-[140px]">
+                          <a href={safeHttpUrl(acc.profileUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline mt-0.5 block truncate max-w-[140px]">
                             {acc.profileUrl}
                           </a>
                         ) : (
@@ -374,7 +378,7 @@ export default function HawanHubPage() {
                     </div>
                     <button
                       className="text-muted-foreground hover:text-destructive transition-colors p-1"
-                      onClick={() => handleDeleteAccount(acc.id)}
+                      onClick={async () => { if (await confirmAction({ title: `Remove ${acc.handle || acc.platform} account?`, description: "This removes the connected social account from the workspace.", confirmLabel: "Remove" })) handleDeleteAccount(acc.id); }}
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

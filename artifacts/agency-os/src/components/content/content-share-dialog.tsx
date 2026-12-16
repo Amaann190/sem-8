@@ -1,3 +1,5 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -36,6 +38,7 @@ export function ContentShareDialog({
   shareMutation,
   refetchShares,
 }: ContentShareDialogProps) {
+  const confirmAction = useConfirm();
   const [shareFormLabel, setShareFormLabel] = useState("");
   const [shareFormExpiry, setShareFormExpiry] = useState("");
   const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
@@ -59,7 +62,7 @@ export function ContentShareDialog({
 
   const getAuthHeaders = (): Record<string, string> => {
     const token = typeof window !== "undefined"
-      ? (localStorage.getItem("agency_token") || localStorage.getItem("token") || localStorage.getItem("auth_token") || "")
+      ? (getAuthToken())
       : "";
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
@@ -206,8 +209,9 @@ export function ContentShareDialog({
           ) : existingShares && existingShares.length > 0 ? (
             <div className="space-y-3 max-h-[360px] overflow-y-auto overflow-x-hidden pr-1 w-full">
               {existingShares.map((share: any) => {
-                const token = share.shareToken || share.id || "";
-                const shareUrl = buildShareUrl(token);
+                // Non-managers do not receive the token; never fall back to the row id.
+                const token: string = share.shareToken || "";
+                const shareUrl = token ? buildShareUrl(token) : "";
                 const isRevoked = share.isRevoked === "true";
 
                 return (
@@ -238,7 +242,7 @@ export function ContentShareDialog({
                     {/* URL display box with break-all to prevent horizontal overflow */}
                     <div className="bg-slate-100/80 dark:bg-slate-900/90 border border-border/70 rounded-lg p-2 sm:p-2.5 w-full min-w-0 overflow-hidden">
                       <p className="text-[11px] sm:text-xs text-muted-foreground font-mono break-all select-all leading-normal">
-                        {shareUrl}
+                        {shareUrl || "Link hidden: only managers can see the share link."}
                       </p>
                     </div>
 
@@ -247,6 +251,7 @@ export function ContentShareDialog({
                       <Button
                         size="sm"
                         variant="outline"
+                        disabled={!shareUrl}
                         onClick={() => {
                           navigator.clipboard.writeText(shareUrl);
                           setCopiedShareId(share.id);
@@ -282,7 +287,7 @@ export function ContentShareDialog({
                       </Button>
 
                       <a
-                        href={shareUrl}
+                        href={shareUrl || undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-8 px-2.5 text-xs gap-1.5 text-primary flex-1 sm:flex-none")}
@@ -294,7 +299,7 @@ export function ContentShareDialog({
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => handleDeleteShare(share.id)}
+                        onClick={async () => { if (await confirmAction({ title: "Delete this share link?", description: "Anyone using the link will lose access.", confirmLabel: "Delete link" })) handleDeleteShare(share.id); }}
                         className="h-8 px-2 text-xs text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
                         title="Delete Share Link"
                       >

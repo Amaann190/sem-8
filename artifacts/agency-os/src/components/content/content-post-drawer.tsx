@@ -1,3 +1,6 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useRef } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Label } from "@/components/ui/label";
@@ -58,6 +61,7 @@ export function ContentPostDrawer({
   setNewComment,
 }: ContentPostDrawerProps) {
   const { user } = useAuth();
+  const confirmAction = useConfirm();
   const isManagerOrAdmin = isManagerOrAdminRole(user);
   const commentInputRef = useRef<HTMLInputElement>(null);
 
@@ -108,7 +112,7 @@ export function ContentPostDrawer({
             {panel.mode === "edit" && isManagerOrAdmin && (
               <Button
                 size="icon" variant="ghost" className="h-8 w-8 text-destructive hover:text-destructive"
-                onClick={() => { if (panel.mode === "edit" && activePost) deleteMutation.mutate({ id: activePost.id }); }}
+                onClick={async () => { if (panel.mode === "edit" && activePost && (await confirmAction({ title: `Delete post${activePost.title ? ` "${activePost.title}"` : ""}?`, description: "This deletes the content post.", confirmLabel: "Delete" }))) deleteMutation.mutate({ id: activePost.id }); }}
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -280,7 +284,7 @@ export function ContentPostDrawer({
                     {revision?.attachmentUrl && (
                       <div className="mt-2 pt-2 border-t border-amber-100 dark:border-amber-900/30 flex items-center gap-1.5 text-primary font-medium">
                         <Paperclip className="h-3.5 w-3.5 shrink-0" />
-                        <a href={revision.attachmentUrl} target="_blank" rel="noopener noreferrer" className="hover:underline truncate max-w-full">
+                        <a href={safeHttpUrl(revision.attachmentUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="hover:underline truncate max-w-full">
                           View Client Attachment
                         </a>
                       </div>
@@ -345,7 +349,7 @@ export function ContentPostDrawer({
                             method: "POST",
                             headers: {
                               "Content-Type": "application/json",
-                              Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}`,
+                              Authorization: `Bearer ${getAuthToken()}`,
                             },
                           });
                           if (!res.ok) {
@@ -650,7 +654,7 @@ export function ContentPostDrawer({
                       formData.append("file", file);
                       try {
                         const token = typeof window !== "undefined"
-                          ? (localStorage.getItem("agency_token") || localStorage.getItem("token") || localStorage.getItem("auth_token") || "")
+                          ? (getAuthToken())
                           : "";
                         const res = await fetch("/api/uploads", {
                           method: "POST",

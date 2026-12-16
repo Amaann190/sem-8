@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -46,7 +47,7 @@ const ENTITY_TYPES = [
 ];
 
 function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+  const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 

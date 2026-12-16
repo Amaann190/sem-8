@@ -7,6 +7,25 @@ import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
 import { NotificationService } from "../services/notificationService";
+import { escapeHtml, safeHttpUrl, sendSandboxedHtml } from "../lib/htmlSafety";
+
+const SHOOT_STATUSES = ["PLANNED", "CONFIRMED", "COMPLETED", "CANCELLED"];
+
+/** Validates the Google Maps link at write time: only absolute http(s) URLs are stored. */
+function validateMapsUrl(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  const url = safeHttpUrl(value);
+  if (!url) throw createError("googleMapsUrl must be a valid http(s) URL", 400, undefined, "googleMapsUrl");
+  return url;
+}
+
+function validateOptionalUuid(value: unknown, field: string): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || !isValidUUID(value)) {
+    throw createError(`Invalid ${field} format`, 400, undefined, field);
+  }
+  return value;
+}
 
 const router = Router();
 
@@ -110,18 +129,19 @@ router.post("/", requirePermission("content.create"), asyncHandler(async (req, r
     throw createError("Shoot date (YYYY-MM-DD) is required", 400);
   }
 
+  const safeMapsUrl = validateMapsUrl(googleMapsUrl);
   const [shoot] = await db
     .insert(shootsTable)
     .values({
       title: title.trim(),
-      clientId: clientId || null,
-      projectId: projectId || null,
+      clientId: validateOptionalUuid(clientId, "clientId"),
+      projectId: validateOptionalUuid(projectId, "projectId"),
       shootDate,
       startTime: startTime || "10:00",
       endTime: endTime || "18:00",
       locationName: locationName || "Studio A",
-      googleMapsUrl: googleMapsUrl || null,
-      status: ["PLANNED", "CONFIRMED", "COMPLETED", "CANCELLED"].includes(status) ? status : "PLANNED",
+      googleMapsUrl: safeMapsUrl,
+      status: SHOOT_STATUSES.includes(status) ? status : "PLANNED",
       crewAssignees: Array.isArray(crewAssignees) ? crewAssignees : [],
       equipmentList: Array.isArray(equipmentList) ? equipmentList : [],
       shotList: Array.isArray(shotList) ? shotList : [],
@@ -170,17 +190,20 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
     callSheetNotes,
   } = req.body || {};
 
+  if (status !== undefined && !SHOOT_STATUSES.includes(status)) {
+    throw createError(`status must be one of: ${SHOOT_STATUSES.join(", ")}`, 400, undefined, "status");
+  }
   const [shoot] = await db
     .update(shootsTable)
     .set({
       ...(title !== undefined && { title }),
-      ...(clientId !== undefined && { clientId }),
-      ...(projectId !== undefined && { projectId }),
+      ...(clientId !== undefined && { clientId: validateOptionalUuid(clientId, "clientId") }),
+      ...(projectId !== undefined && { projectId: validateOptionalUuid(projectId, "projectId") }),
       ...(shootDate !== undefined && { shootDate }),
       ...(startTime !== undefined && { startTime }),
       ...(endTime !== undefined && { endTime }),
       ...(locationName !== undefined && { locationName }),
-      ...(googleMapsUrl !== undefined && { googleMapsUrl }),
+      ...(googleMapsUrl !== undefined && { googleMapsUrl: validateMapsUrl(googleMapsUrl) }),
       ...(status !== undefined && { status }),
       ...(crewAssignees !== undefined && { crewAssignees }),
       ...(equipmentList !== undefined && { equipmentList }),
@@ -241,9 +264,9 @@ router.get("/:id/call-sheet-pdf", requirePermission("content.view"), asyncHandle
   const equipment = Array.isArray(shoot.equipmentList) ? (shoot.equipmentList as string[]) : [];
   const shots = Array.isArray(shoot.shotList) ? (shoot.shotList as any[]) : [];
 
-  function esc(s: any): string {
-    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
+  const esc = escapeHtml;
+  // Legacy rows may hold an unvalidated URL: only ever render an http(s) link.
+  const mapsHref = safeHttpUrl(shoot.googleMapsUrl);
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -270,10 +293,6 @@ router.get("/:id/call-sheet-pdf", requirePermission("content.view"), asyncHandle
   </style>
 </head>
 <body>
-  <div class="no-print" style="margin-bottom: 20px; display: flex; justify-content: flex-end;">
-    <button onclick="window.print()" style="background: #7c3aed; color: #fff; font-weight: 600; border: none; padding: 8px 18px; border-radius: 6px; cursor: pointer;">🖨️ Print Call Sheet</button>
-  </div>
-
   <div class="header">
     <div>
       <div style="font-size: 12px; font-weight: 700; color: #7c3aed; letter-spacing: 0.1em; text-transform: uppercase;">Agency OS • Production Studio</div>
@@ -289,7 +308,7 @@ router.get("/:id/call-sheet-pdf", requirePermission("content.view"), asyncHandle
     <div class="meta-item"><label>Shoot Date</label><span>📅 ${esc(shoot.shootDate)}</span></div>
     <div class="meta-item"><label>Call Time</label><span>⏰ ${esc(shoot.startTime)} – ${esc(shoot.endTime)}</span></div>
     <div class="meta-item"><label>Location</label><span>📍 ${esc(shoot.locationName || "Studio")}</span></div>
-    <div class="meta-item"><label>Map Direction</label><span>${shoot.googleMapsUrl ? `<a href="${esc(shoot.googleMapsUrl)}" target="_blank" style="color: #7c3aed; text-decoration: underline;">Open Google Maps</a>` : "On Site"}</span></div>
+    <div class="meta-item"><label>Map Direction</label><span>${mapsHref ? `<a href="${esc(mapsHref)}" target="_blank" rel="noopener noreferrer" style="color: #7c3aed; text-decoration: underline;">Open Google Maps</a>` : "On Site"}</span></div>
   </div>
 
   <div class="section-title">👥 Crew & Production Cast</div>
@@ -322,8 +341,7 @@ router.get("/:id/call-sheet-pdf", requirePermission("content.view"), asyncHandle
 </body>
 </html>`;
 
-  res.setHeader("Content-Type", "text/html");
-  return res.send(html);
+  return sendSandboxedHtml(res, html);
 }));
 
 export default router;

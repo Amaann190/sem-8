@@ -201,7 +201,8 @@ export function emptyDraft(defaultDate?: string, clientId = "") {
 
 export function buildShareUrl(shareToken: string) {
   const base = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
-  return `${window.location.origin}${base}/?token=${shareToken}`;
+  // Token in the path (not ?token=) so it is not leaked through Referer headers or logs.
+  return `${window.location.origin}${base}/share/content/${encodeURIComponent(shareToken)}`;
 }
 
 export function getPostDateKey(scheduledAt: string | Date | null | undefined): string | null {

@@ -1,3 +1,6 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import React, { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -46,6 +49,7 @@ export function TaskDeliverablesUploader({
   onAttachmentsChange,
   readOnly = false,
 }: TaskDeliverablesUploaderProps) {
+  const confirmAction = useConfirm();
   const [attachments, setAttachments] = useState<TaskAttachmentItem[]>(initialAttachments);
   const [isUploading, setIsUploading] = useState(false);
   const [previewItem, setPreviewItem] = useState<TaskAttachmentItem | null>(null);
@@ -64,7 +68,7 @@ export function TaskDeliverablesUploader({
       return;
     }
 
-    const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+    const token = getAuthToken();
     setIsUploading(true);
 
     try {
@@ -130,7 +134,7 @@ export function TaskDeliverablesUploader({
   };
 
   const handleDeleteAttachment = async (id: string) => {
-    const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+    const token = getAuthToken();
     try {
       const res = await fetch(`/api/attachments/${id}`, {
         method: "DELETE",
@@ -222,7 +226,7 @@ export function TaskDeliverablesUploader({
                 size="sm"
                 variant="ghost"
                 className="h-8 px-2 text-xs gap-1 shrink-0 text-primary hover:bg-primary/10"
-                onClick={() => window.open(deliverableLink, "_blank")}
+                onClick={() => window.open(safeHttpUrl(deliverableLink) ?? "about:blank", "_blank", "noopener,noreferrer")}
                 title="Open link in new tab"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -280,9 +284,9 @@ export function TaskDeliverablesUploader({
                         <Eye className="h-3 w-3" />
                       </Button>
                       <a
-                        href={att.url}
+                        href={safeHttpUrl(att.url) ?? undefined}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         download={att.filename}
                         onClick={(e) => e.stopPropagation()}
                         className="h-6 w-6 rounded-full bg-white/90 text-black flex items-center justify-center hover:bg-white shadow-xs"
@@ -301,7 +305,7 @@ export function TaskDeliverablesUploader({
                     {!readOnly && (
                       <button
                         type="button"
-                        onClick={() => handleDeleteAttachment(att.id)}
+                        onClick={async () => { if (await confirmAction({ title: "Remove this attachment?", confirmLabel: "Remove" })) handleDeleteAttachment(att.id); }}
                         className="text-muted-foreground hover:text-rose-500 p-0.5 rounded transition-colors"
                         title="Delete attachment"
                       >
@@ -323,9 +327,9 @@ export function TaskDeliverablesUploader({
             <DialogTitle className="text-sm font-bold truncate flex items-center justify-between pr-6">
               <span>{previewItem?.filename}</span>
               <a
-                href={previewItem?.url}
+                href={safeHttpUrl(previewItem?.url) ?? undefined}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
               >
                 Open Full <ExternalLink className="h-3 w-3" />
@@ -350,7 +354,7 @@ export function TaskDeliverablesUploader({
                 <FileText className="h-12 w-12 text-primary mx-auto" />
                 <p className="text-sm font-semibold">{previewItem?.filename}</p>
                 <Button
-                  onClick={() => window.open(previewItem?.url, "_blank")}
+                  onClick={() => window.open(safeHttpUrl(previewItem?.url) ?? "about:blank", "_blank", "noopener,noreferrer")}
                   size="sm"
                   className="gap-1.5"
                 >

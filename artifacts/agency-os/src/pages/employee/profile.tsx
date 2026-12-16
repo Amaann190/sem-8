@@ -1,3 +1,5 @@
+import { getAuthToken, setAuthToken, serverLogoutAll } from "@/lib/auth-session";
+import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import { useAuth, useTheme } from "@/App";
 import { toast } from "sonner";
@@ -10,7 +12,8 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { User, Lock, Moon, Sun, Bell, Shield } from "lucide-react";
 
 export default function EmployeeProfilePage() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const confirmAction = useConfirm();
   const { theme, toggleTheme } = useTheme();
 
   const [currentPassword, setCurrentPassword] = useState("");
@@ -32,14 +35,14 @@ export default function EmployeeProfilePage() {
       toast.error("New passwords do not match");
       return;
     }
-    if (newPassword.length < 6) {
-      toast.error("New password must be at least 6 characters");
+    if (newPassword.length < 8) {
+      toast.error("New password must be at least 8 characters");
       return;
     }
     setLoading(true);
     try {
       const token = typeof window !== "undefined"
-        ? (localStorage.getItem("agency_token") || localStorage.getItem("token") || localStorage.getItem("auth_token") || "")
+        ? (getAuthToken())
         : "";
       const res = await fetch("/api/auth/change-password", {
         method: "POST",
@@ -53,6 +56,9 @@ export default function EmployeeProfilePage() {
       if (!res.ok) {
         throw new Error(data.error || "Failed to update password");
       }
+      // The server revokes the old tokens and returns a fresh access token.
+      if (data.token) setAuthToken(data.token);
+      window.dispatchEvent(new Event("aos-password-changed"));
       toast.success("Password updated successfully");
       setCurrentPassword("");
       setNewPassword("");
@@ -152,6 +158,31 @@ export default function EmployeeProfilePage() {
               Update Password
             </Button>
           </form>
+          <div className="mt-6 pt-4 border-t border-border max-w-md space-y-2">
+            <p className="text-xs text-muted-foreground">
+              Lost a device or used a shared computer? This signs you out everywhere, including here.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                if (!(await confirmAction({
+                  title: "Sign out of all devices?",
+                  description: "Every active session for your account will end and you will need to sign in again.",
+                  confirmLabel: "Sign out everywhere",
+                }))) return;
+                const ok = await serverLogoutAll();
+                if (!ok) {
+                  toast.error("Could not sign out of all devices. Please try again.");
+                  return;
+                }
+                logout();
+              }}
+            >
+              Sign out of all devices
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

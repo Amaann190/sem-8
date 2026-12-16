@@ -6,19 +6,34 @@ import { clientsTable, contentPostsTable, tasksTable, projectsTable } from "@wor
 import { eq } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
+import { requirePermission } from "../middleware/auth";
+import { assertClientAccess } from "../lib/clientAccess";
 
 const router = Router();
 
+// Per-user quota (the route is behind requireAuth, so req.userId is always set).
 const aiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 40,
+  max: Math.max(1, parseInt(process.env.AI_RATE_LIMIT_MAX || "40", 10) || 40),
+  keyGenerator: (req) => String((req as any).userId || "anonymous"),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "AI rate limit reached. Please wait a few minutes before generating more content." },
   validate: { trustProxy: false },
 });
 
+// Every AI endpoint spends paid tokens and can read client brand data, so it needs a content permission.
+router.use(requirePermission("content.create"));
 router.use(aiLimiter);
+
+const MAX_PROMPT_CHARS = 4000;
+function boundedText(value: unknown, name: string, max = MAX_PROMPT_CHARS): string {
+  if (typeof value !== "string") throw createError(`${name} is required`, 400);
+  const trimmed = value.trim();
+  if (!trimmed) throw createError(`${name} is required`, 400);
+  if (trimmed.length > max) throw createError(`${name} is too long (max ${max} characters)`, 400);
+  return trimmed;
+}
 
 // ---------------------------------------------------------------------------
 // Shared AI client factory
@@ -236,15 +251,14 @@ router.post(
   asyncHandler(async (req, res) => {
     const { prompt, context, clientId } = req.body as { prompt?: string; context?: string; clientId?: string };
 
-    if (!prompt || !prompt.trim()) {
-      throw createError("prompt is required", 400);
-    }
-    if (!context || !FILL_FORM_SCHEMAS[context]) {
+    boundedText(prompt, "prompt");
+    if (!context || !Object.prototype.hasOwnProperty.call(FILL_FORM_SCHEMAS, context)) {
       throw createError(`Unknown context. Must be one of: ${Object.keys(FILL_FORM_SCHEMAS).join(", ")}`, 400);
     }
 
     let brandContext = "";
     if (clientId) {
+      await assertClientAccess(req, clientId);
       const [client] = await db.select({ companyName: clientsTable.companyName, brandKit: clientsTable.brandKit }).from(clientsTable).where(eq(clientsTable.id, clientId));
       if (client?.brandKit) {
         brandContext = `\n\nClient Brand Kit for ${client.companyName}:\n${JSON.stringify(client.brandKit, null, 2)}`;
@@ -271,12 +285,14 @@ router.post(
   asyncHandler(async (req, res) => {
     const { prompt, context, existingText, clientId } = req.body as { prompt?: string; context?: string; existingText?: string; clientId?: string };
 
-    if (!prompt || !prompt.trim()) {
-      throw createError("prompt is required", 400);
+    boundedText(prompt, "prompt");
+    if (existingText !== undefined && (typeof existingText !== "string" || existingText.length > 20000)) {
+      throw createError("existingText must be a string of at most 20000 characters", 400);
     }
 
     let brandContext = "";
     if (clientId) {
+      await assertClientAccess(req, clientId);
       const [client] = await db.select({ companyName: clientsTable.companyName, brandKit: clientsTable.brandKit }).from(clientsTable).where(eq(clientsTable.id, clientId));
       if (client?.brandKit) {
         brandContext = `\n\nClient Brand Kit for ${client.companyName}:\n${JSON.stringify(client.brandKit, null, 2)}`;
@@ -298,9 +314,7 @@ router.post(
     if (!type || !["invoice", "proposal", "agreement"].includes(type)) {
       throw createError("type must be one of: invoice, proposal, agreement", 400);
     }
-    if (!prompt || !prompt.trim()) {
-      throw createError("prompt is required", 400);
-    }
+    boundedText(prompt, "prompt");
 
     const systemPrompt = getFinanceSystemPrompt(type as "invoice" | "proposal" | "agreement");
     const raw = await generateWithAI(systemPrompt, `Client Description and Parameters:\n"${prompt}"`);
@@ -326,8 +340,9 @@ router.post(
   asyncHandler(async (req, res) => {
     const { prompt, existingContent } = req.body as { prompt?: string; existingContent?: string };
 
-    if (!prompt || !prompt.trim()) {
-      throw createError("prompt is required", 400);
+    boundedText(prompt, "prompt");
+    if (existingContent !== undefined && typeof existingContent !== "string") {
+      throw createError("existingContent must be a string", 400);
     }
 
     const systemPrompt = `You are an expert corporate legal counsel. Write a contract clause based on the user's prompt.
@@ -354,8 +369,19 @@ router.post(
       staticCount = 6,
     } = req.body || {};
 
-    if (!clientId) throw createError("clientId is required", 400);
-
+    if (!clientId || typeof clientId !== "string") throw createError("clientId is required", 400);
+    await assertClientAccess(req, clientId);
+    if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      throw createError("month must be in YYYY-MM format", 400);
+    }
+    const counts = [reelCount, carouselCount, staticCount].map((n) => Number(n));
+    if (counts.some((n) => !Number.isInteger(n) || n < 0 || n > 31) || counts.reduce((a, b) => a + b, 0) > 40) {
+      throw createError("Post counts must be whole numbers between 0 and 31 (max 40 posts in total)", 400);
+    }
+    if (campaignTheme !== undefined && (typeof campaignTheme !== "string" || campaignTheme.length > 300)) {
+      throw createError("campaignTheme must be a string of at most 300 characters", 400);
+    }
+    // Bound how many calendars one client can receive per month so the endpoint cannot be used to flood a content board.
     const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, clientId));
     if (!client) throw createError("Client not found", 404);
 
@@ -428,15 +454,16 @@ Output ONLY valid JSON array without any markdown wrappers or surrounding explan
     }
 
     const insertedRows = [];
-    for (const p of postsData) {
-      const dayStr = String(p.dayOfMonth || 1).padStart(2, "0");
+    for (const p of postsData.slice(0, 40)) {
+      const day = Math.min(28, Math.max(1, Math.floor(Number(p?.dayOfMonth)) || 1));
+      const dayStr = String(day).padStart(2, "0");
       const scheduledAt = `${month}-${dayStr}`;
 
       const [row] = await db
         .insert(contentPostsTable)
         .values({
           clientId,
-          title: p.title || `${companyName} Post`,
+          title: String(p.title || `${companyName} Post`).slice(0, 200),
           platform: ["INSTAGRAM", "LINKEDIN", "FACEBOOK", "YOUTUBE", "X", "TIKTOK"].includes(p.platform) ? p.platform : "INSTAGRAM",
           contentType: ["REEL", "CAROUSEL", "POST", "STORY", "VIDEO"].includes(p.contentType) ? p.contentType : "POST",
           format: p.format || "Post",

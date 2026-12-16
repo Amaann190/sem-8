@@ -3,9 +3,24 @@ import { db } from "@workspace/db";
 import { employeesTable, usersTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
-import { requirePermission } from "../middleware/auth";
+import { requirePermission, isManagerRole } from "../middleware/auth";
 
 const router = Router();
+
+/** Salary and emergency contact are HR data: only managers/owners or the employee themself may see them. */
+function canSeeSensitive(req: any, rowUserId: string): boolean {
+  return (
+    rowUserId === req.userId ||
+    isManagerRole(req.userSystemRole) ||
+    isManagerRole(req.userRoleText) ||
+    Boolean(req.userIsDelegatedAdmin)
+  );
+}
+
+function redactEmployee<T extends { userId: string; salary?: unknown; emergencyContact?: unknown }>(req: any, row: T): T {
+  if (canSeeSensitive(req, row.userId)) return row;
+  return { ...row, salary: null, emergencyContact: null };
+}
 
 /**
  * GET /api/employees
@@ -34,7 +49,7 @@ router.get("/", requirePermission("users.view"), asyncHandler(async (req, res) =
     .from(employeesTable)
     .innerJoin(usersTable, eq(employeesTable.userId, usersTable.id));
 
-  return res.json(rows);
+  return res.json(rows.map((row) => redactEmployee(req, row)));
 }));
 
 /**
@@ -95,10 +110,10 @@ router.get("/:id", requirePermission("users.view"), asyncHandler(async (req, res
     if (!rowByUserId) {
       return res.status(404).json({ error: "Employee not found" });
     }
-    return res.json(rowByUserId);
+    return res.json(redactEmployee(req, rowByUserId));
   }
 
-  return res.json(row);
+  return res.json(redactEmployee(req, row));
 }));
 
 export default router;

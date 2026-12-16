@@ -1,3 +1,4 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
 import React, { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -293,9 +294,9 @@ export function TasksInReviewAdminSection({
                       <div className="pt-1">
                         {isLink ? (
                           <a
-                            href={task.deliverables}
+                            href={safeHttpUrl(task.deliverables) ?? undefined}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline bg-primary/10 px-2 py-1 rounded border border-primary/20"
                           >
                             <ExternalLink className="h-3 w-3" /> View Design Link (Figma/Drive)
@@ -402,9 +403,9 @@ export function TasksInReviewAdminSection({
             <DialogTitle className="text-sm font-bold truncate flex items-center justify-between pr-6">
               <span>{previewMedia?.filename}</span>
               <a
-                href={previewMedia?.url}
+                href={safeHttpUrl(previewMedia?.url) ?? undefined}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
               >
                 Open Full <ExternalLink className="h-3 w-3" />
@@ -422,7 +423,7 @@ export function TasksInReviewAdminSection({
               <div className="text-center p-8 space-y-3">
                 <FileText className="h-12 w-12 text-primary mx-auto" />
                 <p className="text-sm font-semibold">{previewMedia?.filename}</p>
-                <Button onClick={() => window.open(previewMedia?.url, "_blank")} size="sm" className="gap-1.5">
+                <Button onClick={() => window.open(safeHttpUrl(previewMedia?.url) ?? "about:blank", "_blank", "noopener,noreferrer")} size="sm" className="gap-1.5">
                   <Download className="h-3.5 w-3.5" /> View / Download File
                 </Button>
               </div>

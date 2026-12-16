@@ -34,14 +34,6 @@ export default function LoginPage() {
     }
   }, [user, navigate]);
 
-  useEffect(() => {
-    const expiredMsg = localStorage.getItem("session_expired_message");
-    if (expiredMsg) {
-      toast.error(expiredMsg);
-      localStorage.removeItem("session_expired_message");
-    }
-  }, []);
-
   const { register, handleSubmit, setValue, formState: { errors } } = useForm<LoginForm>({
     defaultValues: { email: "", password: "" },
   });
@@ -49,7 +41,7 @@ export default function LoginPage() {
   const loginMutation = useLogin({
     mutation: {
       onSuccess: (data) => {
-        login(data.token, data.user);
+        login(data.token, data.user, (data as any).mustChangePassword === true);
         toast.success(`Welcome back, ${data.user.name}!`);
         const adminRoles = ["SUPER_ADMIN", "ADMIN", "MANAGER", "ACCOUNT_MANAGER", "FINANCE_EXECUTIVE"];
         const userRole = (data.user as any).systemRole || (data.user as any).role;

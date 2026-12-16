@@ -1,3 +1,5 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect } from "react";
 import {
   useListUsers, useCreateUser, useUpdateUser, useDeleteUser,
@@ -85,7 +87,7 @@ export default function UsersPage() {
 
   useEffect(() => {
     if (!isAdmin) return;
-    const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+    const token = getAuthToken();
     fetch("/api/roles", { headers: { Authorization: `Bearer ${token}` } })
       .then((response) => response.ok ? response.json() : [])
       .then((data) => setCustomRoles(Array.isArray(data) ? data : []))
@@ -167,6 +169,7 @@ export default function UsersPage() {
     },
   });
 
+  const confirmAction = useConfirm();
   const deleteMutation = useDeleteUser({
     mutation: {
       onSuccess: () => {
@@ -202,19 +205,25 @@ export default function UsersPage() {
     const special = "@#$!%*?&";
     const all = lower + upper + num + special;
 
-    let pass = [
-      lower[Math.floor(Math.random() * lower.length)],
-      upper[Math.floor(Math.random() * upper.length)],
-      num[Math.floor(Math.random() * num.length)],
-      special[Math.floor(Math.random() * special.length)]
-    ];
+    // Cryptographically secure picks (rejection sampling avoids modulo bias) and a Fisher-Yates shuffle.
+    const randomInt = (max: number) => {
+      const limit = Math.floor(0x100000000 / max) * max;
+      const buf = new Uint32Array(1);
+      do {
+        crypto.getRandomValues(buf);
+      } while (buf[0] >= limit);
+      return buf[0] % max;
+    };
+    const pick = (chars: string) => chars[randomInt(chars.length)];
 
-    for (let i = 0; i < 8; i++) {
-      pass.push(all[Math.floor(Math.random() * all.length)]);
+    const pass = [pick(lower), pick(upper), pick(num), pick(special)];
+    for (let i = 0; i < 12; i++) {
+      pass.push(pick(all));
     }
-
-    // Shuffle
-    pass = pass.sort(() => 0.5 - Math.random());
+    for (let i = pass.length - 1; i > 0; i--) {
+      const j = randomInt(i + 1);
+      [pass[i], pass[j]] = [pass[j], pass[i]];
+    }
 
     setValue("password", pass.join(""));
     toast.success("Temporary secure password generated");
@@ -361,7 +370,7 @@ export default function UsersPage() {
                             </Button>
                             <Button
                               size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
-                              onClick={() => deleteMutation.mutate({ id: u.id })}
+                              onClick={async () => { if (await confirmAction({ title: `Delete ${u.name}?`, description: "This removes the user account. They will no longer be able to sign in.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: u.id }); }}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
@@ -442,7 +451,10 @@ export default function UsersPage() {
                     Generate Password
                   </Button>
                 </div>
-                <Input {...register("password", { required: !editId ? "Required" : false })} placeholder="••••••••" />
+                <Input {...register("password", {
+                  required: !editId ? "Required" : false,
+                  validate: (v) => !v || v.length >= 8 || "Password must be at least 8 characters",
+                })} placeholder="••••••••" />
                 {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
               </div>
             )}
@@ -546,7 +558,7 @@ export default function UsersPage() {
             <Button
               type="button"
               onClick={async () => {
-                const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+                const token = getAuthToken();
                 const response = await fetch("/api/roles", {
                   method: "POST",
                   headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

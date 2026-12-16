@@ -1,3 +1,6 @@
+import { toast } from "sonner";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import React, { useEffect, useState } from "react";
 import {
   Bot,
@@ -17,7 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+  const token = getAuthToken();
   return {
     "Content-Type": "application/json",
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -36,6 +39,7 @@ async function aiApi(path: string, method = "GET", body?: any) {
 }
 
 export default function AiCommandCentrePage() {
+  const confirmAction = useConfirm();
   const [tab, setTab] = useState<"chat" | "batches" | "profiles" | "insights" | "memory">("chat");
   const [statusData, setStatusData] = useState<any>(null);
   const [batches, setBatches] = useState<any[]>([]);
@@ -106,18 +110,38 @@ export default function AiCommandCentrePage() {
   };
 
   const toggleSetting = async (field: "killSwitchEnabled" | "shadowModeEnabled", val: boolean) => {
+    const label = field === "killSwitchEnabled" ? "AI kill switch" : "AI shadow mode";
+    if (!(await confirmAction({
+      title: `${val ? "Turn on" : "Turn off"} the ${label}?`,
+      description: field === "killSwitchEnabled"
+        ? (val ? "All AI automation will stop acting until the kill switch is turned off." : "AI automation will be allowed to act again.")
+        : (val ? "AI actions will only be simulated." : "AI actions will be applied for real."),
+      confirmLabel: val ? "Turn on" : "Turn off",
+      destructive: false,
+    }))) return;
     setBusy(true);
     try {
       await aiApi("/settings", "PATCH", { [field]: val });
       await loadAll();
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message);
     } finally {
       setBusy(false);
     }
   };
 
   const handleBatchAction = async (batchId: string, action: "approve" | "reject" | "rollback", itemsList: any[] = []) => {
+    const verb = action === "approve" ? "Approve and execute" : action === "reject" ? "Reject" : "Roll back";
+    if (!(await confirmAction({
+      title: `${verb} this AI batch?`,
+      description: action === "approve"
+        ? "The proposed assignments and actions will be applied."
+        : action === "reject"
+        ? "The batch will be rejected and nothing will be applied."
+        : "The changes made by this batch will be reverted.",
+      confirmLabel: verb,
+      destructive: action !== "approve",
+    }))) return;
     setBusy(true);
     try {
       const overridesPayload =
@@ -137,7 +161,7 @@ export default function AiCommandCentrePage() {
       );
       await loadAll();
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message);
     } finally {
       setBusy(false);
     }
@@ -494,7 +518,7 @@ export default function AiCommandCentrePage() {
                   setBusy(true);
                   try {
                     const res = await aiApi("/rules/evaluate", "POST", {});
-                    alert(`Evaluated ${res.evaluatedRules} rule(s); ${res.alertsTriggered} alert(s) triggered.`);
+                    toast.success(`Evaluated ${res.evaluatedRules} rule(s); ${res.alertsTriggered} alert(s) triggered.`);
                     await loadAll();
                   } finally {
                     setBusy(false);

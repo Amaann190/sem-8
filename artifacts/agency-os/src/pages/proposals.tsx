@@ -1,3 +1,5 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import {
   useListProposals, useCreateProposal, useUpdateProposal, useDeleteProposal,
@@ -20,7 +22,7 @@ import { Label } from "@/components/ui/label";
 import { TiptapEditor } from "@/components/ui/tiptap";
 import { WriteWithAI } from "@/components/common/WriteWithAI";
 import { useForm, Controller } from "react-hook-form";
-import { Plus, Trash2, ClipboardList, Pencil, Download } from "lucide-react";
+import { Plus, Trash2, ClipboardList, Pencil, Download, Link2 } from "lucide-react";
 import { openPrintWindow, buildProposalHtml, type ProposalPdfData } from "@/lib/pdf-print";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
@@ -85,6 +87,7 @@ export default function ProposalsPage() {
     },
   });
 
+  const confirmAction = useConfirm();
   const deleteMutation = useDeleteProposal({
     mutation: {
       onSuccess: () => {
@@ -99,8 +102,6 @@ export default function ProposalsPage() {
     defaultValues: { title: "", clientId: "", status: "DRAFT", template: "social" },
   });
 
-  const getAuthToken = () =>
-    localStorage.getItem("agency_token") || localStorage.getItem("token") || localStorage.getItem("auth_token") || "";
 
   const handleAiGenerate = async (clientName: string, template: string) => {
     setIsAiGenerating(true);
@@ -230,6 +231,22 @@ export default function ProposalsPage() {
                         <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(p)}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
+                        {(p as any).shareToken && (
+                          <Button
+                            size="icon" variant="ghost" className="h-7 w-7"
+                            title="Copy client share link"
+                            onClick={() => {
+                              const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+                              const url = `${window.location.origin}${base}/share/proposal/${encodeURIComponent((p as any).shareToken)}`;
+                              navigator.clipboard.writeText(url).then(
+                                () => toast.success("Share link copied"),
+                                () => toast.error("Could not copy the link"),
+                              );
+                            }}
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                         <Button
                           size="icon" variant="ghost" className="h-7 w-7"
                           title="Download PDF"
@@ -245,7 +262,7 @@ export default function ProposalsPage() {
                         </Button>
                         <Button
                           size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
-                          onClick={() => deleteMutation.mutate({ id: p.id })}
+                          onClick={async () => { if (await confirmAction({ title: `Delete proposal "${p.title}"?`, description: "This deletes the proposal.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: p.id }); }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>

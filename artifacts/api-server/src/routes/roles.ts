@@ -9,11 +9,12 @@ import {
   auditLogsTable,
   usersTable,
 } from "@workspace/db/schema";
-import { asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
+import { isRootUser, isElevatedRoleName } from "../lib/userGuards";
 import {
   ensureRbacSeeded,
   bumpRoleUsersTokenVersion,
@@ -22,6 +23,24 @@ import {
 } from "../services/rbacService";
 
 const router = Router();
+
+const VALID_SCOPES = ["OWN", "ASSIGNED", "TEAM", "DEPARTMENT", "PROJECT", "ORG"] as const;
+
+function assertValidScope(scope: unknown): string {
+  if (scope === undefined || scope === null || scope === "") return "ORG";
+  if (typeof scope !== "string" || !(VALID_SCOPES as readonly string[]).includes(scope)) {
+    throw createError(`Invalid scope. Allowed: ${VALID_SCOPES.join(", ")}`, 400, undefined, "scope");
+  }
+  return scope;
+}
+
+async function assertPermissionIdsExist(ids: string[]): Promise<void> {
+  const unique = [...new Set(ids)];
+  if (unique.some((id) => !isValidUUID(id))) throw createError("Invalid permission ID format", 400);
+  if (unique.length === 0) return;
+  const found = await db.select({ id: permissionsTable.id }).from(permissionsTable).where(inArray(permissionsTable.id, unique));
+  if (found.length !== unique.length) throw createError("One or more permissions do not exist", 400);
+}
 
 router.get("/", requirePermission("users.view"), asyncHandler(async (_req, res) => {
   const roles = await db
@@ -38,6 +57,9 @@ router.post("/", requirePermission("users.manage"), asyncHandler(async (req, res
   if (name.length < 2) throw createError("Role name must contain at least two letters or numbers", 400);
   if (["SUPER_ADMIN", "ADMIN", "MANAGER"].includes(name)) {
     throw createError("That role already exists", 409);
+  }
+  if ((req as any).userSystemRole !== "SUPER_ADMIN" && isElevatedRoleName(name)) {
+    throw createError("Forbidden: Only a Super Admin can create a manager-level role", 403);
   }
 
   const [role] = await db
@@ -95,6 +117,13 @@ router.put("/:id/permissions", requirePermission("users.manage"), asyncHandler(a
   const entries: Array<{ permissionId: string; scope?: string }> = Array.isArray(req.body?.permissions)
     ? req.body.permissions
     : [];
+  const [roleExists] = await db.select({ id: rolesTable.id, name: rolesTable.name }).from(rolesTable).where(and(eq(rolesTable.id, roleId), isNull(rolesTable.deletedAt)));
+  if (!roleExists) throw createError("Role not found", 404);
+  if (actorRole !== "SUPER_ADMIN" && isElevatedRoleName(roleExists.name)) {
+    throw createError("Forbidden: Only a Super Admin can change the permissions of a manager-level role", 403);
+  }
+  for (const e of entries) assertValidScope(e?.scope);
+  await assertPermissionIdsExist(entries.map((e) => e?.permissionId));
 
   await db.transaction(async (tx) => {
     await tx.delete(rolePermissionsTable).where(eq(rolePermissionsTable.roleId, roleId));
@@ -103,7 +132,7 @@ router.put("/:id/permissions", requirePermission("users.manage"), asyncHandler(a
         entries.map((e) => ({
           roleId,
           permissionId: e.permissionId,
-          scope: e.scope || "ORG",
+          scope: assertValidScope(e.scope),
           createdBy: actorId,
         })),
       );
@@ -145,9 +174,45 @@ router.put("/users/:userId", requirePermission("users.manage"), asyncHandler(asy
     throw createError("Forbidden: Users cannot modify their own roles or grant themselves permissions", 403);
   }
 
+  // Same rule as the permission matrix: only a Super Admin or delegated admin may assign
+  // roles/overrides, and only a Super Admin may touch a Super Admin account.
+  const actorIsRoot = (req as any).userSystemRole === "SUPER_ADMIN";
+  if (!actorIsRoot && !(req as any).userIsDelegatedAdmin) {
+    throw createError("Forbidden: Only Owner / Super Admin can assign roles and permission overrides", 403);
+  }
+  const [targetUser] = await db
+    .select({ id: usersTable.id, systemRole: usersTable.systemRole, role: usersTable.role })
+    .from(usersTable)
+    .where(and(eq(usersTable.id, targetUserId), isNull(usersTable.deletedAt)));
+  if (!targetUser) throw createError("User not found", 404);
+  if (isRootUser(targetUser) && !actorIsRoot) {
+    throw createError("Forbidden: Only a Super Admin can modify a Super Admin account", 403);
+  }
+
   const roleIds: string[] = Array.isArray(req.body?.roleIds) ? req.body.roleIds : [];
   const overrides: Array<{ permissionId: string; scope?: string; effect?: "ALLOW" | "DENY" }> =
     Array.isArray(req.body?.overrides) ? req.body.overrides : [];
+
+  const uniqueRoleIds = [...new Set(roleIds)];
+  if (uniqueRoleIds.some((id) => !isValidUUID(id))) throw createError("Invalid role ID format", 400);
+  if (uniqueRoleIds.length > 0) {
+    const foundRoles = await db
+      .select({ id: rolesTable.id, name: rolesTable.name })
+      .from(rolesTable)
+      .where(and(inArray(rolesTable.id, uniqueRoleIds), isNull(rolesTable.deletedAt)));
+    if (foundRoles.length !== uniqueRoleIds.length) throw createError("One or more roles do not exist", 400);
+    if (!actorIsRoot) {
+      // A delegated admin may keep roles a user already has, but may not newly grant a
+      // manager-level role (OWNER, ADMINISTRATOR, *_MANAGER, DIRECTOR, ...).
+      const current = await db.select({ roleId: userRolesTable.roleId }).from(userRolesTable).where(eq(userRolesTable.userId, targetUserId));
+      const already = new Set(current.map((r) => r.roleId));
+      if (foundRoles.some((r) => !already.has(r.id) && isElevatedRoleName(r.name))) {
+        throw createError("Forbidden: Only a Super Admin can assign a manager-level role", 403);
+      }
+    }
+  }
+  for (const ov of overrides) assertValidScope(ov?.scope);
+  await assertPermissionIdsExist(overrides.map((ov) => ov?.permissionId));
 
   await db.transaction(async (tx) => {
     await tx.delete(userRolesTable).where(eq(userRolesTable.userId, targetUserId));
@@ -163,7 +228,7 @@ router.put("/users/:userId", requirePermission("users.manage"), asyncHandler(asy
         overrides.map((ov) => ({
           userId: targetUserId,
           permissionId: ov.permissionId,
-          scope: ov.scope || "ORG",
+          scope: assertValidScope(ov.scope),
           effect: ov.effect === "DENY" ? "DENY" : "ALLOW",
           createdBy: actorId,
         })),

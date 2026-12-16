@@ -1,3 +1,5 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +15,7 @@ import {
 import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { canManageModule } from "@/lib/permissions";
+import { useAuth } from "@/App";
 
 interface NotificationItem {
   id: string;
@@ -28,19 +31,12 @@ interface NotificationItem {
 }
 
 function getToken() {
-  return localStorage.getItem("agency_token") || localStorage.getItem("token") || localStorage.getItem("auth_token") || "";
+  return getAuthToken();
 }
 
-function getUser() {
-  try {
-    const raw = localStorage.getItem("agency_user") || localStorage.getItem("user");
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
 
 export default function NotificationsPage() {
+  const confirmAction = useConfirm();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -58,7 +54,7 @@ export default function NotificationsPage() {
   const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
 
   const [, setLocation] = useLocation();
-  const currentUser = getUser();
+  const { user: currentUser } = useAuth();
   const canBroadcastAnnouncement = canManageModule(currentUser, "team");
 
   const fetchNotifications = async (isBackground: boolean | any = false) => {
@@ -170,7 +166,7 @@ export default function NotificationsPage() {
   };
 
   const clearAllNotifications = async () => {
-    if (!window.confirm("Are you sure you want to clear all your notifications?")) return;
+    if (!(await confirmAction({ title: "Clear all notifications?", description: "All of your notifications will be deleted.", confirmLabel: "Clear all" }))) return;
     const token = getToken();
     try {
       await fetch("/api/notifications/clear-all", {

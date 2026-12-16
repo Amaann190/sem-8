@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState, useEffect } from "react";
 import {
   useListClients, useCreateClient, useUpdateClient, useDeleteClient, useListUsers,
@@ -146,6 +147,7 @@ export default function ClientsPage() {
     },
   });
 
+  const confirmAction = useConfirm();
   const deleteMutation = useDeleteClient({
     mutation: {
       onSuccess: () => {
@@ -454,7 +456,7 @@ export default function ClientsPage() {
                         <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(c)} data-testid={`edit-client-${c.id}`}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
-                        <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => deleteMutation.mutate({ id: c.id })} data-testid={`delete-client-${c.id}`}>
+                        <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={async () => { if (await confirmAction({ title: `Delete ${c.companyName}?`, description: "This deletes the client and can affect its linked projects, invoices and content. This cannot be undone from the app.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: c.id }); }} data-testid={`delete-client-${c.id}`}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>

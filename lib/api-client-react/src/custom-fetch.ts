@@ -44,6 +44,27 @@ export function setAuthTokenGetter(getter: AuthTokenGetter | null): void {
   _authTokenGetter = getter;
 }
 
+/**
+ * Session handling for the web app. The access token is kept in memory only;
+ * on a 401 the client asks the app for a refreshed token and retries once.
+ * `refresh` resolves to a fresh access token, or null when the session is gone.
+ * `onSessionLost` runs when the refresh failed (the app should log out).
+ */
+export type SessionHandlers = {
+  refresh: () => Promise<string | null>;
+  onSessionLost: () => void;
+};
+
+let _sessionHandlers: SessionHandlers | null = null;
+
+export function setSessionHandlers(handlers: SessionHandlers | null): void {
+  _sessionHandlers = handlers;
+}
+
+function isAuthEndpoint(url: string): boolean {
+  return /\/api\/(v1\/)?auth\//.test(url);
+}
+
 function isRequest(input: RequestInfo | URL): input is Request {
   return typeof Request !== "undefined" && input instanceof Request;
 }
@@ -348,32 +369,43 @@ export async function customFetch<T = unknown>(
     headers.set("accept", DEFAULT_JSON_ACCEPT);
   }
 
-  // Attach bearer token when an auth getter is configured and no
-  // Authorization header has been explicitly provided.
-  if (_authTokenGetter && !headers.has("authorization")) {
-    const token = await _authTokenGetter();
-    if (token) {
-      headers.set("authorization", `Bearer ${token}`);
+  const requestInfo = { method, url: resolveUrl(input) };
+
+  // Auth endpoints carry the httpOnly refresh cookie, so they always send credentials.
+  if (isAuthEndpoint(requestInfo.url) && !init.credentials) {
+    init.credentials = "include";
+  }
+
+  const send = async (forceToken?: string): Promise<Response> => {
+    const h = new Headers(headers);
+    // Attach bearer token when an auth getter is configured and no
+    // Authorization header has been explicitly provided.
+    if (forceToken) {
+      h.set("authorization", `Bearer ${forceToken}`);
+    } else if (_authTokenGetter && !h.has("authorization")) {
+      const token = await _authTokenGetter();
+      if (token) {
+        h.set("authorization", `Bearer ${token}`);
+      }
+    }
+    return fetch(input, { ...init, method, headers: h });
+  };
+
+  let response = await send();
+
+  // One refresh and one retry on 401 (never for the auth endpoints themselves).
+  if (response.status === 401 && _sessionHandlers && !isAuthEndpoint(requestInfo.url)) {
+    const freshToken = await _sessionHandlers.refresh();
+    if (freshToken) {
+      response = await send(freshToken);
+    }
+    if (response.status === 401) {
+      _sessionHandlers.onSessionLost();
     }
   }
 
-  const requestInfo = { method, url: resolveUrl(input) };
-
-  const response = await fetch(input, { ...init, method, headers });
-
   if (!response.ok) {
     const errorData = await parseErrorBody(response, method);
-    if (response.status === 401) {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("agency_token");
-        localStorage.removeItem("token");
-        localStorage.removeItem("agency_user");
-        localStorage.setItem("session_expired_message", "Your session has expired. Please sign in again.");
-        if (!window.location.pathname.startsWith("/login")) {
-          window.location.href = "/login";
-        }
-      }
-    }
     throw new ApiError(response, errorData, requestInfo);
   }
 

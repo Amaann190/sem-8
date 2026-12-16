@@ -1,9 +1,21 @@
-import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
+import { Switch, Route, Router as WouterRouter, Redirect, Link, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider, MutationCache } from "@tanstack/react-query";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { useEffect, useState, createContext, useContext, Component, ErrorInfo, ReactNode } from "react";
 import type { User } from "@workspace/api-client-react";
 import { GlobalCommandPalette } from "@/components/common/command-palette";
+import { ConfirmProvider } from "@/components/common/confirm-dialog";
+import {
+  clearLegacyStorage,
+  markLoggedIn,
+  getAuthToken,
+  notifySessionLost,
+  onSessionLost,
+  refreshSession,
+  serverLogout,
+  setAuthToken,
+  withAuth,
+} from "@/lib/auth-session";
 
 // ─── React Error Boundary ──────────────────────────────────────
 interface ErrorBoundaryProps {
@@ -72,8 +84,9 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 type AuthContextType = {
   user: User | null;
   token: string | null;
-  login: (token: string, user: User) => void;
-  logout: () => void;
+  login: (token: string, user: User, mustChangePassword?: boolean) => void;
+  mustChangePassword: boolean;
+  logout: () => void | Promise<void>;
   loading: boolean;
 };
 
@@ -81,68 +94,83 @@ export const AuthContext = createContext<AuthContextType>({
   user: null,
   token: null,
   login: () => {},
+  mustChangePassword: false,
   logout: () => {},
   loading: true,
 });
 
 export const useAuth = () => useContext(AuthContext);
 
-// Module-level variable to synchronously track active authentication token across transitions
-let activeToken: string | null = typeof window !== "undefined" ? (localStorage.getItem("agency_token") || localStorage.getItem("token")) : null;
-
 function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
 
+  // The profile page fires this after a successful password change.
   useEffect(() => {
-    const savedToken = localStorage.getItem("agency_token") || localStorage.getItem("token");
-    const savedUser = localStorage.getItem("agency_user");
-    if (savedToken) {
-      setToken(savedToken);
-      activeToken = savedToken;
-      if (savedUser) {
-        try {
-          setUser(JSON.parse(savedUser));
-        } catch {}
-      }
-      fetch("/api/auth/me", {
-        headers: { Authorization: `Bearer ${savedToken}` },
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((freshUser) => {
-          if (freshUser) {
-            setUser(freshUser);
-            localStorage.setItem("agency_user", JSON.stringify(freshUser));
-          }
-        })
-        .catch(() => {})
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
+    const clear = () => setMustChangePassword(false);
+    window.addEventListener("aos-password-changed", clear);
+    return () => window.removeEventListener("aos-password-changed", clear);
   }, []);
 
-  const login = (newToken: string, newUser: User) => {
-    activeToken = newToken;
-    localStorage.setItem("agency_token", newToken);
-    localStorage.setItem("token", newToken);
-    localStorage.setItem("agency_user", JSON.stringify(newUser));
+  // Restore the session on load: the httpOnly refresh cookie is exchanged for an
+  // in-memory access token. Nothing is read from localStorage.
+  useEffect(() => {
+    let cancelled = false;
+    clearLegacyStorage();
+    refreshSession()
+      .then((session) => {
+        if (cancelled || !session) return;
+        setToken(session.token);
+        setUser(session.user);
+        if ((session.user as any)?.mustChangePassword === true) setMustChangePassword(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const login = (newToken: string, newUser: User, mustChange?: boolean) => {
+    setMustChangePassword(mustChange === true || (newUser as any)?.mustChangePassword === true);
+    markLoggedIn();
+    setAuthToken(newToken);
+    clearLegacyStorage();
     setToken(newToken);
     setUser(newUser);
   };
 
   const logout = () => {
-    activeToken = null;
-    localStorage.removeItem("agency_token");
-    localStorage.removeItem("token");
-    localStorage.removeItem("agency_user");
+    // serverLogout() latches the session epoch synchronously (before its first await).
+    const done = serverLogout();
+    setAuthToken(null);
+    queryClient.clear();
+    clearLegacyStorage();
     setToken(null);
     setUser(null);
+    setMustChangePassword(false);
+    return done;
   };
 
+  // A 401 that could not be refreshed means the session is gone: log out once.
+  useEffect(() => {
+    return onSessionLost(() => {
+      if (!getAuthToken()) return;
+      setAuthToken(null);
+      queryClient.clear();
+      clearLegacyStorage();
+      setToken(null);
+      setUser(null);
+      setMustChangePassword(false);
+      toast.error("Your session has expired. Please sign in again.");
+    });
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, token, login, logout, loading, mustChangePassword }}>
       {children}
     </AuthContext.Provider>
   );
@@ -168,14 +196,17 @@ function ThemeProvider({ children }: { children: React.ReactNode }) {
 }
 
 // ─── API Client setup ───────────────────────────────────────────
-import { setBaseUrl, setAuthTokenGetter } from "@workspace/api-client-react";
+import { setBaseUrl, setAuthTokenGetter, setSessionHandlers } from "@workspace/api-client-react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 setBaseUrl(BASE || "/");
 
-// Register a single static auth token getter that accesses the dynamic activeToken state and localStorage fallback
-setAuthTokenGetter(() => {
-  return activeToken || (typeof window !== "undefined" ? (localStorage.getItem("agency_token") || localStorage.getItem("token")) : null) || "";
+// The access token lives only in memory (lib/auth-session). On a 401 the client
+// refreshes once via the httpOnly cookie and retries; if that fails the user is logged out.
+setAuthTokenGetter(() => getAuthToken() || null);
+setSessionHandlers({
+  refresh: async () => (await refreshSession())?.token ?? null,
+  onSessionLost: notifySessionLost,
 });
 
 // ─── Entity Dependency Cache Synchronizer ──────────────────────────
@@ -348,7 +379,7 @@ const queryClient = new QueryClient({
 if (typeof window !== "undefined" && !(window as any).__api_fetch_intercepted__) {
   (window as any).__api_fetch_intercepted__ = true;
   try {
-    const originalFetch = window.fetch;
+    const originalFetch = withAuth(window.fetch.bind(window));
     if (originalFetch) {
       const interceptedFetch = async function (...args: any[]) {
         const response = await originalFetch.apply(window, args as [RequestInfo | URL, RequestInit?]);
@@ -609,14 +640,6 @@ function AdminRoute({ children, module }: { children: React.ReactNode; module: s
 
 // ─── Router ─────────────────────────────────────────────────────
 function AppRouter() {
-  const { token } = useAuth();
-
-  useEffect(() => {
-    if (token !== undefined) {
-      activeToken = token;
-    }
-  }, [token]);
-
   return (
     <Switch>
       <Route path="/content-calendar/share/:shareToken" component={PublicCalendarPage} />
@@ -1047,17 +1070,39 @@ function AppRouter() {
   );
 }
 
+function MustChangePasswordBanner() {
+  const { user, mustChangePassword } = useAuth();
+  const [location] = useLocation();
+  if (!user || !mustChangePassword) return null;
+  return (
+    <div
+      role="alert"
+      className="fixed bottom-4 left-1/2 z-[100] flex w-[min(92vw,640px)] -translate-x-1/2 items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+    >
+      <span>You are using a temporary password. Please change your password now.</span>
+      {location !== "/employee/profile" && (
+        <Link href="/employee/profile" className="shrink-0 rounded-md bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700">
+          Change password
+        </Link>
+      )}
+    </div>
+  );
+}
+
 function App() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <AuthProvider>
-            <WouterRouter base={BASE}>
-              <AppRouter />
-              <GlobalCommandPalette />
-            </WouterRouter>
-            <Toaster richColors position="top-right" />
+            <ConfirmProvider>
+              <WouterRouter base={BASE}>
+                <AppRouter />
+                <GlobalCommandPalette />
+                <MustChangePasswordBanner />
+              </WouterRouter>
+              <Toaster richColors position="top-right" />
+            </ConfirmProvider>
           </AuthProvider>
         </ThemeProvider>
       </QueryClientProvider>

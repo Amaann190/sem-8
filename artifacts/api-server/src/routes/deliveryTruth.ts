@@ -15,8 +15,9 @@ import {
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { requireAnyPermission } from "../middleware/auth";
+import { requireAnyPermission, requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
+import { canViewAllClients, assertClientAccess } from "../lib/clientAccess";
 
 const router = Router();
 
@@ -249,7 +250,10 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     }
   }
 
+  const clientProjectIds = new Set(projects.filter((p) => p.clientId === clientFilter).map((p) => p.id));
   for (const t of tasks) {
+    // When a client is selected, only that client's tasks may raise alerts.
+    if (clientFilter && !(t.projectId && clientProjectIds.has(t.projectId))) continue;
     if (!t.assigneeId && t.status !== "DONE" && t.status !== "CANCELLED") {
       alerts.push({
         id: `att-unassigned-${t.id}`,
@@ -266,7 +270,8 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     }
   }
 
-  for (const fail of outboxFailures) {
+  // Outbox failures are not tied to a client, so they only belong on the agency-wide view.
+  for (const fail of clientFilter ? [] : outboxFailures) {
     alerts.push({
       id: `att-fail-${fail.id}`,
       category: "FAILED_WORKFLOW_OPERATIONS",
@@ -387,8 +392,17 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
 }
 
 // GET /api/delivery-truth/dashboard
+// Agency-wide views need all-client visibility; everyone else must ask for one client they can access.
+async function scopeToAccessibleClients(req: any, clientId?: string) {
+  if (clientId && !isValidUUID(clientId)) throw createError("Invalid clientId format", 400);
+  if (canViewAllClients(req)) return;
+  if (!clientId) throw createError("clientId is required", 400);
+  await assertClientAccess(req, clientId);
+}
+
 router.get("/dashboard", requireAnyPermission("reports.view", "content.view", "projects.view"), asyncHandler(async (req, res) => {
   const { month, clientId } = req.query as Record<string, string>;
+  await scopeToAccessibleClients(req, clientId);
   const data = await computeDeliveryTruth({ month, clientId });
   return res.json(data);
 }));
@@ -396,6 +410,7 @@ router.get("/dashboard", requireAnyPermission("reports.view", "content.view", "p
 // GET /api/delivery-truth/snapshots
 router.get("/snapshots", requireAnyPermission("reports.view", "content.view"), asyncHandler(async (req, res) => {
   const { month, clientId } = req.query as Record<string, string>;
+  await scopeToAccessibleClients(req, clientId);
   const conds = [];
   if (month) conds.push(eq(monthlyDeliverySnapshotsTable.month, month));
   if (clientId && isValidUUID(clientId)) conds.push(eq(monthlyDeliverySnapshotsTable.clientId, clientId));
@@ -410,9 +425,9 @@ router.get("/snapshots", requireAnyPermission("reports.view", "content.view"), a
 }));
 
 // POST /api/delivery-truth/snapshots — Freeze an immutable monthly snapshot
-router.post("/snapshots", requireAnyPermission("reports.view", "approvals.manage"), asyncHandler(async (req, res) => {
+router.post("/snapshots", requirePermission("approvals.manage"), asyncHandler(async (req, res) => {
   const { month, clientId } = req.body ?? {};
-  const targetMonth = month && /^\d{4}-\d{2}$/.test(String(month))
+  const targetMonth = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))
     ? String(month)
     : new Date().toISOString().slice(0, 7);
 
@@ -425,15 +440,25 @@ router.post("/snapshots", requireAnyPermission("reports.view", "approvals.manage
     clientId: clientId ? String(clientId) : undefined,
   });
 
-  const [created] = await db
-    .insert(monthlyDeliverySnapshotsTable)
-    .values({
-      clientId: clientId ? String(clientId) : null,
-      month: targetMonth,
-      snapshotJson: snapshotPayload as unknown as Record<string, unknown>,
-      generatedBy: (req as any).userId,
-    })
-    .returning();
+  // One snapshot per client+month: re-freezing replaces the previous one instead of piling up rows.
+  const clientCond = clientId
+    ? eq(monthlyDeliverySnapshotsTable.clientId, String(clientId))
+    : isNull(monthlyDeliverySnapshotsTable.clientId);
+  const created = await db.transaction(async (tx) => {
+    await tx
+      .delete(monthlyDeliverySnapshotsTable)
+      .where(and(eq(monthlyDeliverySnapshotsTable.month, targetMonth), clientCond));
+    const [row] = await tx
+      .insert(monthlyDeliverySnapshotsTable)
+      .values({
+        clientId: clientId ? String(clientId) : null,
+        month: targetMonth,
+        snapshotJson: snapshotPayload as unknown as Record<string, unknown>,
+        generatedBy: (req as any).userId,
+      })
+      .returning();
+    return row;
+  });
 
   return res.status(201).json(created);
 }));

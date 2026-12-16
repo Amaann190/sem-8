@@ -1,23 +1,64 @@
+# Render blueprint for AgencyOS: one Node web service serving the API and the built SPA.
+# Needs a paid plan (persistent disk). Set DATABASE_URL (Postgres connection string) in the dashboard.
 services:
   - type: web
     name: agency-os
-    env: node
+    runtime: node
     plan: starter
-    buildCommand: npm install -g pnpm && pnpm install --frozen-lockfile && pnpm run build
-    startCommand: node dist/index.mjs
+    region: singapore
+    buildCommand: npm ci && npm run build
+    startCommand: node --enable-source-maps dist/index.mjs
+    healthCheckPath: /api/health
+    autoDeploy: true
+    # Uploads and logs are local files: keep them on a persistent disk (single instance only).
+    disk:
+      name: agency-os-data
+      mountPath: /var/data
+      sizeGB: 10
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: NODE_ENV
         value: production
       - key: SERVE_STATIC
         value: "true"
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
+      - key: LOG_DIRECTORY
+        value: /var/data/logs
+      # Database (required)
       - key: DATABASE_URL
         sync: false
+      - key: DB_SSL
+        value: "true"
+      # Auth (required)
       - key: JWT_SECRET
         generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 15m
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 7d
+      - key: CRON_SECRET
+        generateValue: true
+      # Comma-separated browser origins allowed to call the API with credentials.
+      # Same-origin (this service serving the SPA) needs none; set it if the SPA is on Vercel.
+      - key: ALLOWED_ORIGINS
+        sync: false
+      # First admin, used only when the users table has no admin yet
       - key: DEFAULT_ADMIN_EMAIL
         value: admin@agencyos.com
       - key: DEFAULT_ADMIN_NAME
         value: Admin
       - key: DEFAULT_ADMIN_PASSWORD
         sync: false
-
+      # Optional integrations: fill in the dashboard if used
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false

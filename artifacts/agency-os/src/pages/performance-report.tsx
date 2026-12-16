@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 import { useState, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,12 +16,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 
-const getAuthToken = () =>
-  localStorage.getItem("agency_token") ||
-  localStorage.getItem("token") ||
-  localStorage.getItem("auth_token") ||
-  localStorage.getItem("agency_jwt_token") ||
-  "";
 
 function buildMonthOptions() {
   const opts = [];

@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -37,6 +38,7 @@ const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
 
 export default function ExpensesPage() {
   const qc = useQueryClient();
+  const confirmAction = useConfirm();
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -180,7 +182,7 @@ export default function ExpensesPage() {
   };
 
   const deleteExpense = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this expense record?")) return;
+    if (!(await confirmAction({ title: "Delete this expense?", description: "The expense record will be removed.", confirmLabel: "Delete" }))) return;
     try {
       const res = await fetch(`/api/expenses/${id}`, { method: "DELETE", headers: authHeaders() });
       if (!res.ok) throw new Error("Failed to delete");

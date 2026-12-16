@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import {
   useListInvoices, useGetFinancialSummary,
@@ -24,6 +25,7 @@ import { STATUS_CONFIG, sym, authHeaders } from "@/components/invoices/invoice-h
 
 export default function InvoicesPage() {
   const qc = useQueryClient();
+  const confirmAction = useConfirm();
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editInvoiceState, setEditInvoice] = useState<Record<string, unknown> | null>(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -64,7 +66,12 @@ export default function InvoicesPage() {
   };
 
   const convertToTaxInvoice = async (invoice: any) => {
-    if (!confirm(`Convert Proforma Invoice ${invoice.number} into official Tax Invoice? This will assign the next Tax Invoice number (INV-...) and update status.`)) return;
+    if (!(await confirmAction({
+      title: `Convert Proforma ${invoice.number} to a Tax Invoice?`,
+      description: "This assigns the next Tax Invoice number (INV-...) and updates the status. It cannot be undone.",
+      confirmLabel: "Convert",
+      destructive: false,
+    }))) return;
     setConvertingId(invoice.id);
     try {
       const res = await fetch(`/api/invoices/${invoice.id}/convert-to-tax-invoice`, {
@@ -109,7 +116,7 @@ export default function InvoicesPage() {
   };
 
   const deleteInvoice = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this invoice?")) return;
+    if (!(await confirmAction({ title: "Delete this invoice?", description: "The invoice will be removed. Issued tax invoices may be refused by the server.", confirmLabel: "Delete" }))) return;
     try {
       await fetch(`/api/invoices/${id}`, { method: "DELETE", headers: authHeaders() });
       toast.success("Invoice deleted");
@@ -166,6 +173,12 @@ export default function InvoicesPage() {
             variant="outline"
             className="gap-2 border-emerald-500/30 text-emerald-600 hover:bg-emerald-50"
             onClick={async () => {
+              if (!(await confirmAction({
+                title: "Generate monthly retainer invoices?",
+                description: "This creates a retainer invoice for every active retainer client and pulls in unbilled expenses. Running it twice can create duplicate invoices.",
+                confirmLabel: "Generate",
+                destructive: false,
+              }))) return;
               try {
                 toast.info("Generating monthly retainers & pulling unbilled expenses...");
                 const res = await fetch("/api/invoices/generate-retainers", {

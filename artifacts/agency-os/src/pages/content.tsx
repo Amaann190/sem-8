@@ -1,3 +1,5 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect } from "react";
 import { SearchBar } from "@/components/common/SearchBar";
 import {
@@ -122,7 +124,7 @@ export default function ContentPage() {
   const handleAutoAssignMonth = async () => {
     setAutoAssigning(true);
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("agency_token") : null;
+      const token = typeof window !== "undefined" ? getAuthToken() : null;
       const monthStr = format(currentMonth, "yyyy-MM");
       const res = await fetch("/api/content-posts/auto-assign-month", {
         method: "POST",
@@ -257,6 +259,7 @@ export default function ContentPage() {
     },
   });
 
+  const confirmAction = useConfirm();
   const deleteMutation = useDeleteContentPost({
     mutation: {
       onSuccess: () => {
@@ -454,7 +457,11 @@ export default function ContentPage() {
     }
   }
 
-  function copyExistingShare(shareToken: string, shareId: string) {
+  function copyExistingShare(shareToken: string | undefined | null, shareId: string) {
+    if (!shareToken) {
+      toast.error("Only managers can copy this share link.");
+      return;
+    }
     const url = buildShareUrl(shareToken);
     void copyShareLink(url).then((copied) => {
       if (!copied) {
@@ -952,7 +959,7 @@ export default function ContentPage() {
                         )}
                         <Button
                           size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
-                          onClick={() => deleteMutation.mutate({ id: post.id })}
+                          onClick={async () => { if (await confirmAction({ title: `Delete post${post.title ? ` "${post.title}"` : ""}?`, description: "This deletes the content post.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: post.id }); }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>

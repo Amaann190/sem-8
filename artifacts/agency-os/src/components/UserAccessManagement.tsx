@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useListUsers, useUpdateUser, getListUsersQueryKey } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -53,7 +54,7 @@ export function UserAccessManagement() {
   const { data: auditLogs, isLoading: loadingLogs, refetch: refetchLogs } = useQuery({
     queryKey: ["user-audit-logs"],
     queryFn: async () => {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || localStorage.getItem("auth_token") || "";
+      const token = getAuthToken();
       const res = await fetch("/api/users/audit-logs", {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -486,7 +487,7 @@ function RolePermissionMatrixEditor({
   }>({
     queryKey: ["/api/roles/matrix"],
     queryFn: async () => {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const res = await fetch("/api/roles/matrix", {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
@@ -522,7 +523,7 @@ function RolePermissionMatrixEditor({
     if (!activeRoleId) return;
     setSaving(true);
     try {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const payload = Object.entries(effectiveMap).map(([permissionId, scope]) => ({ permissionId, scope }));
       const res = await fetch(`/api/roles/${activeRoleId}/permissions`, {
         method: "PUT",

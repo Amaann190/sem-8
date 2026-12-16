@@ -1,3 +1,5 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useLocation } from "wouter";
 import {
@@ -63,6 +65,7 @@ function SortableLeadCard({
   onConvert?: (lead: any) => void;
 }) {
 
+  const confirmAction = useConfirm();
   const {
     attributes, listeners, setNodeRef,
     transform, transition, isDragging,
@@ -109,7 +112,7 @@ function SortableLeadCard({
               size="icon" variant="ghost"
               className="h-5 w-5 text-destructive hover:text-destructive"
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => { e.stopPropagation(); deleteMutation?.mutate({ id: lead.id }); }}
+              onClick={async (e) => { e.stopPropagation(); if (await confirmAction({ title: `Delete lead "${lead.title}"?`, description: "This deletes the lead.", confirmLabel: "Delete" })) deleteMutation?.mutate({ id: lead.id }); }}
             >
               <Trash2 className="h-3 w-3" />
             </Button>
@@ -208,7 +211,7 @@ function SalesTasksTab({ onEdit }: { onEdit: (lead: any) => void }) {
     queryKey: ["leads-scheduled"],
     queryFn: async () => {
       const token = typeof window !== "undefined"
-        ? (localStorage.getItem("agency_token") || localStorage.getItem("token") || localStorage.getItem("auth_token") || "")
+        ? (getAuthToken())
         : "";
       const res = await fetch("/api/leads/scheduled-calls", {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -795,7 +798,7 @@ export default function SalesPage() {
                       const templateVal = templateEl?.value || "SOCIAL_MEDIA";
                       const docEl = document.getElementById("convert-doc") as HTMLSelectElement | null;
                       const docVal = docEl?.value || "INVOICE";
-                      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+                      const token = getAuthToken();
 
                       const res = await fetch(`/api/leads/${convertLead.id}/convert`, {
                         method: "POST",

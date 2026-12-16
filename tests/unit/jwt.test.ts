@@ -22,7 +22,7 @@ describe("JWT Unit Tests", () => {
 
     const payload = verifyRefreshToken(refreshToken);
     expect(payload.sub).toBe(userId);
-    expect(payload.type).toBe("refresh");
+    expect(payload.typ).toBe("refresh");
   });
 
   it("should reject invalid token signature", () => {

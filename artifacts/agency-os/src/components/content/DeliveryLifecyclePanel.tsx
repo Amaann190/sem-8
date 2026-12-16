@@ -1,3 +1,5 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -27,7 +29,7 @@ interface CreativeVersionItem {
 }
 
 function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+  const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -280,7 +282,7 @@ export function DeliveryLifecyclePanel({
                     </Badge>
                     <span className="text-muted-foreground">by {v.uploadedByName}</span>
                   </div>
-                  <a href={v.fileUrl} target="_blank" rel="noreferrer" className="text-primary underline flex items-center gap-1">
+                  <a href={safeHttpUrl(v.fileUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-primary underline flex items-center gap-1">
                     Open Asset <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>

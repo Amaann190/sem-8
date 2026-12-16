@@ -7,10 +7,15 @@ import { createError } from "../middleware/errorHandler";
 import { syncParentInsert, syncParentUpdate } from "../lib/dbSync";
 import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import crypto from "crypto";
+
+// Columns that the request body must never set: the share token and signature are server-controlled.
+const PROTECTED_PROPOSAL_FIELDS = ["shareToken", "signatureName", "signedAt", "deletedAt", "createdBy", "updatedBy"] as const;
 
 const router = Router();
 
 function sanitizeProposal(body: any, isUpdate = false) {
+  for (const key of PROTECTED_PROPOSAL_FIELDS) delete body[key];
   validateLineItems(body, "Proposals");
   return sanitizeAndValidate(body, {
     uuids: ["clientId"],
@@ -58,6 +63,7 @@ router.get("/", requirePermission("proposals.view"), asyncHandler(async (req, re
         deliverables: proposalsTable.deliverables,
         timeline: proposalsTable.timeline,
         notes: proposalsTable.notes,
+        shareToken: proposalsTable.shareToken,
         createdAt: proposalsTable.createdAt,
       })
       .from(proposalsTable)
@@ -104,6 +110,7 @@ router.get("/:id", requirePermission("proposals.view"), asyncHandler(async (req,
       deliverables: proposalsTable.deliverables,
       timeline: proposalsTable.timeline,
       notes: proposalsTable.notes,
+      shareToken: proposalsTable.shareToken,
       createdAt: proposalsTable.createdAt,
     })
     .from(proposalsTable)
@@ -127,6 +134,8 @@ router.get("/:id", requirePermission("proposals.view"), asyncHandler(async (req,
 router.post("/", requirePermission("proposals.create"), asyncHandler(async (req, res) => {
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeProposal(body, false);
+  // Random, unguessable link credential (the proposal id is never a credential).
+  sanitized.shareToken = crypto.randomBytes(24).toString("base64url");
   const row = await syncParentInsert(proposalSyncConfig, sanitized, req.body);
   return res.status(201).json(row);
 }));

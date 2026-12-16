@@ -2,6 +2,19 @@ import { pgTable, text, boolean, timestamp, jsonb, real, integer, index } from "
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
+export interface RefreshSessionRecord {
+  /** Session (token family) id: constant across rotations. */
+  sid: string;
+  /** The current refresh token id. */
+  jti: string;
+  /** The previous refresh token id, accepted for a short grace window after rotation. */
+  prevJti?: string | null;
+  /** When the current jti was issued (ms since epoch). */
+  rotatedAt: number;
+  /** Absolute expiry of the session (seconds since epoch). */
+  exp: number;
+}
+
 export const usersTable = pgTable("users", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   name: text("name").notNull(),
@@ -22,6 +35,10 @@ export const usersTable = pgTable("users", {
   panNumber: text("pan_number"),
   designation: text("designation"),
   tokenVersion: integer("token_version").notNull().default(1),
+  // Active refresh-token sessions: [{ sid, jti, prevJti, rotatedAt, exp }]. Used for rotation and reuse detection.
+  refreshSessions: jsonb("refresh_sessions").$type<RefreshSessionRecord[]>().default([]),
+  // Set at startup when the account still uses a well-known default password.
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   managerId: text("manager_id"),
   capacityHoursPerWeek: real("capacity_hours_per_week").default(40),
   

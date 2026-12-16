@@ -1,3 +1,6 @@
+import { csvCell } from "@/lib/pdf-utils";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import {
   useGetTodayAttendance,
@@ -73,7 +76,7 @@ function exportAttendanceCSV(records: any[]) {
       r.isLate ? "Late" : "On Time",
     ];
   });
-  const csv = [headers, ...rows].map((row) => row.join(",")).join("\n");
+  const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\n");
   const blob = new Blob([csv], { type: "text/csv" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -85,6 +88,7 @@ function exportAttendanceCSV(records: any[]) {
 
 export default function AttendancePage() {
   const qc = useQueryClient();
+  const confirmAction = useConfirm();
   const { user } = useAuth();
   const isUserAdminOrManager = isManagerOrAdminRole(user);
   const [selectedUserId, setSelectedUserId] = useState<string>("ALL");
@@ -159,7 +163,7 @@ export default function AttendancePage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("auth_token") || localStorage.getItem("token")}`,
+          Authorization: `Bearer ${getAuthToken()}`,
         },
       });
       const data = await res.json();
@@ -181,7 +185,7 @@ export default function AttendancePage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("auth_token") || localStorage.getItem("token")}`,
+          Authorization: `Bearer ${getAuthToken()}`,
         },
       });
       const data = await res.json();
@@ -226,8 +230,13 @@ export default function AttendancePage() {
               size="sm"
               className="gap-2 border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-950/20"
               onClick={async () => {
+                if (!(await confirmAction({
+                  title: "Mark absent for today?",
+                  description: "Everyone without a check-in today will be marked absent (or on leave where a leave is approved). This affects attendance and payroll records.",
+                  confirmLabel: "Mark Absent",
+                }))) return;
                 try {
-                  const token = localStorage.getItem("agency_token") || localStorage.getItem("auth_token") || localStorage.getItem("token") || "";
+                  const token = getAuthToken();
                   const res = await fetch("/api/attendance/process-absent", {
                     method: "POST",
                     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

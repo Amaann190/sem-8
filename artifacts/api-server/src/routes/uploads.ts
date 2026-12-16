@@ -8,6 +8,8 @@ import { storedFilesTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { requirePermission } from "../middleware/auth";
 import { logger } from "../lib/logger";
+import { createError } from "../middleware/errorHandler";
+import { resolveUploadExtension, mimeForExtension, uploadResponseHeaders } from "../lib/uploadPolicy";
 
 const router = Router();
 
@@ -21,8 +23,10 @@ try {
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `${crypto.randomUUID()}${ext}`);
+    // Random name + the allow-listed lowercase extension. The client's file name is never used.
+    const ext = resolveUploadExtension(file.originalname, file.mimetype);
+    if (!ext) return cb(createError("This file type is not allowed", 415), "");
+    cb(null, `${crypto.randomUUID()}.${ext}`);
   },
 });
 
@@ -32,11 +36,10 @@ const upload = multer({
   storage,
   limits: { fileSize: maxFileSize },
   fileFilter: (_req, file, cb) => {
-    const allowed = /image\/(jpeg|jpg|png|gif|webp|svg\+xml)|video\/(mp4|quicktime|x-msvideo|x-matroska|webm)|application\/pdf/;
-    if (allowed.test(file.mimetype)) {
+    if (resolveUploadExtension(file.originalname, file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error("Only images, videos, and PDFs are allowed"));
+      cb(createError("File type not allowed. Allowed: images (png, jpg, gif, webp), documents (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt), media (mp4, mov, webm, mp3, wav, m4a) and zip.", 415) as any);
     }
   },
 });
@@ -54,6 +57,10 @@ export async function serveUploadedFile(req: Request, res: Response) {
   }
 
   const localFilePath = path.join(UPLOADS_DIR, filename);
+
+  for (const [name, value] of Object.entries(uploadResponseHeaders(filename))) {
+    res.setHeader(name, value);
+  }
 
   // 1. Fast path: file is still on disk
   if (fs.existsSync(localFilePath)) {
@@ -80,7 +87,8 @@ export async function serveUploadedFile(req: Request, res: Response) {
       fs.writeFileSync(localFilePath, buffer);
     } catch (_) {}
 
-    res.setHeader("Content-Type", stored.mimeType || "application/octet-stream");
+    // Content-Type comes from the (allow-listed) extension, never from the stored client MIME.
+    res.setHeader("Content-Type", mimeForExtension(path.extname(filename).replace(/^\./, "")));
     res.setHeader("Content-Length", buffer.length);
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     return res.send(buffer);
@@ -115,7 +123,7 @@ router.post("/", requirePermission("attachments.upload"), upload.single("file"),
           id: crypto.randomUUID(),
           filename,
           originalName: req.file.originalname,
-          mimeType: req.file.mimetype,
+          mimeType: mimeForExtension(path.extname(filename).replace(/^\./, "")),
           size: req.file.size,
           data: base64Data,
         })
@@ -129,7 +137,7 @@ router.post("/", requirePermission("attachments.upload"), upload.single("file"),
     url,
     filename,
     size: req.file.size,
-    mimetype: req.file.mimetype,
+    mimetype: mimeForExtension(path.extname(filename).replace(/^\./, "")),
   });
 });
 

@@ -1,3 +1,6 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect } from "react";
 import {
   useListTasks, useCreateTask, useUpdateTask, useDeleteTask,
@@ -44,6 +47,7 @@ function getMutationErrorMessage(error: any, fallback: string): string {
 }
 
 export function EmployeeTasksView() {
+  const confirmAction = useConfirm();
   const { user } = useAuth();
   const canViewProjects = canManageModule(user, "projects");
   const qc = useQueryClient();
@@ -143,7 +147,7 @@ export function EmployeeTasksView() {
 
   useEffect(() => {
     if (requestDialogOpen && canViewProjects) {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       fetch("/api/projects/subprojects", {
         headers: { Authorization: `Bearer ${token}` },
       })
@@ -585,9 +589,9 @@ export function EmployeeTasksView() {
                         <div className="text-xs">
                           {task.deliverables.startsWith("http://") || task.deliverables.startsWith("https://") ? (
                             <a
-                              href={task.deliverables}
+                              href={safeHttpUrl(task.deliverables) ?? undefined}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline bg-primary/10 px-2 py-1 rounded border border-primary/20"
                             >
                               <ExternalLink className="h-3 w-3" /> View Design Link (Figma/Drive)
@@ -715,7 +719,7 @@ export function EmployeeTasksView() {
                               size="icon"
                               variant="ghost"
                               className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                              onClick={() => deleteRequestMutation.mutate({ id: task.id })}
+                              onClick={async () => { if (await confirmAction({ title: `Delete task "${task.title}"?`, description: "This deletes the task.", confirmLabel: "Delete" })) deleteRequestMutation.mutate({ id: task.id }); }}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>

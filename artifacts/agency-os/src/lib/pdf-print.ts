@@ -5,6 +5,8 @@
  */
 
 import { esc, sanitizeRichHtml, sym, fmt, amountToWords } from "./pdf-utils";
+import { openSandboxedHtml } from "./secure-open";
+import { toast } from "sonner";
 export { esc, sanitizeRichHtml, sym, fmt, amountToWords };
 import { INVOICE_HEADER_BANNER_BASE64, INVOICE_STAMP_BASE64 } from "../templates/invoice-images-base64";
 
@@ -133,24 +135,17 @@ export function wrapInLetterhead(
 // ─── PDF Window Printing Launcher ─────────────────────────────────────────────
 
 export function openPrintWindow(htmlContent: string, title = "Document") {
-  const win = window.open("", "_blank", "width=1040,height=900");
-  if (!win) {
-    alert("Please allow popups for this site to download or print PDFs.");
-    return;
-  }
+  // Documents open in a sandboxed window (no same-origin access), see lib/secure-open.ts.
+  const features = "width=1040,height=900";
 
-  // If htmlContent is already a full HTML document (e.g. Master AGENCY OS dual-side invoice), write directly
+  // If htmlContent is already a full HTML document (e.g. Master AGENCY OS dual-side invoice), show it directly
   if (htmlContent.trim().startsWith("<!DOCTYPE html>") || htmlContent.trim().startsWith("<html")) {
-    win.document.open();
-    win.document.write(htmlContent);
-    win.document.close();
-    win.focus();
-    setTimeout(() => {
-      try { win.print(); } catch {}
-    }, 500);
+    if (!openSandboxedHtml(htmlContent, title, { autoPrint: true, features })) {
+      toast.error("Please allow popups for this site to download or print PDFs.");
+    }
     return;
   }
-  win.document.write(`
+  const doc = `
     <!DOCTYPE html>
     <html lang="en">
     <head>
@@ -357,17 +352,12 @@ export function openPrintWindow(htmlContent: string, title = "Document") {
     </head>
     <body>
       ${htmlContent}
-      <script>
-        window.onload = function() {
-          setTimeout(function() {
-            window.print();
-          }, 250);
-        };
-      <\/script>
     </body>
     </html>
-  `);
-  win.document.close();
+  `;
+  if (!openSandboxedHtml(doc, title, { autoPrint: true, features })) {
+    toast.error("Please allow popups for this site to download or print PDFs.");
+  }
 }
 
 // ─── Invoice PDF HTML Generator ───────────────────────────────────────────────
@@ -878,10 +868,6 @@ export function buildInvoiceHtml(inv: InvoiceData): string {
 <body>
   <div class="no-print">
     <div style="font-size: 14px; font-weight: 700;">AGENCY OS Official Invoice #${esc(invNumber)}</div>
-    <div style="display: flex; gap: 8px;">
-      <button class="print-btn" onclick="window.print()">Print / Save as PDF</button>
-      <button class="close-btn" onclick="window.close()">Close</button>
-    </div>
   </div>
 
   <div class="sheet-wrapper">
@@ -1568,12 +1554,8 @@ export function buildWorkReportHtml(r: WorkReportPdfData): string {
   return wrapInLetterhead(bodyContent, { thankYouNote: "Official Employee Work Performance & Activity Report" });
 }
 
+// Business details used to be cached in localStorage (bank account, GSTIN, PAN). That cache
+// was removed for security; callers fall back to their own defaults.
 export function getSavedBusinessDetails(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  try {
-    return JSON.parse(localStorage.getItem("agencyos_biz_details") ?? "{}");
-  } catch {
-    return {};
-  }
+  return {};
 }
-

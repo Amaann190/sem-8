@@ -29,6 +29,8 @@ function calcCrc32(buf: Buffer): number {
 function escapeXml(unsafe: unknown): string {
   if (unsafe == null) return "";
   return String(unsafe)
+    // Characters that are illegal in XML 1.0 would corrupt the workbook.
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -235,7 +237,9 @@ function replaceCell(
     content += `<v>${escapeXml(value)}</v>`;
   } else if (cellType === "n") {
     if (value !== undefined && value !== null && value !== "") {
-      content += `<v>${value}</v>`;
+      // Numeric cells only ever receive finite numbers; anything else is written as escaped text so it can never inject XML.
+      const asNumber = typeof value === "number" ? value : Number(value);
+      content += Number.isFinite(asNumber) ? `<v>${asNumber}</v>` : `<v>${escapeXml(value)}</v>`;
     }
   }
 
@@ -374,7 +378,9 @@ export function generateInvoiceMasterExcel(inv: any): Buffer {
     const r = 22 + idx;
     if (idx < items.length) {
       const it = items[idx];
-      const sac = String(it.hsnSac || "998361");
+      // HSN/SAC codes are 4-8 digit numbers; anything else falls back to the default services code.
+      const sacRaw = String(it.hsnSac ?? "").trim();
+      const sac = /^\d{4,8}$/.test(sacRaw) ? sacRaw : "998361";
       const rate = Number(it.taxPercent || 18);
       const amt = Number(
         it.amount != null ? it.amount : Number(it.qty || 1) * Number(it.unitPrice || 0)

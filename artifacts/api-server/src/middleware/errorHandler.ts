@@ -21,7 +21,13 @@ export function errorHandler(
   res: Response,
   _next: NextFunction,
 ): void {
-  const status = err.statusCode ?? 500;
+  // Library errors (body-parser, multer) carry a 4xx status/limit code rather than statusCode.
+  const libStatus = (err as any).status;
+  let status = err.statusCode ?? (typeof libStatus === "number" && libStatus >= 400 && libStatus < 600 ? libStatus : undefined);
+  if (status === undefined) {
+    const code = (err as any).code;
+    status = typeof code === "string" && code.startsWith("LIMIT_") ? 413 : 500;
+  }
   const userId = (req as any).userId;
 
   if (status >= 500) {
@@ -50,9 +56,15 @@ export function errorHandler(
     );
   }
 
+  // Never leak internal error text (database messages, stack hints) for unexpected server errors.
+  // Deliberate errors raised with createError() carry a statusCode and keep their message.
+  const unexpected = status >= 500 && !err.statusCode;
+  const publicMessage = unexpected ? "Internal server error" : err.message || "Request failed";
+
+  if (res.headersSent) return;
   res.status(status).json({
-    error: err.message || "Internal server error",
-    ...(err.code ? { code: err.code } : {}),
-    ...(err.field ? { field: err.field, message: err.message } : {}),
+    error: publicMessage,
+    ...(err.code && !unexpected ? { code: err.code } : {}),
+    ...(err.field && !unexpected ? { field: err.field, message: err.message } : {}),
   });
 }

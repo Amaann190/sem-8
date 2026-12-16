@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
@@ -126,7 +127,7 @@ export function TaskActionDialogs({
   const [editDeliverables, setEditDeliverables] = useState<string>("");
 
   const fetchSubprojects = async () => {
-    const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+    const token = getAuthToken();
     if (!token) return;
     try {
       setLoadingSubprojects(true);
@@ -199,7 +200,7 @@ export function TaskActionDialogs({
     }
     setIsQuickAdding(true);
     try {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const res = await fetch(`/api/projects/${quickAddTargetProject.id}/subprojects`, {
         method: "POST",
         headers: {

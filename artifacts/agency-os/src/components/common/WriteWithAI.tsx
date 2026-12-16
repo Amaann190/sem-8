@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { Sparkles, Loader2, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -66,7 +67,7 @@ const CONTEXT_CONFIG: Record<WriteWithAIContext, { label: string; placeholder: s
 
 function getToken() {
   if (typeof window === "undefined") return "";
-  return localStorage.getItem("agency_token") || localStorage.getItem("token") || localStorage.getItem("auth_token") || "";
+  return getAuthToken();
 }
 
 interface WriteWithAIProps {

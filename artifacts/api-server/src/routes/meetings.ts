@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { safeHttpUrl } from "../lib/htmlSafety";
 import { db } from "@workspace/db";
 import { meetings, meetingAttendees, notifications, users, clients, projects } from "@workspace/db/schema";
 import { eq, and, sql, inArray, or, ne } from "drizzle-orm";
@@ -292,6 +293,9 @@ router.post("/", requirePermission("meetings.create"), asyncHandler(async (req, 
   }
   if (!["MEETING", "SHOOT"].includes(meetingType)) {
     throw createError("Invalid meeting type", 400);
+  }
+  if (meetingLink && !safeHttpUrl(meetingLink)) {
+    throw createError("meetingLink must be a valid http(s) URL", 400);
   }
   const isShoot = meetingType === "SHOOT";
   if (isShoot && !canViewTeam) {
@@ -652,6 +656,10 @@ router.put("/:id", requirePermission("meetings.edit"), asyncHandler(async (req, 
       const names = Array.from(new Set(conflicts.map((conflict) => conflict.name || "A team member")));
       throw createError(`Shoot crew already has a scheduled meeting during this time: ${names.join(", ")}`, 409);
     }
+  }
+
+  if (meetingLink && !safeHttpUrl(meetingLink)) {
+    throw createError("meetingLink must be a valid http(s) URL", 400);
   }
 
   const durationMinutes = Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000));

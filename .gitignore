@@ -40,6 +40,7 @@ node_modules
 /.sass-cache
 /connect.lock
 /coverage
+coverage/
 /libpeerconnection.log
 npm-debug.log
 yarn-error.log
@@ -53,7 +54,7 @@ Thumbs.db
 .cursor/rules/nx-rules.mdc
 .github/instructions/nx.instructions.md
 
-# Replit
+# Local state (embedded dev database, caches)
 .cache/
 .local/
 .env
@@ -65,3 +66,4 @@ uploads/
 
 .vercel
 .env*
+!.env.example

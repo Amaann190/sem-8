@@ -1,3 +1,6 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useAuth } from "@/App";
 import {
@@ -67,7 +70,7 @@ export function AdminTasksView() {
       const res = await fetch("/api/tasks/notify-daily-summary", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}`,
+          Authorization: `Bearer ${getAuthToken()}`,
         },
       });
       const data = await res.json();
@@ -190,6 +193,7 @@ export function AdminTasksView() {
     },
   });
 
+  const confirmAction = useConfirm();
   const deleteMutation = useDeleteTask({
     mutation: {
       onSuccess: () => {
@@ -668,7 +672,7 @@ export function AdminTasksView() {
                                 <Button
                                   size="icon" variant="ghost"
                                   className="h-5 w-5 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                  onClick={() => deleteMutation.mutate({ id: task.id })}
+                                  onClick={async () => { if (await confirmAction({ title: `Delete task "${task.title}"?`, description: "This deletes the task.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: task.id }); }}
                                 >
                                   <Trash2 className="h-3 w-3" />
                                 </Button>
@@ -697,9 +701,9 @@ export function AdminTasksView() {
                             {task.deliverables && (task.deliverables.startsWith("http://") || task.deliverables.startsWith("https://")) && (
                               <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
                                 <a
-                                  href={task.deliverables}
+                                  href={safeHttpUrl(task.deliverables) ?? undefined}
                                   target="_blank"
-                                  rel="noreferrer"
+                                  rel="noopener noreferrer"
                                   onClick={(e) => e.stopPropagation()}
                                   className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
                                   title={task.deliverables}
@@ -932,7 +936,7 @@ export function AdminTasksView() {
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => deleteMutation.mutate({ id: task.id })}
+                          onClick={async () => { if (await confirmAction({ title: `Delete task "${task.title}"?`, description: "This deletes the task.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: task.id }); }}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>

@@ -73,6 +73,23 @@ function checkIsPrivileged(req: any): boolean {
   );
 }
 
+/**
+ * Loads a live task and enforces per-record access: managers see every task, everyone else only
+ * tasks they are assigned to, co-assigned on, or (while pending) requested. Foreign tasks are 404.
+ */
+async function loadTaskForRequester(req: any, taskId: string) {
+  if (!isValidUUID(taskId)) throw createError("Invalid task ID format", 400);
+  const [task] = await db
+    .select()
+    .from(tasksTable)
+    .where(and(eq(tasksTable.id, taskId), isNull(tasksTable.deletedAt)));
+  if (!task) throw createError("Not found", 404);
+  if (!checkIsPrivileged(req) && !canEmployeeAccessTask(task, req.userId)) {
+    throw createError("Not found", 404);
+  }
+  return task;
+}
+
 export const TaskApprovalStatus = {
   PENDING: "PENDING",
   APPROVED: "APPROVED",
@@ -373,12 +390,13 @@ router.get("/:id", requirePermission("tasks.view"), asyncHandler(async (req, res
     .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
     .leftJoin(requesterTable, eq(tasksTable.requestedBy, requesterTable.id))
     .leftJoin(approvedByTable, eq(tasksTable.approvedBy, approvedByTable.id))
-    .where(eq(tasksTable.id, (req.params.id as string)));
+    .where(and(eq(tasksTable.id, (req.params.id as string)), isNull(tasksTable.deletedAt)));
 
   if (!row) throw createError("Not found", 404);
 
-  if (!isPrivileged && row.approvalStatus === "PENDING" && !canEmployeeAccessTask(row, requesterId)) {
-    throw createError("Forbidden: You do not have permission to view this pending task request", 403);
+  // Per-record access: employees may only open tasks they are assigned to, co-assigned on, or requested.
+  if (!isPrivileged && !canEmployeeAccessTask(row, requesterId)) {
+    throw createError("Not found", 404);
   }
 
   const canViewProjects =
@@ -423,6 +441,9 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
   );
 
   if (!isPrivileged) {
+    if (!canEmployeeAccessTask(task, requesterId)) {
+      throw createError("Not found", 404);
+    }
     const isPending = task.approvalStatus === "PENDING";
     const isApprovedOrModified =
       task.approvalStatus === "APPROVED" ||
@@ -946,6 +967,7 @@ router.get("/:id/subtasks", requirePermission("tasks.view"), asyncHandler(async 
   const isPrivileged = checkIsPrivileged(req);
 
   if (!isPrivileged) {
+    if (!isValidUUID(req.params.id as string)) throw createError("Invalid task ID format", 400);
     const [parentTask] = await db.select().from(tasksTable).where(eq(tasksTable.id, req.params.id as string));
     if (!parentTask || !canEmployeeAccessTask(parentTask, requesterId)) {
       throw createError("Forbidden: You do not have permission to view subtasks for this task", 403);
@@ -980,7 +1002,10 @@ router.get("/:id/subtasks", requirePermission("tasks.view"), asyncHandler(async 
 
 // ─── POST /api/tasks/notify-daily-summary ────────────────────────
 // Dispatches notification of all today's tasks and pending workload to Admins & Managers
-router.post("/notify-daily-summary", requirePermission("tasks.view"), asyncHandler(async (_req, res) => {
+router.post("/notify-daily-summary", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
+  if (!checkIsPrivileged(req)) {
+    throw createError("Forbidden: Only managers can send the daily tasks briefing", 403);
+  }
   const allTasks = await db
     .select({
       id: tasksTable.id,
@@ -994,7 +1019,8 @@ router.post("/notify-daily-summary", requirePermission("tasks.view"), asyncHandl
     .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
     .where(isNull(tasksTable.deletedAt));
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  // "Today" is the agency's calendar day (IST), not the UTC day.
+  const todayStr = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().split("T")[0];
   const todaysTasks = allTasks.filter((t) => {
     if (t.status === "DONE" || t.status === "COMPLETED") return false;
     if (!t.dueDate) return false;
@@ -1042,7 +1068,7 @@ router.post("/notify-daily-summary", requirePermission("tasks.view"), asyncHandl
 
 router.get("/:id/dependencies", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
   const taskId = req.params.id as string;
-  if (!isValidUUID(taskId)) throw createError("Invalid task ID format", 400);
+  await loadTaskForRequester(req, taskId);
 
   const rows = await db
     .select({
@@ -1072,20 +1098,27 @@ router.post("/:id/dependencies", requirePermission("tasks.edit"), asyncHandler(a
     throw createError("A task cannot depend on itself", 400);
   }
 
-  // Prevent circular dependencies via BFS from dependsOnTaskId
-  const allDeps = await db.select().from(taskDependenciesTable);
+  // The caller must be able to see both tasks being linked.
+  await loadTaskForRequester(req, taskId);
+  await loadTaskForRequester(req, String(dependsOnTaskId));
+
+  // Prevent circular dependencies: walk the graph level by level from dependsOnTaskId, loading
+  // only the edges that are actually reachable instead of the whole dependency table.
   const visited = new Set<string>();
-  const queue = [String(dependsOnTaskId)];
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
-    if (curr === taskId) {
+  let frontier = [String(dependsOnTaskId)];
+  while (frontier.length > 0) {
+    if (frontier.includes(taskId)) {
       throw createError("Circular dependency detected and rejected", 400);
     }
-    if (visited.has(curr)) continue;
-    visited.add(curr);
-    for (const d of allDeps) {
-      if (d.taskId === curr) queue.push(d.dependsOnTaskId);
-    }
+    const next = frontier.filter((id) => !visited.has(id));
+    next.forEach((id) => visited.add(id));
+    if (next.length === 0) break;
+    if (visited.size > 5000) throw createError("Dependency graph too large", 400);
+    const edges = await db
+      .select({ dependsOnTaskId: taskDependenciesTable.dependsOnTaskId })
+      .from(taskDependenciesTable)
+      .where(inArray(taskDependenciesTable.taskId, next));
+    frontier = edges.map((e) => e.dependsOnTaskId);
   }
 
   const [created] = await db
@@ -1111,7 +1144,7 @@ router.post("/:id/dependencies/:depId/override", requirePermission("tasks.edit")
       overriddenBy: (req as any).userId,
       overriddenAt: new Date(),
     })
-    .where(eq(taskDependenciesTable.id, depId))
+    .where(and(eq(taskDependenciesTable.id, depId), eq(taskDependenciesTable.taskId, req.params.id as string)))
     .returning();
   if (!updated) throw createError("Dependency not found", 404);
   return res.json(updated);
@@ -1119,7 +1152,7 @@ router.post("/:id/dependencies/:depId/override", requirePermission("tasks.edit")
 
 router.get("/:id/checklists", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
   const taskId = req.params.id as string;
-  if (!isValidUUID(taskId)) throw createError("Invalid task ID format", 400);
+  await loadTaskForRequester(req, taskId);
   const items = await db
     .select()
     .from(taskChecklistsTable)
@@ -1130,8 +1163,9 @@ router.get("/:id/checklists", requirePermission("tasks.view"), asyncHandler(asyn
 
 router.post("/:id/checklists", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
   const taskId = req.params.id as string;
-  const title = String(req.body?.title || "").trim();
+  const title = String(req.body?.title || "").trim().slice(0, 300);
   if (!isValidUUID(taskId) || !title) throw createError("Valid taskId and checklist title are required", 400);
+  await loadTaskForRequester(req, taskId);
 
   const [created] = await db
     .insert(taskChecklistsTable)
@@ -1147,6 +1181,7 @@ router.post("/:id/checklists", requirePermission("tasks.edit"), asyncHandler(asy
 router.patch("/:id/checklists/:itemId", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
   const itemId = req.params.itemId as string;
   if (!isValidUUID(itemId)) throw createError("Invalid checklist item ID", 400);
+  await loadTaskForRequester(req, req.params.id as string);
   const isCompleted = Boolean(req.body?.isCompleted);
 
   const [updated] = await db
@@ -1156,7 +1191,7 @@ router.patch("/:id/checklists/:itemId", requirePermission("tasks.edit"), asyncHa
       completedBy: isCompleted ? (req as any).userId : null,
       completedAt: isCompleted ? new Date() : null,
     })
-    .where(eq(taskChecklistsTable.id, itemId))
+    .where(and(eq(taskChecklistsTable.id, itemId), eq(taskChecklistsTable.taskId, req.params.id as string)))
     .returning();
   if (!updated) throw createError("Checklist item not found", 404);
   return res.json(updated);

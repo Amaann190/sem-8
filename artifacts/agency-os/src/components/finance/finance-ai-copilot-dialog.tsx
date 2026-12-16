@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { Sparkles, FileText, RefreshCw, Check } from "lucide-react";
 import { toast } from "sonner";
@@ -129,12 +130,6 @@ export function FinanceAiCopilotDialog({
     toast.success("Draft generated instantly!");
   };
 
-  const getAuthToken = () =>
-    localStorage.getItem("agency_token") ||
-    localStorage.getItem("token") ||
-    localStorage.getItem("auth_token") ||
-    localStorage.getItem("agency_jwt_token") ||
-    "";
 
   const handleAITemplateGenerate = async () => {
     setIsAiGenerating(true);

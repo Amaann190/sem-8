@@ -1,3 +1,5 @@
+import { openAuthenticatedHtml } from "@/lib/secure-open";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -17,7 +19,7 @@ export default function PayrollPage() {
   const { data: summary, isLoading, error } = useQuery({
     queryKey: ["payroll-summary", selectedMonth],
     queryFn: async () => {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const res = await fetch(`/api/payroll/summary?month=${selectedMonth}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -200,7 +202,7 @@ export default function PayrollPage() {
                           variant="outline"
                           className="h-7 text-xs gap-1 border-primary/30 text-primary hover:bg-primary/10"
                           onClick={() => {
-                            window.open(`/api/payroll/${emp.userId}/payslip-pdf?month=${selectedMonth}`, "_blank");
+                            openAuthenticatedHtml(`/api/payroll/${encodeURIComponent(emp.userId)}/payslip-pdf?month=${encodeURIComponent(selectedMonth)}`, "Payslip");
                           }}
                         >
                           <Printer className="h-3.5 w-3.5" />

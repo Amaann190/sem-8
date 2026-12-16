@@ -1,3 +1,5 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
@@ -79,7 +81,6 @@ export default function MeetingsPage() {
     return m.organizerId === user?.id || m.organizerId === (user as any)?.userId;
   };
 
-  const getAuthToken = () => localStorage.getItem("agency_token") || localStorage.getItem("auth_token") || localStorage.getItem("token") || "";
 
   const fetchMeetings = async () => {
     try {
@@ -489,9 +490,9 @@ export default function MeetingsPage() {
                           <div className="flex items-center gap-2 min-w-0">
                             <Video className="h-3.5 w-3.5 text-blue-500 shrink-0" />
                             <a
-                              href={m.meetingLink}
+                              href={safeHttpUrl(m.meetingLink) ?? undefined}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="text-blue-600 hover:underline flex items-center gap-1 font-semibold truncate"
                             >
                               Join Video Call <ExternalLink className="h-3 w-3 shrink-0" />

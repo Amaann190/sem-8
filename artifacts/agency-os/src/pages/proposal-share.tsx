@@ -26,7 +26,7 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
 
   useEffect(() => {
     if (!token) return;
-    fetch(`/api/public/proposals/${token}`)
+    fetch(`/api/public/proposals/${encodeURIComponent(token)}`)
       .then(async (res) => {
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
@@ -75,7 +75,7 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
         {
           id: "standard",
           name: "Growth Retainer",
-          price: proposal.totalAmount || 75000,
+          price: Number(proposal.value ?? proposal.totalAmount) || 0,
           description: "Full-service social media, monthly shoots & performance ads management.",
           features: ["12 High-Impact Reels", "8 Carousels & Infographics", "Monthly On-Site Shoot", "Paid Ads Campaign Optimization"],
         },
@@ -101,7 +101,7 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
 
     try {
       setSubmitting(true);
-      const res = await fetch(`/api/public/proposals/${token}/accept`, {
+      const res = await fetch(`/api/public/proposals/${encodeURIComponent(token ?? "")}/accept`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -150,9 +150,9 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
           <p className="text-muted-foreground text-sm">
             Prepared exclusively for <strong className="text-foreground">{proposal.clientName}</strong>
           </p>
-          {proposal.scopeSummary && (
+          {(typeof proposal.scope === "string" ? proposal.scope : proposal.scopeSummary) && (
             <div className="p-4 rounded-xl bg-card border border-border text-sm leading-relaxed whitespace-pre-wrap">
-              {proposal.scopeSummary}
+              {typeof proposal.scope === "string" ? proposal.scope : proposal.scopeSummary}
             </div>
           )}
         </div>

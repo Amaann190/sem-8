@@ -1,3 +1,5 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -14,12 +16,13 @@ import {
 } from "lucide-react";
 
 function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+  const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export default function DeliveryTruthPage() {
   const qc = useQueryClient();
+  const confirmAction = useConfirm();
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [clientId, setClientId] = useState("ALL");
   const [freezing, setFreezing] = useState(false);
@@ -47,6 +50,12 @@ export default function DeliveryTruthPage() {
   });
 
   async function freezeSnapshot() {
+    if (!(await confirmAction({
+      title: `Freeze the ${month} snapshot?`,
+      description: "A frozen monthly snapshot is immutable. Review the numbers first.",
+      confirmLabel: "Freeze Snapshot",
+      destructive: false,
+    }))) return;
     setFreezing(true);
     try {
       const res = await fetch("/api/delivery-truth/snapshots", {

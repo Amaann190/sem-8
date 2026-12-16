@@ -113,7 +113,8 @@ export async function processAiConversationMessage(input: OrchestratorInput) {
       .select()
       .from(aiConversationsTable)
       .where(eq(aiConversationsTable.id, input.conversationId));
-    conv = found;
+    // A caller can only continue their own conversation; anything else starts a fresh one.
+    conv = found && found.userId === input.userId ? found : null;
   } else if (input.externalChatId) {
     const [found] = await db
       .select()

@@ -1,3 +1,7 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { openAuthenticatedHtml } from "@/lib/secure-open";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import React, { useState, useRef, useEffect } from "react";
 import {
   Check, CheckCircle2, AlertTriangle, XCircle, Play, Pause, RotateCcw,
@@ -21,7 +25,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/App";
 import { isManagerOrAdminRole } from "@/lib/permissions";
-import { STATUS_CONFIG, PLATFORM_ICON, PostRecord, isNeedsRevision } from "./content-constants";
+import { STATUS_CONFIG, PLATFORM_ICON, PostRecord, isNeedsRevision, buildShareUrl } from "./content-constants";
 
 interface UserOption {
   id: string;
@@ -113,6 +117,7 @@ export function parseMediaUrl(url?: string | null): {
 
 export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpenEdit }: Props) {
   const { user } = useAuth();
+  const confirmAction = useConfirm();
   const isManagerOrAdmin = isManagerOrAdminRole(user);
 
   // Selected post in studio
@@ -225,7 +230,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const res = await fetch("/api/uploads", {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -352,9 +357,14 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
   // Keyboard navigation: J (next), K (prev), Space (play/pause), A (approve)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger hotkeys if typing in input/textarea
-      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea") return;
+      // Ignore shortcuts with modifiers (Ctrl/Cmd+A select-all, Ctrl+K palette, ...),
+      // key repeats, and anything typed into form fields, rich text or an open dialog.
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      if (target?.isContentEditable) return;
+      if (target?.closest?.('[role="dialog"], [role="alertdialog"], [contenteditable="true"]')) return;
 
       if (e.key === "j" || e.key === "ArrowDown") {
         e.preventDefault();
@@ -451,11 +461,17 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
       toast.error("Content approval can only be done by a manager or administrator.");
       return;
     }
+    if (!(await confirmAction({
+      title: "Approve this content?",
+      description: `${activePost.title ? `"${activePost.title}" will` : "This post will"} be marked internally approved and become ready for client review.`,
+      confirmLabel: "Approve",
+      destructive: false,
+    }))) return;
     setIsSubmitting(true);
     try {
       const res = await fetch(`/api/content/${activePost.id}/internal-approve`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -481,7 +497,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
     try {
       const res = await fetch(`/api/content/${activePost.id}/client-approve`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -502,7 +518,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
       const res = await fetch("/api/content/check-upcoming-approvals", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}`,
+          Authorization: `Bearer ${getAuthToken()}`,
         },
       });
       const data = await res.json();
@@ -531,7 +547,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
       if (activePost.internalApprovalStatus !== "APPROVED") {
         await fetch(`/api/content/${activePost.id}/internal-approve`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
         });
       }
 
@@ -540,12 +556,12 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
       if (activePost.clientId) {
         const shareRes = await fetch("/api/content/shares", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
           body: JSON.stringify({ clientId: activePost.clientId, label: `${activePost.clientName || "Client"} Calendar` }),
         });
         const shareData = await shareRes.json();
         if (shareData?.shareToken) {
-          shareUrl = `${window.location.origin}/?token=${shareData.shareToken}`;
+          shareUrl = buildShareUrl(shareData.shareToken);
         }
       }
 
@@ -574,7 +590,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
     try {
       const res = await fetch(`/api/content/${activePost.id}/handoff`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
         body: JSON.stringify({
           action: "ROUTE_REVISION",
           payload: {
@@ -607,7 +623,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
     try {
       await fetch(`/api/content/${activePost.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
         body: JSON.stringify({ qcChecklist: updatedQc }),
       });
       onRefresh();
@@ -630,7 +646,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
     try {
       await fetch(`/api/content/${activePost.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
         body: JSON.stringify({ qcChecklist: allPass }),
       });
       toast.success("All QC checklist items passed!");
@@ -647,7 +663,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
       const url = externalAssetUrl.trim();
       await fetch(`/api/content/${activePost.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
         body: JSON.stringify({
           assetsLink: url,
           mediaUrls: [url],
@@ -673,7 +689,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
     try {
       const res = await fetch("/api/content/batch-approve", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
         body: JSON.stringify({ ids: selectedIds }),
       });
       if (!res.ok) {
@@ -695,7 +711,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
     if (!activePost) return;
     setAiLoading(true);
     try {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const topicStr = aiTopic || activePost.title || "Brand Story";
       const brandStr = activePost.clientName || "AGENCYOS Client";
       const platformStr = activePost.platform || "INSTAGRAM";
@@ -870,7 +886,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
     try {
       await fetch(`/api/content/${activePost.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
         body: JSON.stringify({ shotList: updatedShots }),
       });
       onRefresh();
@@ -886,7 +902,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const res = await fetch("/api/uploads", {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -1022,7 +1038,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
             <Button
               size="sm"
               variant="outline"
-              onClick={() => window.open(`/api/content/shoot-sheet-pdf?date=${activePost.shootDate}&clientId=${activePost.clientId || ""}`, "_blank")}
+              onClick={() => openAuthenticatedHtml(`/api/content/shoot-sheet-pdf?date=${encodeURIComponent(activePost.shootDate || "")}&clientId=${encodeURIComponent(activePost.clientId || "")}`, "Shoot Sheet")}
               className="h-7 px-2 text-[11px]"
             >
               <Download className="h-3 w-3 mr-1" /> Call Sheet
@@ -1287,7 +1303,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
                         }
                         await fetch(`/api/content/${activePost.id}`, {
                           method: "PATCH",
-                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
                           body: JSON.stringify({ status: step.statusKey }),
                         });
                         onRefresh();
@@ -1538,7 +1554,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => window.open(primaryMediaUrl, "_blank")}
+                          onClick={() => window.open(safeHttpUrl(primaryMediaUrl) ?? "about:blank", "_blank", "noopener,noreferrer")}
                           className="h-7 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
                         >
                           <Download className="h-3 w-3" /> Download
@@ -1845,7 +1861,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => window.open(`/api/content/shoot-sheet-pdf?date=${activePost.shootDate}&clientId=${activePost.clientId || ""}`, "_blank")}
+                          onClick={() => openAuthenticatedHtml(`/api/content/shoot-sheet-pdf?date=${encodeURIComponent(activePost.shootDate || "")}&clientId=${encodeURIComponent(activePost.clientId || "")}`, "Shoot Sheet")}
                           className="h-6 text-[10px]"
                         >
                           <Download className="h-3 w-3 mr-1" /> Call Sheet PDF
@@ -1905,7 +1921,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
                   <div className="p-2 border-b text-xs font-bold bg-muted/40 flex items-center justify-between">
                     <span>LEFT: Reference / Previous (v1)</span>
                     {activePost.referenceLinks?.[0]?.url && (
-                      <a href={activePost.referenceLinks[0].url} target="_blank" rel="noreferrer" className="text-primary flex items-center gap-1 hover:underline">
+                      <a href={safeHttpUrl(activePost.referenceLinks[0].url) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-primary flex items-center gap-1 hover:underline">
                         Open URL <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
@@ -2804,7 +2820,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
                       onValueChange={async (v: string) => {
                         await fetch(`/api/content/${activePost.id}`, {
                           method: "PATCH",
-                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
                           body: JSON.stringify({ ideationAssignedTo: v === "UNASSIGNED" ? null : v }),
                         });
                         onRefresh();
@@ -2825,7 +2841,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
                       onValueChange={async (v: string) => {
                         await fetch(`/api/content/${activePost.id}`, {
                           method: "PATCH",
-                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
                           body: JSON.stringify({ videographerId: v === "UNASSIGNED" ? null : v }),
                         });
                         onRefresh();
@@ -2846,7 +2862,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
                       onValueChange={async (v: string) => {
                         await fetch(`/api/content/${activePost.id}`, {
                           method: "PATCH",
-                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+                          headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
                           body: JSON.stringify({ editorId: v === "UNASSIGNED" ? null : v }),
                         });
                         onRefresh();
@@ -3036,7 +3052,7 @@ export function PCApprovalStudio({ posts, clients, users = [], onRefresh, onOpen
                 try {
                   const res = await fetch("/api/content/batch-upload", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
                     body: JSON.stringify({ posts: validPosts }),
                   });
                   if (!res.ok) throw new Error("Upload failed");

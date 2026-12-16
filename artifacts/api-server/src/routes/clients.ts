@@ -19,8 +19,14 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission, isManagerRole } from "../middleware/auth";
 import { canManageModuleSection, hasConfiguredModule } from "../middleware/moduleAccess";
+import { assertClientAccess } from "../lib/clientAccess";
+import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
+
+// Columns a client create/update must never accept from the request body.
+const PROTECTED_CLIENT_FIELDS = ["portalToken", "deletedAt", "createdBy", "updatedBy", "createdAt", "updatedAt"] as const;
 
 function sanitizeClient(body: any, isUpdate = false) {
+  for (const key of PROTECTED_CLIENT_FIELDS) delete body[key];
   if (body.assignedTo === "UNASSIGNED" || body.assignedTo === "") {
     body.assignedTo = null;
   }
@@ -75,6 +81,13 @@ function canManageClientSection(req: any): boolean {
   const role = req.userSystemRole || req.userRole;
   if (isManagerRole(role) || Boolean(req.userIsDelegatedAdmin)) return true;
   return canManageModuleSection(role, "clients", req.userConfiguredModules);
+}
+
+// The portal token is a credential: only users who manage clients ever see it.
+function withoutPortalToken<T extends Record<string, any>>(req: any, row: T): T {
+  if (canManageClientSection(req)) return row;
+  const { portalToken: _t, portalTokenExpiresAt: _e, ...rest } = row;
+  return rest as T;
 }
 
 router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res) => {
@@ -138,13 +151,13 @@ router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res)
   // If not privileged and not delegated admin, strip sensitive fields
   if (!hasClientModuleAccess) {
     const sanitizedRows = rows.map(client => ({
-      ...client,
+      ...withoutPortalToken(req, client),
       budgetRange: undefined,
     }));
     return res.json(sanitizedRows);
   }
 
-  return res.json(rows);
+  return res.json(rows.map((row) => withoutPortalToken(req, row)));
 }));
 
 router.post("/", requirePermission("clients.create"), asyncHandler(async (req, res) => {
@@ -181,12 +194,12 @@ router.get("/:id", requirePermission("clients.view"), asyncHandler(async (req, r
     }
 
     return res.json({
-      ...row,
+      ...withoutPortalToken(req, row),
       budgetRange: undefined,
     });
   }
 
-  return res.json(row);
+  return res.json(withoutPortalToken(req, row));
 }));
 
 router.patch("/:id", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
@@ -236,6 +249,25 @@ router.post("/:id/recalculate-health", requirePermission("clients.edit"), asyncH
     .returning();
 
   return res.json({ health, client: updated });
+}));
+
+// Rotate the public portal link: issues a fresh random token with a new expiry.
+router.post("/:id/portal-token/rotate", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
+  if (!canManageClientSection(req)) {
+    throw createError("Forbidden: You cannot manage client portal links", 403);
+  }
+  const clientId = req.params.id as string;
+  if (!isValidUUID(clientId)) throw createError("Invalid client ID format", 400);
+  const ttlDays = Math.max(1, parseInt(process.env.PORTAL_TOKEN_TTL_DAYS || "90", 10) || 90);
+  const portalToken = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+  const expiresAt = new Date(Date.now() + ttlDays * 86400000);
+  const [row] = await db
+    .update(clientsTable)
+    .set({ portalToken, portalTokenExpiresAt: expiresAt, updatedAt: new Date() })
+    .where(eq(clientsTable.id, clientId))
+    .returning({ id: clientsTable.id });
+  if (!row) throw createError("Client not found", 404);
+  return res.json({ portalToken, expiresAt });
 }));
 
 // Close or pause contract without deleting or dismissing the client
@@ -327,6 +359,7 @@ router.post("/:id/revive", requirePermission("clients.edit"), asyncHandler(async
 // Get client lifecycle events history
 router.get("/:id/lifecycle-history", requirePermission("clients.view"), asyncHandler(async (req, res) => {
   const clientId = req.params.id as string;
+  await assertClientAccess(req, clientId);
   const events = await db
     .select()
     .from(clientLifecycleEventsTable)
@@ -340,6 +373,7 @@ router.get(
   requirePermission("clients.view"),
   requirePermission("invoices.view"),
   asyncHandler(async (req, res) => {
+  await assertClientAccess(req, req.params.id as string);
   const invoices = await db
     .select()
     .from(invoicesTable)
@@ -359,7 +393,7 @@ router.get(
 // GET /api/clients/:id/profitability — unit economics, labor cost, vendor expenses & net margin
 router.get("/:id/profitability", requirePermission("clients.view"), asyncHandler(async (req, res) => {
   const clientId = req.params.id as string;
-  if (!isValidUUID(clientId)) throw createError("Invalid client ID format", 400);
+  await assertClientAccess(req, clientId);
 
   const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, clientId));
   if (!client) throw createError("Client not found", 404);
@@ -440,9 +474,14 @@ router.get("/:id/profitability", requirePermission("clients.view"), asyncHandler
 }));
 
 // GET /api/clients/:id/monthly-report-pdf?month=YYYY-MM — comprehensive ROI & deliverables client report
-router.get("/:id/monthly-report-pdf", asyncHandler(async (req, res) => {
+router.get("/:id/monthly-report-pdf", requirePermission("clients.view"), asyncHandler(async (req, res) => {
   const clientId = req.params.id as string;
-  const targetMonth = (req.query.month as string) || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
+  await assertClientAccess(req, clientId);
+  const monthParam = typeof req.query.month === "string" ? req.query.month : "";
+  if (monthParam && !/^\d{4}-\d{2}$/.test(monthParam)) {
+    throw createError("month must be in YYYY-MM format", 400, undefined, "month");
+  }
+  const targetMonth = monthParam || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
 
   const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, clientId));
   if (!client) throw createError("Client not found", 404);
@@ -483,9 +522,7 @@ router.get("/:id/monthly-report-pdf", asyncHandler(async (req, res) => {
   const completedTasksCount = tasks.filter(t => ["COMPLETED", "DONE"].includes(t.status)).length;
   const completedMilestones = milestones.filter(m => m.status === "COMPLETED");
 
-  function esc(s: any): string {
-    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
+  const esc = escapeHtml;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -517,10 +554,6 @@ router.get("/:id/monthly-report-pdf", asyncHandler(async (req, res) => {
   </style>
 </head>
 <body>
-  <div class="no-print" style="margin-bottom: 20px; display: flex; justify-content: flex-end;">
-    <button onclick="window.print()" style="background: #7c3aed; color: #fff; font-weight: 600; border: none; padding: 8px 18px; border-radius: 6px; cursor: pointer;">🖨️ Download / Print Report</button>
-  </div>
-
   <div class="header">
     <div>
       <div style="font-size: 12px; font-weight: 700; color: #7c3aed; letter-spacing: 0.1em; text-transform: uppercase;">AGENCY OS &bull; Executive Performance Report</div>
@@ -592,8 +625,7 @@ router.get("/:id/monthly-report-pdf", asyncHandler(async (req, res) => {
 </body>
 </html>`;
 
-  res.setHeader("Content-Type", "text/html");
-  return res.send(html);
+  return sendSandboxedHtml(res, html);
 }));
 
 export default router;

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import crypto from "crypto";
 import { db } from "@workspace/db";
 import {
   usersTable,
@@ -11,16 +12,34 @@ import {
 import { and, eq, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { requirePermission } from "../middleware/auth";
+import { requirePermission, isManagerRole, canManageTaskWorkspace } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 
 const router = Router();
 
+function canManageWorkload(req: any): boolean {
+  return (
+    canManageTaskWorkspace(req.userSystemRole, req.userConfiguredModules, req.userRoleText) ||
+    isManagerRole(req.userSystemRole) ||
+    isManagerRole(req.userRoleText) ||
+    Boolean(req.userIsDelegatedAdmin)
+  );
+}
+
 // GET /api/workload/summary — Resource & Workload Management overview
-router.get("/summary", requirePermission("tasks.view"), asyncHandler(async (_req, res) => {
+router.get("/summary", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
+  // Managers see the whole team; everyone else only their own load (no peer emails / hours).
+  const isManager = canManageWorkload(req);
   const [users, tasks, timeEntries] = await Promise.all([
-    db.select().from(usersTable).where(eq(usersTable.isActive, true)),
+    db
+      .select()
+      .from(usersTable)
+      .where(and(
+        eq(usersTable.isActive, true),
+        isNull(usersTable.deletedAt),
+        isManager ? undefined : eq(usersTable.id, (req as any).userId),
+      )),
     db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
     db.select().from(timeEntriesTable),
   ]);
@@ -91,6 +110,9 @@ router.get("/summary", requirePermission("tasks.view"), asyncHandler(async (_req
 
 // POST /api/workload/reassign — Reassign task with mandatory recorded reason
 router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
+  if (!canManageWorkload(req)) {
+    throw createError("Forbidden: Only managers can reassign tasks", 403);
+  }
   const { taskId, newAssigneeId, reason } = req.body ?? {};
   if (!isValidUUID(String(taskId)) || !isValidUUID(String(newAssigneeId))) {
     throw createError("Valid taskId and newAssigneeId are required", 400);
@@ -98,6 +120,14 @@ router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (re
   if (!String(reason || "").trim()) {
     throw createError("A recorded reassignment reason is required", 400);
   }
+  if (String(reason).length > 1000) {
+    throw createError("Reassignment reason is too long (max 1000 characters)", 400);
+  }
+  const [assignee] = await db
+    .select({ id: usersTable.id })
+    .from(usersTable)
+    .where(and(eq(usersTable.id, String(newAssigneeId)), eq(usersTable.isActive, true), isNull(usersTable.deletedAt)));
+  if (!assignee) throw createError("New assignee not found or inactive", 400);
 
   const actorId = (req as any).userId;
   const [updated] = await db.transaction(async (tx) => {
@@ -109,7 +139,7 @@ router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (re
         updatedAt: new Date(),
         updatedBy: actorId,
       })
-      .where(eq(tasksTable.id, String(taskId)))
+      .where(and(eq(tasksTable.id, String(taskId)), isNull(tasksTable.deletedAt)))
       .returning();
 
     if (!row) throw createError("Task not found", 404);
@@ -119,7 +149,7 @@ router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (re
       entityType: "TASK",
       entityId: row.id,
       payload: { taskId: row.id, newAssigneeId, reason: String(reason).trim(), actorId },
-      idempotencyKey: `task_reassign:${row.id}:${Date.now()}`,
+      idempotencyKey: `task_reassign:${row.id}:${crypto.randomUUID()}`,
     });
 
     return [row];
@@ -145,6 +175,7 @@ router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (re
 router.get("/my-workspace", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const role = String((req as any).userSystemRole || (req as any).userRole || "EMPLOYEE").toUpperCase();
+  const isPublisherRole = role === "PUBLISHER" || role === "SUPER_ADMIN";
 
   const [ideas, posts, tasks] = await Promise.all([
     db.select().from(contentIdeasTable),
@@ -173,12 +204,12 @@ router.get("/my-workspace", requirePermission("tasks.view"), asyncHandler(async 
       awaitingUpload: posts.filter((p) =>
         (p.internalApprovalStatus === "APPROVED" || p.approvalStatus === "APPROVED") &&
         p.finalUploadStatus !== "UPLOADED" &&
-        (p.publisherId === userId || role.includes("PUBLISH") || role === "SUPER_ADMIN"),
+        (p.publisherId === userId || isPublisherRole),
       ).length,
       awaitingLiveUrl: posts.filter((p) =>
         p.finalUploadStatus === "UPLOADED" &&
         p.publishingStatus !== "PUBLISHED" &&
-        (p.publisherId === userId || role.includes("PUBLISH") || role === "SUPER_ADMIN"),
+        (p.publisherId === userId || isPublisherRole),
       ).length,
     },
   });

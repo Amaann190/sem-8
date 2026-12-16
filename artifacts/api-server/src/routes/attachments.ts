@@ -1,6 +1,16 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { tasksTable, fileAttachmentsTable, contentPostsTable } from "@workspace/db/schema";
+import {
+  tasksTable,
+  fileAttachmentsTable,
+  contentPostsTable,
+  clientsTable,
+  projectsTable,
+  invoicesTable,
+  quotationsTable,
+  proposalsTable,
+  purchaseOrdersTable,
+} from "@workspace/db/schema";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
@@ -12,6 +22,7 @@ import {
   isManagerRole,
 } from "../middleware/auth";
 import { canEmployeeAccessTask } from "../middleware/taskAccess";
+import { safeHttpUrl } from "../lib/htmlSafety";
 
 const router = Router();
 
@@ -64,12 +75,59 @@ function aliasesForEntity(entityType: string): string[] {
   return pairs[entityType] ?? [entityType];
 }
 
+// Tables used to verify that the target entity really exists before attaching to / reading from it.
+const ENTITY_TABLES: Record<string, any> = {
+  client: clientsTable,
+  clients: clientsTable,
+  project: projectsTable,
+  projects: projectsTable,
+  content: contentPostsTable,
+  invoice: invoicesTable,
+  invoices: invoicesTable,
+  quotation: quotationsTable,
+  quotations: quotationsTable,
+  proposal: proposalsTable,
+  proposals: proposalsTable,
+  purchase_order: purchaseOrdersTable,
+  "purchase-order": purchaseOrdersTable,
+};
+
+const INTERNAL_UPLOAD_URL = /^\/api(?:\/v1)?\/uploads\/[A-Za-z0-9._-]{1,200}$/;
+
+/** Attachment URLs must be an uploaded file path or an absolute http(s) URL. Never javascript:/data:. */
+function validateAttachmentUrl(raw: unknown): string {
+  if (typeof raw !== "string") throw createError("url must be a string", 400, undefined, "url");
+  const url = raw.trim();
+  if (INTERNAL_UPLOAD_URL.test(url)) return url;
+  const safe = safeHttpUrl(url);
+  if (!safe) throw createError("url must be an uploaded file or a valid http(s) URL", 400, undefined, "url");
+  return safe;
+}
+
+function validateAttachmentFilename(raw: unknown): string {
+  if (typeof raw !== "string") throw createError("filename must be a string", 400, undefined, "filename");
+  const name = raw.replace(/[\\/\u0000-\u001f]/g, "_").trim();
+  if (!name || name.length > 255) throw createError("filename must be 1-255 characters", 400, undefined, "filename");
+  return name;
+}
+
+/**
+ * Verifies the caller may reach the entity. Returns true when the caller can manage everyone's
+ * attachments on it, false when they may only manage the ones they uploaded themselves.
+ */
 async function assertEntityAccess(
   req: any,
   entityType: string,
   entityId: string,
 ): Promise<boolean> {
   const module = ENTITY_MODULES[entityType];
+
+  const entityTable = ENTITY_TABLES[entityType];
+  if (entityTable) {
+    const [exists] = await db.select({ id: entityTable.id }).from(entityTable).where(eq(entityTable.id, entityId)).limit(1);
+    if (!exists) throw createError("The item you are attaching to was not found", 404);
+  }
+
   if (module === "tasks") {
     const isPrivileged =
       canManageTaskWorkspace(req.userSystemRole, req.userConfiguredModules, req.userRoleText) ||
@@ -99,7 +157,8 @@ async function assertEntityAccess(
     if (!isApprovedOrModified && !canEmployeeAccessTask(task, req.userId)) {
       throw createError("Forbidden: You do not have access to this task's attachments", 403);
     }
-    return true;
+    // Ordinary team members may view/add, but only manage (delete) what they uploaded themselves.
+    return false;
   }
 
   if (!canManageEnabledSection(req.userSystemRole, module, req.userConfiguredModules)) {
@@ -148,7 +207,12 @@ router.post("/", requirePermission("attachments.upload"), asyncHandler(async (re
 
   const normalizedType = normalizeEntityType(entityType);
   await assertEntityAccess(req, normalizedType, entityId);
-  const sanitized = sanitizeAndValidate({ entityType: normalizedType, entityId, filename, url });
+  const sanitized = sanitizeAndValidate({
+    entityType: normalizedType,
+    entityId,
+    filename: validateAttachmentFilename(filename),
+    url: validateAttachmentUrl(url),
+  });
 
   const uploadedBy = (req as any).userId ?? null;
 

@@ -1,3 +1,6 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useListClients, useListUsers } from "@workspace/api-client-react";
@@ -26,11 +29,12 @@ const CONTENT_TYPES = ["REEL", "STATIC_POST", "CAROUSEL", "STORY", "AD", "OTHER"
 const REF_TYPES = ["URL", "INSTAGRAM", "YOUTUBE", "PINTEREST", "IMAGE", "VIDEO", "COMPETITOR", "BRAND_GUIDELINE", "INTERNAL_NOTE"] as const;
 
 function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+  const token = getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export default function IdeationPage() {
+  const confirmAction = useConfirm();
   const { user } = useAuth();
   const qc = useQueryClient();
   const currentMonth = new Date().toISOString().slice(0, 7);
@@ -651,14 +655,14 @@ export default function IdeationPage() {
                       <div className="truncate flex items-center gap-2">
                         <Badge variant="outline" className="text-[10px]">{ref.type}</Badge>
                         {ref.url ? (
-                          <a href={ref.url} target="_blank" rel="noreferrer" className="text-primary underline flex items-center gap-1 truncate">
+                          <a href={safeHttpUrl(ref.url) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-primary underline flex items-center gap-1 truncate">
                             {ref.title || ref.url} <ExternalLink className="h-3 w-3 shrink-0" />
                           </a>
                         ) : (
                           <span>{ref.title || ref.notes}</span>
                         )}
                       </div>
-                      <button type="button" onClick={() => deleteReference(ref.id)} className="text-muted-foreground hover:text-destructive">
+                      <button type="button" onClick={async () => { if (await confirmAction({ title: "Remove this reference?", confirmLabel: "Remove" })) deleteReference(ref.id); }} className="text-muted-foreground hover:text-destructive">
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>

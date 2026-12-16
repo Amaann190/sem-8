@@ -1,4 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card";
+import { openSandboxedHtml } from "@/lib/secure-open";
 
 export type LineItem = {
   id: string;
@@ -51,8 +52,6 @@ export function handlePrintInvoice({
   notes: string;
   formatAmount: (amount: number) => string;
 }) {
-  const printWindow = window.open("", "_blank");
-  if (!printWindow) return;
   const clientName = selectedClient?.companyName || "—";
   const clientEmail = selectedClient?.email || "—";
   const clientAddress = selectedClient?.billingAddress || "—";
@@ -73,12 +72,10 @@ export function handlePrintInvoice({
     )
     .join("");
 
-  printWindow.document.write(`<!DOCTYPE html><html><head><title>Invoice</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  openSandboxedHtml(`<!DOCTYPE html><html><head><title>Invoice</title>
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      body { font-family: 'Inter', sans-serif; color: #1e293b; line-height: 1.6; background: #fff; padding: 40px; }
+      body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; line-height: 1.6; background: #fff; padding: 40px; }
       .container { max-width: 800px; margin: 0 auto; }
       .header { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 24px; margin-bottom: 32px; border-bottom: 3px solid #6366f1; }
       .brand h1 { font-size: 28px; font-weight: 900; color: #4f46e5; letter-spacing: -0.03em; }
@@ -142,9 +139,7 @@ export function handlePrintInvoice({
       </table></div>
       ${notes ? `<div class="notes"><strong style="color:#475569;">Terms & Conditions</strong><br><br>${notes}</div>` : ""}
     </div>
-    <script>window.onload=function(){window.print();window.close();}<\/script>
-  </body></html>`);
-  printWindow.document.close();
+  </body></html>`, "Invoice", { autoPrint: true });
 }
 
 export function InvoicePreviewCard({

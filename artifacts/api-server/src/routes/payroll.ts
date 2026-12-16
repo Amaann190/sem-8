@@ -1,7 +1,11 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { usersTable, attendance, holidaysTable, leaveRequests, agencySettings } from "@workspace/db/schema";
-import { eq, and, sql, gte, lte } from "drizzle-orm";
+import { eq, and, sql, gte, lte, isNull } from "drizzle-orm";
+import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
+import { isValidUUID } from "../lib/validation";
+
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission, isManagerRole } from "../middleware/auth";
@@ -32,13 +36,12 @@ async function getWorkingDaysInMonth(year: number, monthIndex: number): Promise<
 // GET /api/payroll/summary?month=YYYY-MM — monthly payroll register
 router.get("/summary", requirePermission("users.view"), asyncHandler(async (req, res) => {
   const targetMonth = (req.query.month as string) || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
+  if (!MONTH_PATTERN.test(targetMonth)) {
+    throw createError("Invalid month format. Expected YYYY-MM", 400);
+  }
   const [yearStr, monthStr] = targetMonth.split("-");
   const year = parseInt(yearStr, 10);
   const monthIndex = parseInt(monthStr, 10) - 1;
-
-  if (isNaN(year) || isNaN(monthIndex) || monthIndex < 0 || monthIndex > 11) {
-    throw createError("Invalid month format. Expected YYYY-MM", 400);
-  }
 
   const { totalDays, workingDays } = await getWorkingDaysInMonth(year, monthIndex);
 
@@ -53,7 +56,14 @@ router.get("/summary", requirePermission("users.view"), asyncHandler(async (req,
     requesterSystemRole === "SUPER_ADMIN" ||
     ((req as any).userConfiguredModules || []).includes("finance");
 
-  const employeeFilters = [eq(usersTable.isActive, true)];
+  const seesFullIdentifiers =
+    requesterSystemRole === "SUPER_ADMIN" ||
+    isManagerRole(requesterSystemRole) ||
+    isManagerRole(requesterRole) ||
+    isDelegatedAdmin;
+  const maskTail = (v: string) => `••••${String(v).slice(-4)}`;
+
+  const employeeFilters = [eq(usersTable.isActive, true), isNull(usersTable.deletedAt)];
   if (!isManager) {
     employeeFilters.push(eq(usersTable.id, requesterId));
   }
@@ -146,8 +156,10 @@ router.get("/summary", requirePermission("users.view"), asyncHandler(async (req,
       netPayable,
       netSalary: netPayable,
       bankAccountNo: emp.bankAccountNo ? `••••${emp.bankAccountNo.slice(-4)}` : "Not provided",
-      bankIfsc: emp.bankIfsc || "N/A",
-      panNumber: emp.panNumber || "N/A",
+      // IFSC / PAN are only shown in full to the employee themself or to real managers; finance-module
+      // users and everyone else see the last four characters.
+      bankIfsc: emp.bankIfsc ? (seesFullIdentifiers || emp.id === requesterId ? emp.bankIfsc : maskTail(emp.bankIfsc)) : "N/A",
+      panNumber: emp.panNumber ? (seesFullIdentifiers || emp.id === requesterId ? emp.panNumber : maskTail(emp.panNumber)) : "N/A",
     });
   }
 
@@ -176,11 +188,15 @@ router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler
     requesterSystemRole === "SUPER_ADMIN" ||
     ((req as any).userConfiguredModules || []).includes("finance");
 
+  if (!isValidUUID(userId)) throw createError("Invalid user ID format", 400);
   if (!isManager && userId !== requesterId) {
     throw createError("Forbidden: You can only view your own payslip", 403);
   }
 
   const targetMonth = (req.query.month as string) || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
+  if (typeof targetMonth !== "string" || !MONTH_PATTERN.test(targetMonth)) {
+    throw createError("Invalid month format. Expected YYYY-MM", 400);
+  }
   const [yearStr, monthStr] = targetMonth.split("-");
   const year = parseInt(yearStr, 10);
   const monthIndex = parseInt(monthStr, 10) - 1;
@@ -188,7 +204,7 @@ router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler
   const [emp] = await db
     .select()
     .from(usersTable)
-    .where(eq(usersTable.id, userId));
+    .where(and(eq(usersTable.id, userId), isNull(usersTable.deletedAt)));
 
   if (!emp) throw createError("Employee not found", 404);
 
@@ -234,14 +250,14 @@ router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler
   const monthName = new Date(year, monthIndex, 1).toLocaleString("default", { month: "long", year: "numeric" });
 
   function esc(s: any): string {
-    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return escapeHtml(String(s ?? ""));
   }
 
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Payslip — ${esc(emp.name)} (${monthName})</title>
+  <title>Payslip — ${esc(emp.name)} (${esc(monthName)})</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; margin: 0; padding: 40px; background: #fff; }
     .header { border-bottom: 2px solid #e2e8f0; padding-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start; }
@@ -265,10 +281,6 @@ router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler
   </style>
 </head>
 <body>
-  <div class="no-print" style="margin-bottom: 20px; display: flex; justify-content: flex-end;">
-    <button onclick="window.print()" style="background: #7c3aed; color: #fff; font-weight: 600; border: none; padding: 8px 18px; border-radius: 6px; cursor: pointer;">🖨️ Print Payslip</button>
-  </div>
-
   <div class="header">
     <div>
       <div style="font-size: 12px; font-weight: 700; color: #7c3aed; letter-spacing: 0.1em; text-transform: uppercase;">Agency OS</div>
@@ -285,7 +297,7 @@ router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler
     <div class="field"><label>Employee Name</label><span>${esc(emp.name)}</span></div>
     <div class="field"><label>Designation</label><span>${esc(emp.designation || emp.role || "Team Member")}</span></div>
     <div class="field"><label>Email</label><span>${esc(emp.email)}</span></div>
-    <div class="field"><label>Bank Account</label><span>${emp.bankAccountNo ? esc(emp.bankAccountNo) : "N/A"}</span></div>
+    <div class="field"><label>Bank Account</label><span>${emp.bankAccountNo ? esc(`••••${String(emp.bankAccountNo).slice(-4)}`) : "N/A"}</span></div>
     <div class="field"><label>Bank IFSC</label><span>${emp.bankIfsc ? esc(emp.bankIfsc) : "N/A"}</span></div>
     <div class="field"><label>PAN Number</label><span>${emp.panNumber ? esc(emp.panNumber) : "N/A"}</span></div>
   </div>
@@ -334,8 +346,7 @@ router.get("/:userId/payslip-pdf", requirePermission("users.view"), asyncHandler
 </body>
 </html>`;
 
-  res.setHeader("Content-Type", "text/html");
-  return res.send(html);
+  return sendSandboxedHtml(res, html);
 }));
 
 export default router;

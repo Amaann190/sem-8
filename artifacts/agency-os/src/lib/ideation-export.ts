@@ -235,9 +235,6 @@ export function exportMonthlyIdeationPdf(params: {
   </style>
 </head>
 <body>
-  <div class="no-print" style="margin-bottom:12px;">
-    <button onclick="window.print()" style="background:#1a1a54;color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;font-weight:600;">Print / Save as PDF</button>
-  </div>
   <div class="header">
     <div>
       <div class="brand">AGENCY OS — Monthly Content Ideation Report</div>

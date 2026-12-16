@@ -23,21 +23,11 @@ import {
   sym, amountToWords, authHeaders, LineItem, BuilderForm,
 } from "./invoice-helpers";
 
-const BKEY = "agencyos_biz_details";
-
+// Business, GST, PAN and bank details are NOT cached in the browser (localStorage is
+// readable by any script on the page). They come from the invoice being edited or the
+// defaults below; the server settings are the source of truth.
 function loadBiz(): Partial<BuilderForm> {
-  try { return JSON.parse(localStorage.getItem(BKEY) ?? "{}"); } catch { return {}; }
-}
-
-function saveBiz(data: BuilderForm) {
-  const keys: (keyof BuilderForm)[] = [
-    "businessName", "businessPhone", "businessGstin", "businessAddress",
-    "businessCity", "businessPostalCode", "businessState", "businessEmail", "businessPan",
-    "bankName", "bankAccount", "bankIfsc", "bankAccountName",
-  ];
-  const save: Partial<BuilderForm> = {};
-  keys.forEach(k => { (save as Record<string, unknown>)[k] = data[k]; });
-  localStorage.setItem(BKEY, JSON.stringify(save));
+  return {};
 }
 
 export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editData?: Record<string, unknown> | null }) {
@@ -167,7 +157,6 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
 
   async function onSubmit(data: BuilderForm) {
     setSaving(true);
-    saveBiz(data);
     const lineItems = data.lineItems.map(l => ({
       description: l.description, hsnSac: l.hsnSac || undefined,
       qty: Number(l.qty), unitPrice: Number(l.unitPrice), taxPercent: Number(l.taxPercent),

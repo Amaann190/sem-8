@@ -17,6 +17,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission, isManagerRole } from "../middleware/auth";
 import { parseConfiguredModules } from "../middleware/moduleAccess";
+import { sendSandboxedHtml } from "../lib/htmlSafety";
 
 const router = Router();
 router.use(requirePermission("reports.view"));
@@ -1581,10 +1582,6 @@ router.get(
   </style>
 </head>
 <body>
-  <div class="toolbar no-print">
-    <button class="btn-print" onclick="window.print()">🖨 Download PDF</button>
-  </div>
-
   <div class="page-container">
     <div class="letterhead-watermark">AGENCY OS</div>
 
@@ -1841,8 +1838,7 @@ router.get(
 </body>
 </html>`;
 
-    res.setHeader("Content-Type", "text/html");
-    return res.send(html);
+    return sendSandboxedHtml(res, html);
   })
 );
 

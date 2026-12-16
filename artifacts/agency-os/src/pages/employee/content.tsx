@@ -1,3 +1,5 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState, useRef, useEffect } from "react";
 import {
   useListContentPosts, useUpdateContentPost, getListContentPostsQueryKey, useListClients, useListUsers,
@@ -116,7 +118,7 @@ export default function EmployeeContentPage() {
     try {
       const res = await fetch(`/api/content/${handoffPost.id}/handoff`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
         body: JSON.stringify({
           action: "TO_PRODUCTION",
           payload: {
@@ -150,7 +152,7 @@ export default function EmployeeContentPage() {
     try {
       const res = await fetch(`/api/content/${submitApprovalPost.id}/handoff`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
         body: JSON.stringify({
           action: "TO_IN_REVIEW",
           payload: {
@@ -351,9 +353,9 @@ export default function EmployeeContentPage() {
                 <div className="flex flex-wrap gap-2 text-xs">
                   {p.trendingAudioUrl && (
                     <a
-                      href={p.trendingAudioUrl}
+                      href={safeHttpUrl(p.trendingAudioUrl) ?? undefined}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 px-2 py-1 rounded bg-pink-500/10 text-pink-700 dark:text-pink-300 font-semibold"
                     >
                       🎵 Trending Audio <ExternalLink className="h-3 w-3" />
@@ -362,9 +364,9 @@ export default function EmployeeContentPage() {
                   {Array.isArray(p.referenceLinks) && p.referenceLinks.map((ref: any, idx: number) => (
                     <a
                       key={idx}
-                      href={ref.url}
+                      href={safeHttpUrl(ref.url) ?? undefined}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-500/10 text-blue-700 dark:text-blue-300 font-semibold"
                     >
                       🔗 {ref.title || "Ref"} ({ref.whatToCopy || "Style"}) <ExternalLink className="h-3 w-3" />
@@ -425,9 +427,9 @@ export default function EmployeeContentPage() {
                       <span className="text-muted-foreground truncate max-w-xs block">{p.rawFootageUrl}</span>
                     </div>
                     <a
-                      href={p.rawFootageUrl}
+                      href={safeHttpUrl(p.rawFootageUrl) ?? undefined}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="px-2.5 py-1 rounded bg-purple-600 text-white text-xs font-bold shrink-0 hover:bg-purple-700"
                     >
                       Download Footage
@@ -571,7 +573,7 @@ export default function EmployeeContentPage() {
                 try {
                   const res = await fetch("/api/content/batch-upload", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token") || ""}` },
+                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAuthToken()}` },
                     body: JSON.stringify({ posts: valid }),
                   });
                   if (!res.ok) throw new Error("Upload failed");

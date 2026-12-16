@@ -1,3 +1,4 @@
+import { openSandboxedHtml } from "@/lib/secure-open";
 export type PrintInvoiceData = {
   number: string;
   status: string;
@@ -23,14 +24,12 @@ export function printAgreement(
   content: string
 ) {
   if (typeof window === "undefined") return;
-  const printWindow = window.open("", "_blank");
-  if (!printWindow) return;
-  printWindow.document.write(`
+  openSandboxedHtml(`
     <html>
       <head>
         <title>Agreement: ${title}</title>
         <style>
-          body { font-family: 'Inter', sans-serif; padding: 40px; color: #1e293b; line-height: 1.6; }
+          body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; padding: 40px; color: #1e293b; line-height: 1.6; }
           .header { border-bottom: 2px solid #e2e8f0; padding-bottom: 20px; margin-bottom: 30px; }
           .title { font-size: 24px; font-weight: bold; margin: 0; color: #0f172a; }
           .meta { font-size: 14px; color: #64748b; margin-top: 5px; }
@@ -49,24 +48,19 @@ export function printAgreement(
           <div class="signature-title">Acceptance and Signatures</div>
           <p>By signing below, both parties agree to the terms listed in this document.</p>
         </div>
-        <script>window.onload = function() { window.print(); window.close(); }</script>
       </body>
     </html>
-  `);
-  printWindow.document.close();
+  `, "Agreement", { autoPrint: true });
 }
 
 export function printInvoice(inv: PrintInvoiceData) {
   if (typeof window === "undefined") return;
-  const printWindow = window.open("", "_blank");
-  if (!printWindow) return;
-  printWindow.document.write(`
+  openSandboxedHtml(`
     <html>
       <head>
         <title>Invoice: ${inv.number}</title>
         <style>
-          @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-          body { font-family: 'Inter', sans-serif; padding: 50px; color: #1e293b; line-height: 1.6; background-color: #ffffff; }
+          body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; padding: 50px; color: #1e293b; line-height: 1.6; background-color: #ffffff; }
           .invoice-container { max-width: 800px; margin: 0 auto; }
           .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #6366f1; padding-bottom: 25px; margin-bottom: 35px; }
           .brand-title { font-size: 26px; font-weight: 800; color: #4f46e5; margin: 0; letter-spacing: -0.025em; }
@@ -200,9 +194,7 @@ export function printInvoice(inv: PrintInvoiceData) {
             <p>3. This is a computer-generated tax invoice and requires no physical signature.</p>
           </div>
         </div>
-        <script>window.onload = function() { window.print(); window.close(); }</script>
       </body>
     </html>
-  `);
-  printWindow.document.close();
+  `, "Invoice", { autoPrint: true });
 }

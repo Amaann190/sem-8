@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import crypto from "crypto";
 import healthRouter from "./health";
 import authRouter from "./auth";
 import clientsRouter from "./clients";
@@ -50,14 +51,22 @@ router.use(healthRouter);
 router.use(authRouter);
 
 // Scheduled daily 7:00 PM IST cron trigger (for serverless / external schedulers)
-router.all("/daily-ops/cron", async (req, res, next) => {
+function cronAuthorized(req: any, secret: string): boolean {
+  const provided = Buffer.from(String(req.headers.authorization || ""));
+  const expected = Buffer.from(`Bearer ${secret}`);
+  return provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
+}
+
+// GET (Vercel cron) and POST only; never `all` so odd verbs cannot trigger it.
+router.route("/daily-ops/cron").get(cronHandler).post(cronHandler);
+
+async function cronHandler(req: any, res: any, next: any) {
   try {
     const secret = process.env.CRON_SECRET;
     if (!secret) {
       return res.status(503).json({ error: "CRON_SECRET is not configured on server" });
     }
-    const authHeader = String(req.headers.authorization || "");
-    if (authHeader !== `Bearer ${secret}`) {
+    if (!cronAuthorized(req, secret)) {
       return res.status(401).json({ error: "Unauthorized cron trigger" });
     }
     const force = req.query.force === "true";
@@ -66,7 +75,7 @@ router.all("/daily-ops/cron", async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
-});
+}
 
 router.use(requireAuth);
 

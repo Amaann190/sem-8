@@ -163,7 +163,8 @@ describe("Work Reports API Integration Tests (/api/work-reports)", () => {
       .set("Authorization", `Bearer ${adminToken}`);
 
     expect(res.status).toBe(200);
-    expect(res.text).toContain("BLINK BEYOND");
+    expect(res.headers["content-type"]).toMatch(/text\/html/);
+    expect(res.text).toContain("_Work_Report_");
     expect(res.text).toContain("Updated Test Audit Monthly Report");
   });
 

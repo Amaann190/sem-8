@@ -1,3 +1,5 @@
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import {
   useListQuotations, useDeleteQuotation, useUpdateQuotation,
@@ -26,6 +28,7 @@ export default function QuotationsPage() {
 
   const editingRow = editingRowState ? (quotations ?? []).find(q => q.id === editingRowState.id) as any || editingRowState : undefined;
 
+  const confirmAction = useConfirm();
   const deleteMutation = useDeleteQuotation({
     mutation: {
       onSuccess: () => {
@@ -60,7 +63,7 @@ export default function QuotationsPage() {
     try {
       const res = await fetch(`/api/quotations/${id}/convert-to-proforma-invoice`, {
         method: "POST",
-        headers: { "Authorization": `Bearer ${localStorage.getItem("agency_token") || localStorage.getItem("token")}` },
+        headers: { "Authorization": `Bearer ${getAuthToken()}` },
       });
       if (!res.ok) throw new Error();
       const inv = await res.json();
@@ -210,7 +213,7 @@ export default function QuotationsPage() {
                         </Button>
                         <Button
                           size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
-                          onClick={() => deleteMutation.mutate({ id: q.id })}
+                          onClick={async () => { if (await confirmAction({ title: `Delete quotation ${q.number ?? ""}?`, description: "This deletes the quotation.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: q.id }); }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>

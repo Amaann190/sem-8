@@ -1,3 +1,4 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
 import { useState, useRef } from "react";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
@@ -455,7 +456,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                     {client.websiteUrl && (
                       <div className="flex items-center gap-2 text-muted-foreground text-xs pt-1">
                         <Globe className="h-4 w-4 shrink-0" />
-                        <a href={client.websiteUrl} target="_blank" rel="noopener noreferrer" className="text-primary truncate hover:underline">
+                        <a href={safeHttpUrl(client.websiteUrl) ?? undefined} target="_blank" rel="noopener noreferrer" className="text-primary truncate hover:underline">
                           {client.websiteUrl}
                         </a>
                       </div>

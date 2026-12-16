@@ -1,3 +1,5 @@
+import { useConfirm, usePromptText } from "@/components/common/confirm-dialog";
+import { getAuthToken } from "@/lib/auth-session";
 import { useState, useEffect } from "react";
 import {
   useListProjects, useCreateProject, useUpdateProject, useDeleteProject,
@@ -111,12 +113,6 @@ export default function ProjectsPage() {
   const [allRequests, setAllRequests] = useState<any[]>([]);
   const [isLoadingRequests, setIsLoadingRequests] = useState(false);
 
-  const getAuthToken = () =>
-    localStorage.getItem("agency_token") ||
-    localStorage.getItem("token") ||
-    localStorage.getItem("auth_token") ||
-    localStorage.getItem("agency_jwt_token") ||
-    "";
 
   const fetchAllRequests = async () => {
     try {
@@ -261,6 +257,8 @@ export default function ProjectsPage() {
     );
   };
 
+  const confirmAction = useConfirm();
+  const promptText = usePromptText();
   const deleteMutation = useDeleteProject({
     mutation: {
       onSuccess: () => {
@@ -562,7 +560,7 @@ export default function ProjectsPage() {
                           </TooltipProvider>
                         )}
                         {isAdmin && (
-                          <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => deleteMutation.mutate({ id: p.id })}>
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={async () => { if (await confirmAction({ title: `Delete project "${p.name}"?`, description: "This deletes the project and can affect its tasks, milestones and files.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: p.id }); }}>
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         )}
@@ -1030,9 +1028,10 @@ export default function ProjectsPage() {
                           size="sm"
                           variant="outline"
                           className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-100"
-                          onClick={() => {
-                            const note = prompt("Admin note for rejection (optional):");
-                            handleUpdateRequestStatus(req.id, "REJECTED", note || undefined);
+                          onClick={async () => {
+                            const note = await promptText({ title: "Reject this request?", inputLabel: "Admin note (optional)", confirmLabel: "Reject Request" });
+                            if (note === null) return;
+                            handleUpdateRequestStatus(req.id, "REJECTED", note.trim() || undefined);
                           }}
                         >
                           Reject Request
@@ -1040,9 +1039,10 @@ export default function ProjectsPage() {
                         <Button
                           size="sm"
                           className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
-                          onClick={() => {
-                            const note = prompt("Admin note for approval (optional):");
-                            handleUpdateRequestStatus(req.id, "APPROVED", note || undefined);
+                          onClick={async () => {
+                            const note = await promptText({ title: "Approve this request?", inputLabel: "Admin note (optional)", confirmLabel: "Approve Request", destructive: false });
+                            if (note === null) return;
+                            handleUpdateRequestStatus(req.id, "APPROVED", note.trim() || undefined);
                           }}
                         >
                           Approve Request

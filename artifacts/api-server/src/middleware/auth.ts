@@ -1,8 +1,9 @@
 import type { Request, Response, NextFunction } from "express";
 import { verifyToken } from "../lib/jwt";
+import { logger } from "../lib/logger";
 import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import {
   getEffectiveModules,
@@ -16,31 +17,34 @@ import { resolveUserRbacPermissions } from "../services/rbacService";
 
 export const PRIVILEGED_ROLES = ["SUPER_ADMIN"] as const;
 
+// Roles are free text, so compare against an exact allow-list. Substring matching
+// would promote unrelated roles (for example "THREE_D_ARTIST" contains "HR").
+const MANAGER_ROLES: ReadonlySet<string> = new Set([
+  "SUPER_ADMIN",
+  "ADMIN",
+  "MANAGER",
+  "PROJECT_MANAGER",
+  "ACCOUNT_MANAGER",
+  "DIRECTOR",
+  "LEAD",
+  "PRODUCTION_COORDINATOR",
+  "PROJECT_COORDINATOR",
+  "COORDINATOR",
+  "PC",
+  "CREATIVE_DIRECTOR",
+  "CONTENT_LEAD",
+  "HEAD_OF_CONTENT",
+  "OPERATIONS",
+  "FOUNDER",
+  "CEO",
+  "COO",
+  "HR",
+]);
+
 export function isManagerRole(systemRole?: string | null): boolean {
   if (!systemRole) return false;
-  const normalized = String(systemRole).trim().toUpperCase();
-  const managerRoles = [
-    "SUPER_ADMIN",
-    "ADMIN",
-    "MANAGER",
-    "PROJECT_MANAGER",
-    "ACCOUNT_MANAGER",
-    "DIRECTOR",
-    "LEAD",
-    "PRODUCTION_COORDINATOR",
-    "PROJECT_COORDINATOR",
-    "COORDINATOR",
-    "PC",
-    "CREATIVE_DIRECTOR",
-    "CONTENT_LEAD",
-    "HEAD_OF_CONTENT",
-    "OPERATIONS",
-    "FOUNDER",
-    "CEO",
-    "COO",
-    "HR",
-  ];
-  return managerRoles.some((r) => normalized.includes(r)) || managerRoles.includes(normalized);
+  const normalized = String(systemRole).trim().toUpperCase().replace(/[\s-]+/g, "_");
+  return MANAGER_ROLES.has(normalized);
 }
 
 export function isPrivilegedRole(systemRole?: string | null): boolean {
@@ -133,6 +137,8 @@ export type Permission =
   | "clients.delete"
   | "clients.view"
   | "reports.view"
+  | "expenses.view"
+  | "expenses.manage"
   | "approvals.view"
   | "approvals.approve"
   | "approvals.reject"
@@ -200,6 +206,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "clients.edit",
     "clients.delete",
     "clients.view",
+    "expenses.view",
+    "expenses.manage",
     "reports.view",
   ],
   EMPLOYEE: [
@@ -233,6 +241,7 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
   const token = header.slice(7);
   let payload;
   try {
+    // Access tokens only: refresh tokens and tokens without a version are rejected here.
     payload = verifyToken(token);
   } catch {
     return res.status(401).json({ error: "Invalid or expired token" });
@@ -248,7 +257,7 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
       tokenVersion: usersTable.tokenVersion,
     })
     .from(usersTable)
-    .where(eq(usersTable.id, userId));
+    .where(and(eq(usersTable.id, userId), isNull(usersTable.deletedAt)));
 
   if (!user) {
     return res.status(401).json({ error: "Unauthorized" });
@@ -258,7 +267,7 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
     return res.status(401).json({ error: "Your account is inactive or pending approval." });
   }
 
-  if (typeof payload.tv === "number" && payload.tv !== user.tokenVersion) {
+  if (payload.tv !== user.tokenVersion) {
     return res.status(401).json({ error: "Session expired due to permission update. Please sign in again." });
   }
 
@@ -336,7 +345,7 @@ function authorizePermissions(
       : "EMPLOYEE";
     const basePermissions: string[] = isSuperAdmin
       ? [...ROLE_PERMISSIONS.ADMIN]
-      : getModulePermissions(user.allowedModules);
+      : getModulePermissions(user.allowedModules, { includeManage: isManager });
 
     const effectivePermissions = new Set<string>(basePermissions);
     if (isManager) {
@@ -356,8 +365,11 @@ function authorizePermissions(
         for (const p of rbac.denied) effectivePermissions.delete(p);
         (req as any).userPermissionScopes = rbac.scopes;
         (req as any).userRbacRoles = rbac.roleNames;
-      } catch {
-        // Non-blocking if RBAC tables are not yet populated in a minimal unit test
+      } catch (err) {
+        // Fail closed: if RBAC denials cannot be resolved we cannot know which permissions are
+        // revoked, so deny rather than silently granting.
+        logger.error({ err, userId }, "RBAC permission resolution failed; denying request");
+        return res.status(503).json({ error: "Permission check temporarily unavailable" });
       }
     } else {
       // SUPER_ADMIN always holds all approval/ideation/publishing permissions
@@ -374,6 +386,7 @@ function authorizePermissions(
       return res.status(403).json({ error: forbiddenMessage });
     }
 
+    (req as any).userPermissions = effectivePermissions;
     (req as any).userRole = role;
     (req as any).userSystemRole = user.systemRole;
     (req as any).userRoleText = user.role;
@@ -385,6 +398,12 @@ function authorizePermissions(
 
     return next();
   });
+}
+
+/** True when the permission middleware resolved this permission for the current request. */
+export function hasPermission(req: Request, permission: Permission): boolean {
+  const set = (req as any).userPermissions as Set<string> | undefined;
+  return Boolean(set && set.has(permission));
 }
 
 export function requirePermission(permission: Permission) {
@@ -417,7 +436,7 @@ export function requireRole(allowedRole: UserRole) {
     }
 
     if (!user.isActive) {
-      return res.status(403).json({ error: "Your account is inactive or pending approval." });
+      return res.status(401).json({ error: "Your account is inactive or pending approval." });
     }
 
     const isSuperAdmin = user.systemRole === "SUPER_ADMIN";

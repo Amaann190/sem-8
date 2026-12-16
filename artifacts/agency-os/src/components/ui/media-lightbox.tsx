@@ -1,3 +1,4 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
 import React, { useState, useEffect } from "react";
 import {
   Dialog,
@@ -201,10 +202,10 @@ export function MediaLightbox({
             </Button>
 
             <a
-              href={currentItem?.url}
+              href={safeHttpUrl(currentItem?.url) ?? undefined}
               download={displayFilename}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center justify-center h-7 px-2.5 rounded-md text-xs font-semibold bg-muted hover:bg-muted/80 text-foreground gap-1.5 border border-border/60 transition-colors"
               title="Download original file"
             >
@@ -213,9 +214,9 @@ export function MediaLightbox({
             </a>
 
             <a
-              href={currentItem?.url}
+              href={safeHttpUrl(currentItem?.url) ?? undefined}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center justify-center h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
               title="Open full image in new tab"
             >
@@ -280,10 +281,10 @@ export function MediaLightbox({
                 <p className="text-xs text-muted-foreground mt-1">Non-visual file format</p>
               </div>
               <a
-                href={currentItem?.url}
+                href={safeHttpUrl(currentItem?.url) ?? undefined}
                 download={displayFilename}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground font-semibold text-xs shadow-md hover:bg-primary/90 transition-colors"
               >
                 <Download className="h-4 w-4" /> Download & View Document

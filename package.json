@@ -9,44 +9,37 @@
   ],
   "scripts": {
     "build": "npm run build --workspace=@workspace/api-zod && npm run build --workspace=@workspace/db && npm run build --workspace=@workspace/agency-os && npm run build --workspace=@workspace/api-server && node -e \"const fs=require('fs'); fs.mkdirSync('dist', {recursive: true}); fs.cpSync('artifacts/api-server/dist', 'dist', {recursive: true}); if (fs.existsSync('artifacts/agency-os/dist')) fs.cpSync('artifacts/agency-os/dist', 'dist/public', {recursive: true});\"",
-    "start": "SERVE_STATIC=true node dist/index.mjs",
-    "dev": "node -e \"if (!require('fs').existsSync('dist/index.mjs')) require('child_process').execSync('npm run build', {stdio: 'inherit'});\" && SERVE_STATIC=true PORT=3000 node dist/index.mjs",
-    "lint": "npm run build",
+    "start": "node scripts/start.mjs",
+    "dev": "node scripts/start.mjs --dev",
+    "lint": "npm run typecheck",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc -b lib/api-zod lib/db lib/api-client-react && npm run typecheck --workspace=@workspace/agency-os && npm run typecheck --workspace=@workspace/api-server",
+    "test:unit": "vitest run --config vitest.unit.config.ts",
+    "db:dev": "node scripts/dev-db.mjs",
+    "db:push": "npm run push --workspace=@workspace/db"
   },
   "private": true,
   "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.2",
     "@types/supertest": "^7.2.1",
-    "@vitejs/plugin-react": "^6.0.5",
+    "@vitest/coverage-v8": "^4.1.12",
+    "embedded-postgres": "^19.0.0-beta.20",
     "jsdom": "^30.0.1",
-    "prettier": "^3.8.3",
     "supertest": "^7.2.2",
     "typescript": "~5.9.3",
     "vitest": "^4.1.10"
   },
   "dependencies": {
-    "@google/genai": "^2.15.0",
-    "alasql": "^4.18.0",
     "dotenv": "^17.4.2",
     "drizzle-zod": "^0.8.3",
     "helmet": "^8.3.0",
-    "jpeg-js": "^0.4.4",
     "openai": "^6.45.0",
-    "p-limit": "^7.3.0",
-    "p-retry": "^7.1.1",
     "pg": "^8.22.0",
-    "pngjs": "^7.0.0",
-    "zod": "^3.25.76",
-    "zod-validation-error": "^5.0.0"
+    "zod": "^3.25.76"
   },
-  "pnpm": {
-    "autoInstallPeers": false,
-    "overrides": {
-      "esbuild": "0.25.8",
-      "nanoid": "3.3.18",
-      "uuid": "11.1.1"
-    }
+  "engines": {
+    "node": ">=22"
   }
 }

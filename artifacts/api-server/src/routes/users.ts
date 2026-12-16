@@ -1,13 +1,14 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { usersTable, auditLogsTable } from "@workspace/db/schema";
-import { eq, desc, sql } from "drizzle-orm";
+import { and, eq, desc, isNull, sql } from "drizzle-orm";
 import { hash } from "bcryptjs";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { sanitizeAndValidate } from "../lib/validation";
+import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
 import { syncUserEmployeeAndRole } from "../services/userService";
+import { isRootUser, countOtherActiveRoots, normalizeRoleName, ROLE_NAME_PATTERN, isElevatedRoleName } from "../lib/userGuards";
 
 const router = Router();
 
@@ -17,12 +18,17 @@ function sanitizeUser(body: any, isUpdate = false) {
       portalMode: ["MODE_1", "MODE_2"],
     },
   });
-  if (result.systemRole !== undefined && result.systemRole !== null) {
-    const normalizedRole = String(result.systemRole).trim().toUpperCase().replace(/[\s-]+/g, "_");
-    if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(normalizedRole)) {
-      throw createError("Role name must contain 2-64 letters, numbers, or underscores", 400, undefined, "systemRole");
+  for (const key of ["systemRole", "role"] as const) {
+    if (result[key] !== undefined && result[key] !== null) {
+      if (typeof result[key] !== "string") {
+        throw createError("Role name must be a string", 400, undefined, key);
+      }
+      const normalizedRole = normalizeRoleName(result[key]);
+      if (!ROLE_NAME_PATTERN.test(normalizedRole)) {
+        throw createError("Role name must contain 2-64 letters, numbers, or underscores", 400, undefined, key);
+      }
+      result[key] = normalizedRole;
     }
-    result.systemRole = normalizedRole;
   }
   return result;
 }
@@ -67,24 +73,48 @@ router.get("/audit-logs", requirePermission("users.view"), asyncHandler(async (r
 }));
 
 router.get("/", requirePermission("users.view"), asyncHandler(async (req, res) => {
-  const rows = await db.select(USER_SAFE_COLS).from(usersTable);
+  const rows = await db.select(USER_SAFE_COLS).from(usersTable).where(isNull(usersTable.deletedAt));
   return res.json(rows.map(parseModules));
 }));
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD_LENGTH = 8;
+
+function normalizeEmail(value: unknown): string {
+  if (typeof value !== "string") throw createError("A valid email address is required", 400, undefined, "email");
+  const email = value.trim().toLowerCase();
+  if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+    throw createError("A valid email address is required", 400, undefined, "email");
+  }
+  return email;
+}
+
 router.post("/", requirePermission("users.manage"), asyncHandler(async (req, res) => {
-  const { name, email, password, systemRole, department, isActive, allowedModules, isDelegatedAdmin, portalMode, viewAllClients } = req.body;
-  if (!name || !email) throw createError("Name and email are required", 400);
+  const { name, email: rawEmail, password, systemRole, role, department, isActive, allowedModules, isDelegatedAdmin, portalMode, viewAllClients } = req.body || {};
+  if (!name || !rawEmail) throw createError("Name and email are required", 400);
+  if (typeof name !== "string") throw createError("Name must be a string", 400, undefined, "name");
+  const email = normalizeEmail(rawEmail);
+  if (password !== undefined && password !== null && password !== "") {
+    if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+      throw createError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`, 400, undefined, "password");
+    }
+  }
 
   const isRootAdmin = (req as any).userSystemRole === "SUPER_ADMIN";
-  const sanitized = sanitizeUser({ systemRole, department, isActive, portalMode }, false);
+  const sanitized = sanitizeUser({ systemRole: systemRole ?? role, department, isActive, portalMode }, false);
   if (!isRootAdmin && sanitized.systemRole === "SUPER_ADMIN") {
     throw createError("Only a Super Admin can create another Super Admin account", 403);
+  }
+  // A users.manage holder must not mint manager-class accounts (FOUNDER, CEO, DIRECTOR, ...).
+  // Both aliases are checked, whichever one was sent.
+  if (!isRootAdmin && [systemRole, role, sanitized.systemRole].some(isElevatedRoleName)) {
+    throw createError("Only a Super Admin can create an account with a manager-level role", 403);
   }
 
   const [existing] = await db
     .select({ id: usersTable.id })
     .from(usersTable)
-    .where(eq(usersTable.email, email));
+    .where(eq(sql`lower(${usersTable.email})`, email));
   if (existing) throw createError("User with this email already exists", 409);
 
   const passwordHash = password ? await hash(password, 12) : null;
@@ -95,14 +125,16 @@ router.post("/", requirePermission("users.manage"), asyncHandler(async (req, res
       name,
       email,
       password: passwordHash,
-      systemRole: sanitized.systemRole || "ACCOUNT_MANAGER",
-      role: sanitized.systemRole || "ACCOUNT_MANAGER",
+      // Non-root callers never get an implicit manager-class role.
+      systemRole: sanitized.systemRole || (isRootAdmin ? "ACCOUNT_MANAGER" : "TEAM_MEMBER"),
+      role: sanitized.systemRole || (isRootAdmin ? "ACCOUNT_MANAGER" : "TEAM_MEMBER"),
       department: sanitized.department || null,
       isActive: sanitized.isActive !== undefined ? sanitized.isActive : true,
       allowedModules: isRootAdmin && Array.isArray(allowedModules) ? allowedModules : [],
       isDelegatedAdmin: isRootAdmin && Boolean(isDelegatedAdmin),
       portalMode: isRootAdmin ? sanitized.portalMode || "MODE_1" : "MODE_1",
       viewAllClients: isRootAdmin && Boolean(viewAllClients),
+      createdBy: (req as any).userId,
     })
     .returning(USER_SAFE_COLS);
 
@@ -131,21 +163,49 @@ router.post("/", requirePermission("users.manage"), asyncHandler(async (req, res
   return res.status(201).json(parseModules(row));
 }));
 
+// Fields a users.manage holder may change on another account. Anything not listed here
+// (password, tokenVersion, salary/bank columns, ids, audit columns...) is ignored.
+const MANAGER_EDITABLE_FIELDS = [
+  "name",
+  "email",
+  "department",
+  "designation",
+  "managerId",
+  "capacityHoursPerWeek",
+  "isActive",
+  "systemRole",
+] as const;
+
+// Fields only a Super Admin may change.
+const ROOT_ONLY_FIELDS = [
+  "allowedModules",
+  "isDelegatedAdmin",
+  "portalMode",
+  "viewAllClients",
+  "hourlyCostRate",
+  "monthlySalary",
+] as const;
+
 router.patch("/:id", requirePermission("users.manage"), asyncHandler(async (req, res) => {
-  const { id: _id, createdAt: _ts, password: _pw, auditReason, ...body } = req.body;
+  const incoming = req.body && typeof req.body === "object" ? req.body : {};
+  const auditReason = typeof incoming.auditReason === "string" ? incoming.auditReason.slice(0, 500) : undefined;
 
   const targetId = req.params.id as string;
+  if (!isValidUUID(targetId)) throw createError("Invalid user ID format", 400);
   const currentUserId = (req as any).userId;
   const performingUserRole = (req as any).userSystemRole;
   const isRootAdmin = performingUserRole === "SUPER_ADMIN";
 
-  if (!isRootAdmin && (
-    body.allowedModules !== undefined ||
-    body.isDelegatedAdmin !== undefined ||
-    body.portalMode !== undefined ||
-    body.viewAllClients !== undefined
-  )) {
-    throw createError("Forbidden: Only a Super Admin can change module or delegated access.", 403);
+  // "role" is an alias of "systemRole": both columns are kept in sync, so both are validated
+  // and both are subject to the same root-only rule.
+  const body: Record<string, unknown> = {};
+  for (const key of [...MANAGER_EDITABLE_FIELDS, ...ROOT_ONLY_FIELDS] as string[]) {
+    if (incoming[key] !== undefined) body[key] = incoming[key];
+  }
+  if (incoming.role !== undefined && body.systemRole === undefined) body.systemRole = incoming.role;
+
+  if (!isRootAdmin && ROOT_ONLY_FIELDS.some((f) => body[f] !== undefined)) {
+    throw createError("Forbidden: Only a Super Admin can change module, delegated access or pay rates.", 403);
   }
 
   if (targetId === currentUserId) {
@@ -157,25 +217,65 @@ router.patch("/:id", requirePermission("users.manage"), asyncHandler(async (req,
     }
   }
 
-  if (body.email) {
+  // Retrieve old user for audit logging
+  const [oldUser] = await db
+    .select()
+    .from(usersTable)
+    .where(and(eq(usersTable.id, targetId), isNull(usersTable.deletedAt)));
+  if (!oldUser) throw createError("User not found", 404);
+
+  const targetIsRoot = isRootUser(oldUser);
+  if (targetIsRoot && !isRootAdmin) {
+    throw createError("Forbidden: Only a Super Admin can modify a Super Admin account.", 403);
+  }
+
+  if (body.email !== undefined) {
+    body.email = normalizeEmail(body.email);
     const [conflict] = await db
       .select({ id: usersTable.id })
       .from(usersTable)
-      .where(eq(usersTable.email, body.email));
+      .where(eq(sql`lower(${usersTable.email})`, body.email as string));
     if (conflict && conflict.id !== targetId) {
       throw createError("Email is already in use by another account", 409);
     }
   }
 
-  // Retrieve old user for audit logging
-  const [oldUser] = await db.select().from(usersTable).where(eq(usersTable.id, targetId));
-  if (!oldUser) throw createError("User not found", 404);
+  if (body.name !== undefined && (typeof body.name !== "string" || !body.name.trim())) {
+    throw createError("Name cannot be empty", 400, undefined, "name");
+  }
+  if (body.managerId !== undefined && body.managerId !== null && body.managerId !== "") {
+    if (body.managerId === targetId) throw createError("A user cannot be their own manager", 400, undefined, "managerId");
+  }
 
-  const sanitized = sanitizeUser(body, true);
+  const sanitized = sanitizeAndValidate(
+    sanitizeUser(body, true),
+    { uuids: ["managerId"], numbers: ["capacityHoursPerWeek", "hourlyCostRate", "monthlySalary"] },
+  );
+  if (sanitized.isActive !== undefined && sanitized.isActive !== null && typeof sanitized.isActive !== "boolean") {
+    throw createError("isActive must be true or false", 400, undefined, "isActive");
+  }
   if (!isRootAdmin && sanitized.systemRole === "SUPER_ADMIN") {
     throw createError("Only a Super Admin can assign the Super Admin role", 403);
   }
-  const updateData: Record<string, unknown> = { ...sanitized };
+  // Only a root may promote anyone (including themself) to a manager-class role. Re-saving the
+  // role a user already has is not a promotion.
+  if (
+    !isRootAdmin &&
+    isElevatedRoleName(sanitized.systemRole) &&
+    normalizeRoleName(sanitized.systemRole) !== normalizeRoleName(oldUser.systemRole)
+  ) {
+    throw createError("Only a Super Admin can assign a manager-level role", 403);
+  }
+
+  // Never leave the system without an active Super Admin.
+  const demotes = targetIsRoot && sanitized.systemRole !== undefined && sanitized.systemRole !== "SUPER_ADMIN";
+  const deactivates = targetIsRoot && sanitized.isActive === false;
+  if ((demotes || deactivates) && (await countOtherActiveRoots(targetId)) === 0) {
+    throw createError("Cannot demote or deactivate the last active Super Admin.", 409);
+  }
+
+  const updateData: Record<string, unknown> = { ...sanitized, updatedAt: new Date(), updatedBy: currentUserId };
+  delete updateData.role;
   if (sanitized.systemRole) updateData.role = sanitized.systemRole;
   if (body.allowedModules !== undefined) updateData.allowedModules = Array.isArray(body.allowedModules) ? body.allowedModules : [];
   if (body.isDelegatedAdmin !== undefined) updateData.isDelegatedAdmin = Boolean(body.isDelegatedAdmin);
@@ -200,7 +300,7 @@ router.patch("/:id", requirePermission("users.manage"), asyncHandler(async (req,
   const [row] = await db
     .update(usersTable)
     .set(updateData)
-    .where(eq(usersTable.id, targetId))
+    .where(and(eq(usersTable.id, targetId), isNull(usersTable.deletedAt)))
     .returning(USER_SAFE_COLS);
 
   if (!row) throw createError("User not found", 404);
@@ -259,26 +359,63 @@ router.patch("/:id", requirePermission("users.manage"), asyncHandler(async (req,
 
 router.delete("/:id", requirePermission("users.manage"), asyncHandler(async (req, res) => {
   const targetId = req.params.id as string;
+  if (!isValidUUID(targetId)) throw createError("Invalid user ID format", 400);
+  const actorId = (req as any).userId;
+  const isRootAdmin = (req as any).userSystemRole === "SUPER_ADMIN";
+
+  if (targetId === actorId) {
+    throw createError("You cannot delete your own account.", 400);
+  }
+
   const [target] = await db
-    .select({ id: usersTable.id, name: usersTable.name, systemRole: usersTable.systemRole, allowedModules: usersTable.allowedModules })
+    .select({
+      id: usersTable.id,
+      name: usersTable.name,
+      systemRole: usersTable.systemRole,
+      role: usersTable.role,
+      allowedModules: usersTable.allowedModules,
+    })
     .from(usersTable)
-    .where(eq(usersTable.id, targetId));
+    .where(and(eq(usersTable.id, targetId), isNull(usersTable.deletedAt)));
   if (!target) throw createError("User not found", 404);
+
+  if (isRootUser(target)) {
+    if (!isRootAdmin) {
+      throw createError("Forbidden: Only a Super Admin can delete a Super Admin account.", 403);
+    }
+    if ((await countOtherActiveRoots(targetId)) === 0) {
+      throw createError("Cannot delete the last active Super Admin.", 409);
+    }
+  }
+
   const [adminUser] = await db
     .select({ name: usersTable.name })
     .from(usersTable)
-    .where(eq(usersTable.id, (req as any).userId));
-  await db.delete(usersTable).where(eq(usersTable.id, targetId));
+    .where(eq(usersTable.id, actorId));
+
+  // Soft delete: the account is deactivated and hidden, and every issued token is revoked
+  // (tokenVersion bump). Related history (attendance, leave, reports) is preserved.
+  await db
+    .update(usersTable)
+    .set({
+      isActive: false,
+      deletedAt: new Date(),
+      updatedAt: new Date(),
+      updatedBy: actorId,
+      tokenVersion: sql`${usersTable.tokenVersion} + 1`,
+    })
+    .where(eq(usersTable.id, targetId));
+
   await db.insert(auditLogsTable).values({
-    adminUserId: (req as any).userId,
+    adminUserId: actorId,
     adminUserName: adminUser?.name || "Administrator",
     targetUserId: target.id,
     targetUserName: target.name,
     action: "USER_ACCESS_DELETED",
     permissionsAdded: [],
     permissionsRemoved: Array.isArray(target.allowedModules) ? target.allowedModules : [],
-    reason: "Team member deleted",
-    details: JSON.stringify({ role: target.systemRole, allowedModules: target.allowedModules || [] }),
+    reason: "Team member deactivated and soft-deleted",
+    details: JSON.stringify({ role: target.systemRole, allowedModules: target.allowedModules || [], softDelete: true }),
   });
   return res.status(204).send();
 }));

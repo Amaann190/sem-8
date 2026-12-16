@@ -1,3 +1,4 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -127,9 +128,9 @@ export function MeetingDetailsDialog({
                   })}
                   {shootDetails.referenceLink && (
                     <a
-                      href={shootDetails.referenceLink}
+                      href={safeHttpUrl(shootDetails.referenceLink) ?? undefined}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-block text-blue-600 hover:underline break-all"
                     >
                       Open reference

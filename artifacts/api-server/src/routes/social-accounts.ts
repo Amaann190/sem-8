@@ -1,28 +1,59 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { clientSocialAccountsTable, contentPostsTable } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID, isPastDate } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { assertClientAccess, accessibleClientIds } from "../lib/clientAccess";
+import { safeHttpUrl } from "../lib/htmlSafety";
 
 const router = Router();
 
 const PLATFORMS = ["INSTAGRAM", "FACEBOOK", "YOUTUBE", "LINKEDIN", "TWITTER", "TIKTOK", "PINTEREST"];
 
+// Columns returned to the API. access_token is never exposed (nothing stores or uses OAuth tokens yet;
+// when it does they must be encrypted at rest and stay server-side).
+const SOCIAL_ACCOUNT_COLS = {
+  id: clientSocialAccountsTable.id,
+  clientId: clientSocialAccountsTable.clientId,
+  platform: clientSocialAccountsTable.platform,
+  handle: clientSocialAccountsTable.handle,
+  pageId: clientSocialAccountsTable.pageId,
+  profileUrl: clientSocialAccountsTable.profileUrl,
+  isActive: clientSocialAccountsTable.isActive,
+  createdAt: clientSocialAccountsTable.createdAt,
+};
+
+const WRITABLE_FIELDS = ["clientId", "platform", "handle", "pageId", "profileUrl", "isActive"] as const;
+
 function sanitizeSocialAccount(body: any, isUpdate = false) {
+  const picked: Record<string, unknown> = {};
+  for (const key of WRITABLE_FIELDS) {
+    if (body?.[key] !== undefined) picked[key] = body[key];
+  }
+  if (isUpdate) delete picked.clientId; // an account cannot be moved to another client
   if (!isUpdate) {
-    if (!body.clientId || !body.platform) {
+    if (!picked.clientId || !picked.platform) {
       throw createError("clientId and platform are required", 400);
     }
   }
-  return sanitizeAndValidate(body, {
+  const result = sanitizeAndValidate(picked, {
     uuids: ["clientId"],
     enums: {
       platform: PLATFORMS,
     }
   });
+  if (result.profileUrl !== undefined && result.profileUrl !== null) {
+    const url = safeHttpUrl(result.profileUrl);
+    if (!url) throw createError("profileUrl must be a valid http(s) URL", 400, undefined, "profileUrl");
+    result.profileUrl = url;
+  }
+  if (result.isActive !== undefined && result.isActive !== null) {
+    result.isActive = String(result.isActive) === "false" ? "false" : "true";
+  }
+  return result;
 }
 
 router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res) => {
@@ -30,34 +61,53 @@ router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res)
   if (clientId && !isValidUUID(clientId)) {
     throw createError("Invalid clientId format", 400);
   }
-  const rows = clientId
-    ? await db.select().from(clientSocialAccountsTable).where(eq(clientSocialAccountsTable.clientId, clientId))
-    : await db.select().from(clientSocialAccountsTable);
+  if (clientId) {
+    await assertClientAccess(req, clientId);
+    const rows = await db.select(SOCIAL_ACCOUNT_COLS).from(clientSocialAccountsTable).where(eq(clientSocialAccountsTable.clientId, clientId));
+    return res.json(rows);
+  }
+  const allowed = await accessibleClientIds(req);
+  if (allowed && allowed.length === 0) return res.json([]);
+  const rows = allowed
+    ? await db.select(SOCIAL_ACCOUNT_COLS).from(clientSocialAccountsTable).where(inArray(clientSocialAccountsTable.clientId, allowed))
+    : await db.select(SOCIAL_ACCOUNT_COLS).from(clientSocialAccountsTable);
   return res.json(rows);
 }));
 
 router.post("/", requirePermission("clients.create"), asyncHandler(async (req, res) => {
   const sanitized = sanitizeSocialAccount(req.body, false);
+  await assertClientAccess(req, sanitized.clientId);
   const [row] = await db
     .insert(clientSocialAccountsTable)
     .values(sanitized)
-    .returning();
+    .returning(SOCIAL_ACCOUNT_COLS);
   return res.status(201).json(row);
 }));
 
 router.patch("/:id", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
   const sanitized = sanitizeSocialAccount(req.body, true);
+  const accountId = req.params.id as string;
+  if (!isValidUUID(accountId)) throw createError("Invalid social account ID format", 400);
+  const [existing] = await db.select({ clientId: clientSocialAccountsTable.clientId }).from(clientSocialAccountsTable).where(eq(clientSocialAccountsTable.id, accountId));
+  if (!existing) throw createError("Not found", 404);
+  await assertClientAccess(req, existing.clientId);
+  if (Object.keys(sanitized).length === 0) throw createError("No updatable fields provided", 400);
   const [row] = await db
     .update(clientSocialAccountsTable)
     .set(sanitized)
-    .where(eq(clientSocialAccountsTable.id, (req.params.id as string)))
-    .returning();
+    .where(eq(clientSocialAccountsTable.id, accountId))
+    .returning(SOCIAL_ACCOUNT_COLS);
   if (!row) throw createError("Not found", 404);
   return res.json(row);
 }));
 
 router.delete("/:id", requirePermission("clients.delete"), asyncHandler(async (req, res) => {
-  await db.delete(clientSocialAccountsTable).where(eq(clientSocialAccountsTable.id, (req.params.id as string)));
+  const accountId = req.params.id as string;
+  if (!isValidUUID(accountId)) throw createError("Invalid social account ID format", 400);
+  const [existing] = await db.select({ clientId: clientSocialAccountsTable.clientId }).from(clientSocialAccountsTable).where(eq(clientSocialAccountsTable.id, accountId));
+  if (!existing) return res.status(204).send();
+  await assertClientAccess(req, existing.clientId);
+  await db.delete(clientSocialAccountsTable).where(eq(clientSocialAccountsTable.id, accountId));
   return res.status(204).send();
 }));
 
@@ -75,6 +125,13 @@ router.post("/ignite", requirePermission("clients.edit"), asyncHandler(async (re
   }
   if (!isValidUUID(clientId)) {
     throw createError("Invalid clientId format", 400);
+  }
+  await assertClientAccess(req, clientId);
+  let safeAssetsLink: string | undefined;
+  if (assetsLink) {
+    const url = safeHttpUrl(assetsLink);
+    if (!url) throw createError("assetsLink must be a valid http(s) URL", 400, undefined, "assetsLink");
+    safeAssetsLink = url;
   }
   for (const plat of platforms) {
     if (!PLATFORMS.includes(plat)) {
@@ -101,7 +158,7 @@ router.post("/ignite", requirePermission("clients.edit"), asyncHandler(async (re
         caption,
         title: title || undefined,
         scheduledAt: validatedScheduledAt || undefined,
-        assetsLink: assetsLink || undefined,
+        assetsLink: safeAssetsLink,
         status: "SCHEDULED",
         contentType: "POST",
       })),

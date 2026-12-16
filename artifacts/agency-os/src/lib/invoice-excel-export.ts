@@ -1,5 +1,6 @@
+import { getAuthToken } from "@/lib/auth-session";
 import ExcelJS from "exceljs";
-import { amountToWords } from "./pdf-utils";
+import { amountToWords, csvCell } from "./pdf-utils";
 import { INVOICE_TEMPLATE_BASE64 } from "../templates/invoice-template-base64";
 import { buildInvoiceHtml, openPrintWindow } from "./pdf-print";
 
@@ -597,13 +598,7 @@ export async function exportInvoiceToCsv(inv: InvoiceExportData) {
 
   const csvLines = rows.map((row) =>
     row
-      .map((cell) => {
-        if (!cell) return "";
-        if (cell.includes(",") || cell.includes('"') || cell.includes("\n")) {
-          return `"${cell.replace(/"/g, '""')}"`;
-        }
-        return cell;
-      })
+      .map((cell) => (cell ? csvCell(cell) : ""))
       .join(",")
   );
 
@@ -631,9 +626,7 @@ export async function exportInvoiceToExcel(inv: InvoiceExportData) {
   // First try the backend master excel generator (produces 100% byte-for-byte identical output from original 14_Invoice_Format.xlsx)
   try {
     const token =
-      localStorage.getItem("agency_token") ||
-      localStorage.getItem("token") ||
-      localStorage.getItem("auth_token");
+      getAuthToken();
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers["Authorization"] = `Bearer ${token}`;
 
@@ -686,9 +679,7 @@ export async function exportInvoiceToPdf(inv: InvoiceExportData | any) {
 
   try {
     const token =
-      localStorage.getItem("agency_token") ||
-      localStorage.getItem("token") ||
-      localStorage.getItem("auth_token");
+      getAuthToken();
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers["Authorization"] = `Bearer ${token}`;
 

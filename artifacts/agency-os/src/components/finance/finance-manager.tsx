@@ -1,5 +1,6 @@
 "use client";
 
+import { getAuthToken } from "@/lib/auth-session";
 import { useEffect, useState } from "react";
 import { Plus, Download, Sparkles, FileSignature } from "lucide-react";
 import { toast } from "sonner";
@@ -50,12 +51,6 @@ export function FinanceManager({
   const [aiClausePrompt, setAiClausePrompt] = useState("");
   const [isClauseGenerating, setIsClauseGenerating] = useState(false);
 
-  const getAuthToken = () =>
-    localStorage.getItem("agency_token") ||
-    localStorage.getItem("token") ||
-    localStorage.getItem("auth_token") ||
-    localStorage.getItem("agency_jwt_token") ||
-    "";
 
   // Action handler for appending AI clause to current contract content
   const handleAIClauseAdd = async () => {

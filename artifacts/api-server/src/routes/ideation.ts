@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { safeHttpUrl, safeLinkOrUpload } from "../lib/htmlSafety";
 import { db } from "@workspace/db";
 import {
   monthlyContentPlansTable,
@@ -300,6 +301,9 @@ router.post("/ideas/:id/references", requirePermission("ideation.edit"), asyncHa
   if (!url && !fileUrl && !notes) {
     throw createError("At least a reference URL, uploaded file, or note is required", 400);
   }
+
+  if (url && !safeHttpUrl(url)) throw createError("url must be a valid http(s) URL", 400);
+  if (fileUrl && !safeLinkOrUpload(fileUrl)) throw createError("fileUrl must be an uploaded file or http(s) URL", 400);
 
   const [created] = await db
     .insert(ideaReferencesTable)

@@ -1,46 +1,76 @@
-import { hash } from "bcryptjs";
+import { hash, compare } from "bcryptjs";
 import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { logger, dbLogger } from "./logger";
 import { syncAllUsers } from "../services/userService";
 
 interface AdminConfig {
   email: string;
-  password: string;
+  /** Undefined when no password is configured. There is no built-in default password. */
+  password: string | undefined;
   name: string;
 }
 
+/** Thrown for configuration errors that must stop the server from starting. */
+export class FatalStartupError extends Error {
+  readonly fatal = true;
+  constructor(message: string) {
+    super(message);
+    this.name = "FatalStartupError";
+  }
+}
+
 /**
- * Validates and retrieves initial admin configuration from environment variables.
+ * Retrieves initial admin configuration from environment variables.
+ * The email may default (it is not a secret); the password never does.
  */
 export function getAdminConfig(): AdminConfig {
-  const email = process.env.DEFAULT_ADMIN_EMAIL || process.env.ADMIN_EMAIL || "admin@agencyps.com";
-  const password = process.env.DEFAULT_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || "Admin@123";
+  const email = (process.env.DEFAULT_ADMIN_EMAIL || process.env.ADMIN_EMAIL || "admin@agencyps.com").trim().toLowerCase();
+  const password = process.env.DEFAULT_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || undefined;
   const name = process.env.DEFAULT_ADMIN_NAME || process.env.ADMIN_NAME || "Admin";
 
   return { email, password, name };
 }
 
 /**
- * Performs essential startup environment checks and logs warnings if optional variables are missing.
+ * Performs essential startup environment checks. Missing JWT_SECRET is fatal outside
+ * development/test (enforced again by assertJwtConfigured at server start).
  */
 export function verifyEnvironment(): void {
   if (!process.env.JWT_SECRET) {
-    logger.warn("Bootstrap: JWT_SECRET is not set in environment variables. Falling back to default development secret.");
-  }
-  if (!process.env.DATABASE_URL) {
-    logger.warn("Bootstrap: DATABASE_URL is not set. Database operations may fail if default connection parameters are invalid.");
+    logger.warn("Bootstrap: JWT_SECRET is not set; only allowed when NODE_ENV is development or test.");
   }
 }
 
 /**
- * Seeds the initial Super Admin account if no user with the specified admin email exists.
- * Does NOT overwrite or reset password if the user already exists.
+ * Seeds the initial Super Admin account when DEFAULT_ADMIN_PASSWORD is configured and the
+ * admin email does not exist yet. Does NOT overwrite or reset the password of an existing user.
+ *
+ * With no password configured nothing is created. In production, if there is also no
+ * existing Super Admin, startup is refused. The password is never logged.
  */
 export async function seedDefaultAdmin(): Promise<void> {
   const { email, password, name } = getAdminConfig();
-  const [existing] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.email, email));
+
+  if (!password) {
+    const [anyAdmin] = await db
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .where(or(eq(usersTable.systemRole, "SUPER_ADMIN"), eq(usersTable.role, "SUPER_ADMIN")))
+      .limit(1);
+    if (!anyAdmin) {
+      if (process.env.NODE_ENV === "production") {
+        throw new FatalStartupError(
+          "No admin account exists and DEFAULT_ADMIN_PASSWORD is not set. Set DEFAULT_ADMIN_PASSWORD (and DEFAULT_ADMIN_EMAIL) to create the first admin.",
+        );
+      }
+      logger.warn("Bootstrap: no admin account exists and DEFAULT_ADMIN_PASSWORD is not set; no admin was created.");
+    }
+    return;
+  }
+
+  const [existing] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(sql`lower(${usersTable.email})`, email));
 
   if (!existing) {
     const passwordHash = await hash(password, 12);
@@ -54,8 +84,58 @@ export async function seedDefaultAdmin(): Promise<void> {
     });
     logger.info({ email }, "Bootstrap: initial admin user created");
   } else {
-    logger.info({ email }, "Bootstrap: admin user already exists — password and profile left unchanged");
+    logger.info({ email }, "Bootstrap: admin user already exists, password and profile left unchanged");
   }
+}
+
+/** Passwords older builds shipped as fallbacks / defaults. No account should still use one. */
+export const OLD_DEFAULT_ADMIN_PASSWORDS = ["Admin@123", "admin123", "admin", "password", "admin@123"] as const;
+
+/**
+ * One-time startup check for existing deployments: if a Super Admin's password still matches one of the
+ * old well-known defaults, log a loud warning and set users.must_change_password. Login keeps working
+ * (the flag is reported to the client as `mustChangePassword`); changing the password clears it.
+ * Returns the ids of the accounts that were flagged by this run.
+ */
+export async function flagDefaultAdminPasswords(): Promise<string[]> {
+  const admins = await db
+    .select({
+      id: usersTable.id,
+      email: usersTable.email,
+      password: usersTable.password,
+      mustChangePassword: usersTable.mustChangePassword,
+    })
+    .from(usersTable)
+    .where(
+      and(
+        isNull(usersTable.deletedAt),
+        or(eq(usersTable.systemRole, "SUPER_ADMIN"), eq(usersTable.role, "SUPER_ADMIN")),
+      ),
+    );
+
+  const flagged: string[] = [];
+  for (const admin of admins) {
+    if (!admin.password) continue;
+    if (admin.mustChangePassword) {
+      logger.warn({ userId: admin.id, email: admin.email }, "SECURITY: this Super Admin must change a default password (flag already set).");
+      continue;
+    }
+    let isDefault = false;
+    for (const candidate of OLD_DEFAULT_ADMIN_PASSWORDS) {
+      if (await compare(candidate, admin.password).catch(() => false)) {
+        isDefault = true;
+        break;
+      }
+    }
+    if (!isDefault) continue;
+    await db.update(usersTable).set({ mustChangePassword: true }).where(eq(usersTable.id, admin.id));
+    flagged.push(admin.id);
+    logger.warn(
+      { userId: admin.id, email: admin.email },
+      "SECURITY WARNING: a Super Admin account still uses a well-known default password. Change it immediately; the account is flagged must_change_password.",
+    );
+  }
+  return flagged;
 }
 
 /**
@@ -299,11 +379,19 @@ export async function ensureSubprojectsTable(): Promise<void> {
       created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
       updated_by TEXT REFERENCES users(id) ON DELETE SET NULL
     )`,
+    // Refresh-token rotation state and the forced-password-change flag.
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS refresh_sessions JSONB DEFAULT '[]'::jsonb`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT false NOT NULL`,
     // Phase 2, 3, 4, 5, 6 additions
     `ALTER TABLE clients ADD COLUMN IF NOT EXISTS monthly_retainer REAL DEFAULT 0`,
     `ALTER TABLE clients ADD COLUMN IF NOT EXISTS deliverable_quotas JSONB DEFAULT '[]'::jsonb`,
     `ALTER TABLE clients ADD COLUMN IF NOT EXISTS brand_kit JSONB DEFAULT '{}'::jsonb`,
     `ALTER TABLE clients ADD COLUMN IF NOT EXISTS portal_token TEXT`,
+    `ALTER TABLE clients ADD COLUMN IF NOT EXISTS portal_token_expires_at TIMESTAMP`,
+    // Legacy portal links (no expiry) get a 30 day grace period, then must be rotated.
+    `UPDATE clients SET portal_token_expires_at = NOW() + INTERVAL '30 days' WHERE portal_token IS NOT NULL AND portal_token_expires_at IS NULL`,
+    // Proposals are shared by random token only; give every existing proposal one.
+    `UPDATE proposals SET share_token = replace(gen_random_uuid()::text, '-', '') WHERE share_token IS NULL`,
     `ALTER TABLE clients ADD COLUMN IF NOT EXISTS gstin TEXT`,
     `ALTER TABLE clients ADD COLUMN IF NOT EXISTS state TEXT`,
     `ALTER TABLE content_posts ADD COLUMN IF NOT EXISTS assignee_id TEXT`,
@@ -441,6 +529,11 @@ export async function bootstrapDatabase(): Promise<void> {
     verifyEnvironment();
     await ensureSubprojectsTable();
     await seedDefaultAdmin();
+    try {
+      await flagDefaultAdminPasswords();
+    } catch (err) {
+      logger.warn({ err }, "Bootstrap: default admin password check failed (continuing)");
+    }
     await syncAllUsers();
     dbLogger.info("Bootstrap: database initialization completed successfully.");
   } catch (err) {

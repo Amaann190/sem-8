@@ -1,10 +1,41 @@
-node_modules
+# VCS / CI
 .git
 .github
-.env
-.env.local
-dist
-logs
-uploads/*
-!uploads/.gitkeep
+.gitattributes
 
+# dependencies and build output (rebuilt inside the image)
+node_modules
+**/node_modules
+dist
+**/dist
+build
+coverage
+*.tsbuildinfo
+
+# secrets and local state
+.env
+.env.*
+!.env.example
+.local
+local_db.json
+logs
+uploads
+*.log
+
+# editor / OS
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# not needed in the image
+tests
+review
+.claude
+*.md
+!lib/**/*.md
+Dockerfile
+.dockerignore
+render.yaml
+vercel.json
+**/vercel.json

@@ -1,8 +1,12 @@
+import { downloadAuthenticatedFile } from "@/lib/secure-open";
+import { useConfirm } from "@/components/common/confirm-dialog";
+import { toast } from "sonner";
+import { getAuthToken } from "@/lib/auth-session";
 import React, { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 
 function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+  const token = getAuthToken();
   return {
     "Content-Type": "application/json",
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -65,6 +69,7 @@ import {
 } from "lucide-react";
 
 export default function DailyOpsPage() {
+  const confirmAction = useConfirm();
   const [, setLocation] = useLocation();
   const [tab, setTab] = useState<"live" | "history" | "settings">("live");
   const [liveData, setLiveData] = useState<any>(null);
@@ -144,7 +149,7 @@ export default function DailyOpsPage() {
         setTab("history");
       }
     } catch (e: any) {
-      alert(e?.message || "Failed to generate snapshot");
+      toast.error(e?.message || "Failed to generate snapshot");
     } finally {
       setBusy(false);
     }
@@ -159,7 +164,7 @@ export default function DailyOpsPage() {
       setDeliveryLogs(detail.deliveryLogs || []);
       await loadAll();
     } catch (e: any) {
-      alert(e?.message || "Delivery failed");
+      toast.error(e?.message || "Delivery failed");
     } finally {
       setBusy(false);
     }
@@ -173,7 +178,7 @@ export default function DailyOpsPage() {
       setNewRecip({ name: "", roleLabel: "MANAGER", channel: "TELEGRAM", telegramChatId: "", whatsappPhone: "" });
       await loadAll();
     } catch (err: any) {
-      alert(err?.message || "Failed to add recipient");
+      toast.error(err?.message || "Failed to add recipient");
     } finally {
       setBusy(false);
     }
@@ -184,9 +189,9 @@ export default function DailyOpsPage() {
     setBusy(true);
     try {
       await api.post("/daily-ops/test-telegram", { chatId: testChatId.trim() });
-      alert("Test message sent via @AgencyBot!");
+      toast.success("Test message sent via @AgencyBot!");
     } catch (err: any) {
-      alert(err?.message || "Telegram test failed");
+      toast.error(err?.message || "Telegram test failed");
     } finally {
       setBusy(false);
     }
@@ -198,7 +203,7 @@ export default function DailyOpsPage() {
       await api.patch("/daily-ops/settings", patch);
       await loadAll();
     } catch (err: any) {
-      alert(err?.message || "Failed to update settings");
+      toast.error(err?.message || "Failed to update settings");
     } finally {
       setBusy(false);
     }
@@ -531,12 +536,18 @@ export default function DailyOpsPage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <a
-                      href={`/api/daily-ops/reports/${selectedReport.id}/export?format=csv`}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadAuthenticatedFile(
+                          `/api/daily-ops/reports/${encodeURIComponent(selectedReport.id)}/export?format=csv`,
+                          `daily-ops-${selectedReport.reportingDate}.csv`,
+                        )
+                      }
                       className="px-2.5 py-1.5 rounded-lg border text-xs font-medium hover:bg-accent flex items-center gap-1"
                     >
                       <Download className="h-3.5 w-3.5" /> CSV
-                    </a>
+                    </button>
                     <button
                       onClick={() => handleDeliverRetry(selectedReport.id)}
                       disabled={busy}
@@ -711,6 +722,7 @@ export default function DailyOpsPage() {
                   </div>
                   <button
                     onClick={async () => {
+                      if (!(await confirmAction({ title: `Remove ${r.name}?`, description: "This recipient will no longer receive daily reports.", confirmLabel: "Remove" }))) return;
                       await api.delete(`/daily-ops/recipients/${r.id}`);
                       await loadAll();
                     }}

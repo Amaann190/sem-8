@@ -25,9 +25,18 @@ if (!envLoaded && fs.existsSync("/.env")) {
 
 import app from "./app";
 import { logger } from "./lib/logger";
+import { assertJwtConfigured } from "./lib/jwt";
 import { bootstrapDatabase } from "./lib/bootstrap";
 import { startDailyOpsScheduler } from "./services/dailyOpsScheduler";
 import { startTelegramAiPolling } from "./modules/ai/telegramAiAdapter";
+
+// Refuse to start without a signing secret (only development/test may omit JWT_SECRET).
+try {
+  assertJwtConfigured();
+} catch (err: any) {
+  logger.error(`FATAL: ${err?.message || err}`);
+  process.exit(1);
+}
 
 const port = parseInt(initialPort || process.env["PORT"] || "3000", 10);
 
@@ -46,6 +55,10 @@ bootstrapDatabase()
     startTelegramAiPolling();
   })
   .catch((err) => {
+    if (err?.fatal) {
+      logger.error({ err }, "Fatal startup configuration error; refusing to start.");
+      process.exit(1);
+    }
     logger.error({ err }, "Database bootstrap encountered an error, running server anyway...");
     startDailyOpsScheduler();
     startTelegramAiPolling();

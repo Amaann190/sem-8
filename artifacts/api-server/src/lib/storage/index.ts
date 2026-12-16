@@ -1,6 +1,8 @@
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
 import { logger } from "../logger";
+import { resolveUploadExtension } from "../uploadPolicy";
 
 export interface StoredFile {
   key: string;
@@ -29,8 +31,9 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   async saveFile(buffer: Buffer, originalFilename: string, mimetype: string): Promise<StoredFile> {
-    const ext = path.extname(originalFilename);
-    const key = `${crypto.randomUUID()}${ext}`;
+    const ext = resolveUploadExtension(originalFilename, mimetype);
+    if (!ext) throw new Error("File type not allowed");
+    const key = `${crypto.randomUUID()}.${ext}`;
     const filePath = path.join(this.uploadsDir, key);
 
     await fs.promises.writeFile(filePath, buffer);

@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
@@ -38,7 +39,7 @@ export function EmployeeDashboard({
   const [actingTaskId, setActingTaskId] = useState<string | null>(null);
 
   const authHeader = (): Record<string, string> => {
-    const t = token || localStorage.getItem("agency_token") || "";
+    const t = token || getAuthToken();
     return t ? { Authorization: `Bearer ${t}` } : {};
   };
 

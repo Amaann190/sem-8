@@ -1,3 +1,4 @@
+import { safeHttpUrl } from "@/lib/pdf-utils";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
@@ -150,7 +151,7 @@ export function PublicCalendarDialogs({
                       <div key={idx} className="rounded-xl overflow-hidden border border-border bg-slate-100 dark:bg-slate-800 relative group">
                         <img src={url} alt={`Preview ${idx + 1}`} className="w-full h-48 object-cover" />
                         <a
-                          href={url}
+                          href={safeHttpUrl(url) ?? undefined}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-medium gap-1"
@@ -172,7 +173,7 @@ export function PublicCalendarDialogs({
                       </div>
                     </div>
                     <a
-                      href={viewPost.assetsLink}
+                      href={safeHttpUrl(viewPost.assetsLink) ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
                       className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1 text-xs shrink-0 w-full sm:w-auto justify-center")}

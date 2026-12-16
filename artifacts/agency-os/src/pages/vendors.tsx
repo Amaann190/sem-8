@@ -1,3 +1,4 @@
+import { getAuthToken } from "@/lib/auth-session";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -46,7 +47,7 @@ export default function VendorsPage() {
   const { data: vendors = [], isLoading } = useQuery({
     queryKey: ["vendors", activeTab, search],
     queryFn: async () => {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const params = new URLSearchParams();
       if (activeTab !== "ALL") params.append("vendorType", activeTab);
       if (search) params.append("search", search);
@@ -60,7 +61,7 @@ export default function VendorsPage() {
 
   const createMutation = useMutation({
     mutationFn: async (payload: any) => {
-      const token = localStorage.getItem("agency_token") || localStorage.getItem("token") || "";
+      const token = getAuthToken();
       const res = await fetch("/api/vendors", {
         method: "POST",
         headers: {

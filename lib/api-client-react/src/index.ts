@@ -1,7 +1,7 @@
 export * from "./generated/api";
 export * from "./generated/api.schemas";
-export { setBaseUrl, setAuthTokenGetter } from "./custom-fetch";
-export type { AuthTokenGetter } from "./custom-fetch";
+export { setBaseUrl, setAuthTokenGetter, setSessionHandlers } from "./custom-fetch";
+export type { AuthTokenGetter, SessionHandlers } from "./custom-fetch";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "./custom-fetch";
