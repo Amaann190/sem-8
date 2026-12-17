@@ -75,6 +75,11 @@ function runToApi(run: typeof payrollRunsTable.$inferSelect | null, month: strin
   };
 }
 
+function snapshotDivisor(detail: unknown): number | undefined {
+  const v = detail && typeof detail === "object" ? (detail as Record<string, unknown>).payDivisorDays : undefined;
+  return typeof v === "number" ? v : undefined;
+}
+
 function snapshotToApiRow(p: typeof payslipsTable.$inferSelect) {
   return toApiRow(
     { userId: p.userId, name: p.employeeName, email: p.employeeEmail, role: null, designation: p.designation },
@@ -89,6 +94,7 @@ function snapshotToApiRow(p: typeof payslipsTable.$inferSelect) {
       absentDays: p.absentDays,
       lopDays: p.lopDays,
       perDayRate: p.perDayRate,
+      payDivisorDays: snapshotDivisor(p.detail),
       hourlyRate: p.hourlyRate,
       lopAmount: p.lopAmount,
       overtimeHours: p.overtimeHours,
@@ -260,7 +266,7 @@ router.post("/runs/:month/finalize", requirePayrollManage, asyncHandler(async (r
           overtimePay: r.calc.overtimePay,
           gross: r.calc.gross,
           net: r.calc.net,
-          detail: { ...r.calc.detail, pendingOvertimeHours: r.calc.pendingOvertimeHours } as Record<string, unknown>,
+          detail: { ...r.calc.detail, pendingOvertimeHours: r.calc.pendingOvertimeHours, payDivisorDays: r.calc.payDivisorDays } as Record<string, unknown>,
         })),
       );
     }
@@ -477,7 +483,7 @@ router.get("/:userId/payslip-pdf", requirePermission(PAYROLL_BASE_PERMISSION), a
   <div class="net-pay-banner">
     <div>
       <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; color: #6d28d9;">Net Take-Home Salary</div>
-      <div style="font-size: 12px; color: #64748b;">Per-day rate ${esc(inr(e.perDayRate))} &bull; Overtime hourly rate ${esc(hourlyLabel)} x 1.5</div>
+      <div style="font-size: 12px; color: #64748b;">Per-day rate ${esc(inr(e.perDayRate))}${typeof e.payDivisorDays === "number" ? ` (monthly salary &divide; ${esc(e.payDivisorDays)} paid days)` : ""} &bull; Overtime hourly rate ${esc(hourlyLabel)} x 1.5</div>
     </div>
     <div class="net-pay-amount">${esc(inr(e.net))}</div>
   </div>

@@ -145,6 +145,7 @@ describe("S5, M7, M9, M10: finalizing a month", () => {
     expect(ids).toContain(active.id);
     expect(ids).not.toContain(ghost.id); // inactive with no check-in or leave in the month: not part of it
 
+    expect(live.body.employees.find((e: any) => e.userId === active.id).payDivisorDays).toBe(21);
     const goneRow = live.body.employees.find((e: any) => e.userId === gone.id);
     expect(goneRow.absentDays).toBe(0);
     expect(goneRow.net).toBe(40000);
@@ -179,6 +180,12 @@ describe("S5, M7, M9, M10: finalizing a month", () => {
     const html = await request(app).get(`/api/payroll/${active.id}/payslip-pdf`).query({ month: MONTH }).set(bearer(root.token));
     expect(html.status).toBe(200);
     expect(html.text).toContain("238.095");
+    // QA S-2: the divisor behind the per-day rate is shown, and kept in the finalized snapshot.
+    expect(html.text).toContain("21 paid days");
+    const after = await request(app).get("/api/payroll/summary").query({ month: MONTH }).set(bearer(root.token));
+    const row = after.body.employees.find((e: any) => e.userId === active.id);
+    expect(row.finalized).toBe(true);
+    expect(row.payDivisorDays).toBe(21);
   });
 
   it("M10: a month with nobody to pay cannot be finalized (and leaves no run behind)", async () => {

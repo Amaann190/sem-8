@@ -23,7 +23,8 @@ describe("security: old default admin passwords (startup check)", () => {
     const plainUser = await createUser();
     await db.update(usersTable).set({ password: await bcrypt.hash("admin123", 4) }).where(eq(usersTable.id, plainUser.id));
 
-    const flagged = await flagDefaultAdminPasswords();
+    const mine = [weak.id, strong.id, plainUser.id];
+    const flagged = await flagDefaultAdminPasswords({ onlyIds: mine });
     expect(flagged).toContain(weak.id);
     expect(flagged).not.toContain(strong.id);
     expect(flagged).not.toContain(plainUser.id);
@@ -41,7 +42,7 @@ describe("security: old default admin passwords (startup check)", () => {
     expect(ok.body.mustChangePassword).toBe(false);
 
     // Idempotent: a second run flags nothing new for the same account.
-    expect(await flagDefaultAdminPasswords()).not.toContain(weak.id);
+    expect(await flagDefaultAdminPasswords({ onlyIds: mine })).not.toContain(weak.id);
 
     // Changing the password clears the flag.
     const change = await request(app)
@@ -55,6 +56,6 @@ describe("security: old default admin passwords (startup check)", () => {
 
   it.each(["admin123", "admin", "password", "admin@123"])("detects the old default %s", async (pw) => {
     const root = await rootWithPassword(pw);
-    expect(await flagDefaultAdminPasswords()).toContain(root.id);
+    expect(await flagDefaultAdminPasswords({ onlyIds: [root.id] })).toContain(root.id);
   });
 });

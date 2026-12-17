@@ -179,7 +179,7 @@ export function toApiRow(
     | "monthlySalary" | "workingDays" | "totalDaysInMonth" | "presentDays" | "halfDays" | "paidLeaveDays"
     | "unpaidLeaveDays" | "absentDays" | "lopDays" | "perDayRate" | "hourlyRate" | "lopAmount"
     | "overtimeHours" | "overtimePay" | "gross" | "net"
-  > & { pendingOvertimeHours?: number },
+  > & { pendingOvertimeHours?: number; payDivisorDays?: number },
   finalized: boolean,
 ) {
   const paidDays = round2(Math.max(0, c.workingDays - c.lopDays));
@@ -207,6 +207,8 @@ export function toApiRow(
     effectiveDays: paidDays,
     paidDays,
     perDayRate: c.perDayRate,
+    // Days the monthly salary is divided by: working days plus paid holidays on working weekdays.
+    payDivisorDays: typeof c.payDivisorDays === "number" ? c.payDivisorDays : null,
     hourlyRate: c.hourlyRate,
     overtimeHours: c.overtimeHours,
     overtimePay: c.overtimePay,

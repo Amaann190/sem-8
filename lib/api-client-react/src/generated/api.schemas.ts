@@ -4222,6 +4222,8 @@ export interface PayrollRow {
   effectiveDays?: number;
   paidDays?: number;
   perDayRate?: number;
+  /** Days the monthly salary is divided by (working days plus paid holidays on working weekdays). */
+  payDivisorDays?: number | null;
   hourlyRate?: number;
   overtimeHours?: number;
   overtimePay?: number;

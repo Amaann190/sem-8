@@ -2,6 +2,7 @@
 // runtime DDL) must be brought to the new schema by the first start of the new server, with its data intact.
 // tests/fixtures/upstream-fbead47-schema.sql is that original schema; upstream-fbead47-data.sql holds a few rows
 // written the way the old code stored them (float4 money, naive timestamps, dangling ids, duplicates).
+// Each test here builds and migrates a whole database; under a full parallel run that can pass 90 s, so this file allows 240 s.
 import { afterAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -75,7 +76,7 @@ afterAll(async () => {
   for (const name of created) await withClient(urlFor("postgres"), (c) => c.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)).catch(() => {});
 });
 
-describe("converging a database built by the original code", () => {
+describe("converging a database built by the original code", { timeout: 240_000 }, () => {
   let url: string;
   const notices: string[] = [];
 
@@ -179,7 +180,7 @@ describe("converging a database built by the original code", () => {
   });
 });
 
-describe("converge refuses instead of guessing", () => {
+describe("converge refuses instead of guessing", { timeout: 240_000 }, () => {
   it("two employee rows for one user: aborts with a clear message and changes nothing (salary data is never deleted)", async () => {
     const url = await legacyDb("dupemp", [`INSERT INTO employees (id, user_id, designation, salary) VALUES ('e-dup', 'u-emp1', 'Duplicate', 99999)`]);
     await expect(runMigrations({ connectionString: url, ...quiet() })).rejects.toThrow(/employees.*user_id|duplicate/i);

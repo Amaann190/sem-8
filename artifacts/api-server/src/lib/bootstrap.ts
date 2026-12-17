@@ -1,7 +1,7 @@
 import { hash, compare } from "bcryptjs";
 import { db } from "@workspace/db";
 import { usersTable, holidaysTable } from "@workspace/db/schema";
-import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { logger, dbLogger } from "./logger";
 import { syncAllUsers } from "../services/userService";
 
@@ -97,7 +97,9 @@ export const OLD_DEFAULT_ADMIN_PASSWORDS = ["Admin@123", "admin123", "admin", "p
  * (the flag is reported to the client as `mustChangePassword`); changing the password clears it.
  * Returns the ids of the accounts that were flagged by this run.
  */
-export async function flagDefaultAdminPasswords(): Promise<string[]> {
+/** `onlyIds` limits the check to those accounts (used by tests; startup checks every Super Admin). */
+export async function flagDefaultAdminPasswords(opts: { onlyIds?: string[] } = {}): Promise<string[]> {
+  if (opts.onlyIds && opts.onlyIds.length === 0) return [];
   const admins = await db
     .select({
       id: usersTable.id,
@@ -110,6 +112,7 @@ export async function flagDefaultAdminPasswords(): Promise<string[]> {
       and(
         isNull(usersTable.deletedAt),
         or(eq(usersTable.systemRole, "SUPER_ADMIN"), eq(usersTable.role, "SUPER_ADMIN")),
+        opts.onlyIds ? inArray(usersTable.id, opts.onlyIds) : undefined,
       ),
     );
 
