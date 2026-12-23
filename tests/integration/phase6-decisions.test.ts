@@ -465,16 +465,18 @@ describe("5.8-2: pagination stays opt-in", () => {
   });
 });
 
-describe("B-30 / D-09 / I-20: the README carries the single-instance limits and the rotation checklist", () => {
-  const readme = fs.readFileSync(path.resolve(__dirname, "../../README.md"), "utf8");
+describe("B-30 / D-09 / I-20: the docs carry the single-instance limits and the rotation checklist", () => {
+  const doc = (name: string) => fs.readFileSync(path.resolve(__dirname, "../../docs", name), "utf8");
   it("has a Scaling section naming what breaks with 2+ instances", () => {
-    expect(readme).toMatch(/^## Scaling: one server/m);
-    for (const word of ["Rate limits", "Uploads", "Telegram", "Schedulers"]) expect(readme).toContain(word);
+    const deployment = doc("deployment.md");
+    expect(deployment).toMatch(/^## Scaling: one server/m);
+    for (const word of ["Rate limits", "Uploads", "Telegram", "Schedulers"]) expect(deployment).toContain(word);
   });
   it("has the security checklist for the repo owner", () => {
-    expect(readme).toMatch(/^## Security checklist for the repo owner/m);
+    const security = doc("security.md");
+    expect(security).toMatch(/^## Security checklist for the repo owner/m);
     for (const word of ["database password", "every** admin password", "DEFAULT_ADMIN_PASSWORD", "JWT_SECRET", "CRON_SECRET", "ALLOWED_ORIGINS", "Never commit `.env`", "public git history"]) {
-      expect(readme, word).toContain(word);
+      expect(security, word).toContain(word);
     }
   });
 });
