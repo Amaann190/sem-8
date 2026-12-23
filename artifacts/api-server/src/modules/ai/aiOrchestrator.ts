@@ -262,7 +262,7 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
     }
   } else if (parsed.intent === "SHOOT_TO_PRODUCTION") {
     if (!effectiveClient) {
-      replyText = "Which client is this shoot for? Please mention the client name (e.g. Prime Dental, Breeze, REH).";
+      replyText = "Which client is this shoot for? Please mention the client name (e.g. Acme Dental, Sunrise Cafe).";
     } else if (settings.killSwitchEnabled) {
       replyText = "🛑 AI Kill Switch is enabled. Production proposal creation is currently paused.";
     } else {
@@ -301,7 +301,7 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
         const topReelEditors = reelCandidates.filter((c) => !c.onLeave).slice(0, 2);
         const topPhotoEditor = photoCandidates.find((c) => !c.onLeave) || reelCandidates[0];
 
-        const batchCode = `BB-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
+        const batchCode = `AO-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 900))}`;
         const batchStatus = settings.shadowModeEnabled ? "SHADOW_LOGGED" : "PENDING_APPROVAL";
 
         const [batch] = await db
@@ -404,7 +404,7 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
   } else {
     replyText =
       "I'm your AGENCYOS AI COO. You can ask me:\n" +
-      "• \"Prime Dental shoot done, 6 reels and 15 photos, assign editing\"\n" +
+      "• \"Acme Dental shoot done, 6 reels and 15 photos, assign editing\"\n" +
       "• \"Approve all\" (to execute pending assignment batch)\n" +
       "• \"Who is free tomorrow?\" / \"What is delayed?\" / \"Send me today's report\"";
   }

@@ -9,7 +9,6 @@ import { esc, sanitizeRichHtml, sym, fmt, amountToWords, safeHttpUrl, formatDocD
 import { openSandboxedHtml } from "./secure-open";
 import { toast } from "sonner";
 export { esc, sanitizeRichHtml, sym, fmt, amountToWords, formatDocDate };
-import { INVOICE_HEADER_BANNER_BASE64, INVOICE_STAMP_BASE64 } from "../templates/invoice-images-base64";
 import {
   COMPANY_GSTIN_WARNING, EMPTY_COMPANY, companyAddressLine, type CompanySettings,
 } from "../hooks/use-company-settings";
@@ -36,8 +35,8 @@ export const DEFAULT_LETTERHEAD_CONFIG: LetterheadConfig = {
   contactLine3: "",
   footerBarText: "",
   watermarkText: "",
-  primaryColor: "#3451FF",
-  accentColor: "#e0e7ff",
+  primaryColor: "#6D28D9",
+  accentColor: "#EDE9FE",
 };
 
 /** Build the letterhead text from the company settings; empty fields are simply left out. */
@@ -186,7 +185,7 @@ export function openPrintWindow(htmlContent: string, title = "Document"): boolea
   // Documents open in a sandboxed window (no same-origin access), see lib/secure-open.ts.
   const features = "width=1040,height=900";
 
-  // If htmlContent is already a full HTML document (e.g. Master AGENCY OS dual-side invoice), show it directly
+  // If htmlContent is already a full HTML document (e.g. the invoice), show it directly
   if (htmlContent.trim().startsWith("<!DOCTYPE html>") || htmlContent.trim().startsWith("<html")) {
     if (!openSandboxedHtml(htmlContent, title, { autoPrint: true, features })) {
       toast.error("Please allow popups for this site to download or print PDFs.");
@@ -275,7 +274,7 @@ export function openPrintWindow(htmlContent: string, title = "Document"): boolea
           justify-content: space-between;
           align-items: center;
           padding-bottom: 14px;
-          border-bottom: 2px solid #e0e7ff;
+          border-bottom: 2px solid #EDE9FE;
           box-shadow: 0 4px 6px -2px rgba(52, 81, 255, 0.12);
         }
 
@@ -288,7 +287,7 @@ export function openPrintWindow(htmlContent: string, title = "Document"): boolea
         .brand-title {
           font-size: 22px;
           font-weight: 900;
-          color: #3451FF;
+          color: #6D28D9;
           letter-spacing: -0.5px;
           line-height: 1;
         }
@@ -325,7 +324,7 @@ export function openPrintWindow(htmlContent: string, title = "Document"): boolea
 
         .footer-bar {
           width: 100%;
-          background: #3451FF;
+          background: #6D28D9;
           padding: 10px 16px;
           text-align: center;
           color: #ffffff;
@@ -351,7 +350,7 @@ export function openPrintWindow(htmlContent: string, title = "Document"): boolea
           transform: translate(-50%, -50%) rotate(-25deg);
           font-size: 78px;
           font-weight: 900;
-          color: #3451FF;
+          color: #6D28D9;
           opacity: 0.08;
           letter-spacing: 12px;
           z-index: 0;
@@ -371,7 +370,7 @@ export function openPrintWindow(htmlContent: string, title = "Document"): boolea
         }
 
         .items-table th {
-          background-color: #3451FF;
+          background-color: #6D28D9;
           color: #ffffff;
           padding: 10px 8px;
           font-size: 10px;
@@ -464,9 +463,6 @@ export interface InvoiceData {
   [key: string]: unknown;
 }
 
-/** Item rows per printed sheet. More lines print on further sheets: nothing is ever cut off. */
-export const INVOICE_ROWS_PER_SHEET = 18;
-
 /** The line items of an invoice as MoneyLine-compatible rows (never invents a line). */
 export function invoiceLines(inv: { lineItems?: InvoiceData["lineItems"] }) {
   return Array.isArray(inv.lineItems) ? inv.lineItems : [];
@@ -520,149 +516,94 @@ export function buildInvoiceHtml(inv: InvoiceData, company: CompanySettings = EM
   };
   const hasBank = !!(bank.name || bank.holder || bank.account || bank.ifsc || bank.upi);
 
-  const rowHtml = (idx: number): string => {
-    const item = rawLines[idx];
+  // Every line prints; a long table flows onto further pages and the browser repeats its header row.
+  const rows = rawLines.map((item, idx) => {
     const calc = t.lines[idx];
-    if (!item || !calc) {
-      return `
-        <tr>
-          <td style="text-align:center;color:transparent;">${idx + 1}</td>
-          <td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td>
-        </tr>`;
-    }
-    const discNote = calc.lineDiscount > 0
-      ? `<div style="font-size:5pt;color:#64748b;">Discount: -${esc(s)}${fmt(calc.lineDiscount)}</div>`
-      : "";
     const qtyNote = toNumber(item.qty, 1) !== 1
-      ? `<div style="font-size:5pt;color:#64748b;">${esc(item.qty)} x ${esc(s)}${fmt(toNumber(item.unitPrice))}</div>`
+      ? `<div class="muted">${esc(item.qty)} x ${esc(s)}${fmt(toNumber(item.unitPrice))}</div>`
+      : "";
+    const discNote = calc.lineDiscount > 0
+      ? `<div class="muted">Discount: -${esc(s)}${fmt(calc.lineDiscount)}</div>`
       : "";
     return `
-        <tr>
-          <td style="text-align:center;font-weight:bold;">${idx + 1}</td>
-          <td style="text-align:left;">${esc(item.description || "")}${qtyNote}${discNote}</td>
-          <td style="text-align:center;">${esc(item.hsnSac || "")}</td>
-          <td style="text-align:center;">${calc.taxPercent.toFixed(2)}</td>
-          <td style="text-align:right;">${fmt(calc.lineSubtotal)}</td>
-        </tr>`;
-  };
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${esc(item.description || "")}${qtyNote}${discNote}</td>
+            <td>${esc(item.hsnSac || "")}</td>
+            <td class="num">${calc.taxPercent.toFixed(2)}</td>
+            <td class="num">${fmt(calc.lineSubtotal)}</td>
+          </tr>`;
+  }).join("");
+  const totalRow = (label: string, value: string) => `<tr><td>${label}</td><td class="num">${value}</td></tr>`;
 
-  // Renders one half of a dual-side sheet (Original / Duplicate). `pageIdx` is the sheet number.
-  function renderHalf(copyTitle: string, pageIdx: number, pageCount: number): string {
-    const isLast = pageIdx === pageCount - 1;
-    const start = pageIdx * INVOICE_ROWS_PER_SHEET;
-    const rows = Array.from({ length: INVOICE_ROWS_PER_SHEET }, (_, i) => rowHtml(start + i)).join("");
-    const pageLabel = pageCount > 1 ? ` (Sheet ${pageIdx + 1} of ${pageCount})` : "";
+  function renderCopy(copyTitle: string): string {
     return `
-      <div class="invoice-half">
-        <div class="half-tag">${copyTitle}${pageLabel}</div>
-        ${INVOICE_HEADER_BANNER_BASE64 ? `<img src="${INVOICE_HEADER_BANNER_BASE64}" class="banner-img" alt="" />` : ""}
-
-        <div class="co-header">
-          ${logo ? `<img src="${esc(logo)}" class="co-logo" alt="" />` : ""}
-          <div class="co-name">${companyName ? esc(companyName) : `<span class="warn">Company name not set: Settings &gt; Company</span>`}</div>
-          ${companyAddr ? `<div class="co-addr">${companyAddr}</div>` : ""}
-          <div class="co-gst">${companyGstin ? `GSTIN/UIN: ${esc(companyGstin)}` : `<span class="warn">${esc(COMPANY_GSTIN_WARNING)}</span>`}${company.pan.trim() ? ` &nbsp;|&nbsp; PAN: ${esc(company.pan.trim())}` : ""}</div>
-        </div>
-
-        <div class="tax-invoice-bar">${bannerTitle}</div>
-
-        <table class="table-bordered meta-table">
-          <tr>
-            <td style="width: 50%;">Invoice No:- <strong>${esc(invNumber)}</strong></td>
-            <td style="width: 50%;">Date: <strong>${esc(formattedDate)}</strong></td>
-          </tr>
-        </table>
-
-        <table class="table-bordered parties-table">
-          <tr>
-            <td style="width: 50%;">
-              <div class="party-title">Bill To,</div>
-              <div class="party-name">${esc(clientName)}</div>
-              <div class="party-text">${clientAddress}</div>
-              <div class="party-text" style="margin-top:2px;">Place of Supply:- <strong>${esc(placeOfSupply || "—")}</strong></div>
-              <div class="party-text">GSTIN/UIN: <strong>${clientGstin ? esc(clientGstin) : "Unregistered"}</strong></div>
-            </td>
-            <td style="width: 50%;">
-              <div class="party-title">Ship To,</div>
-              <div class="party-name">${esc(clientName)}</div>
-              <div class="party-text">${clientAddress}</div>
-            </td>
-          </tr>
-        </table>
-
-        <table class="table-bordered items-table">
-          <thead>
-            <tr>
-              <th style="width: 6%;">S.No</th>
-              <th style="width: 48%;">Description</th>
-              <th style="width: 14%;">HSN/SAC</th>
-              <th style="width: 14%;">Tax Rate</th>
-              <th style="width: 18%;">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rows}
-          </tbody>
-        </table>
-
-        ${isLast ? `
-        <table class="table-bordered totals-section-table">
-          <tr>
-            <td style="width: 52%; vertical-align: top; padding: 3px;">
-              <div style="font-weight: 800; font-size: 6.5pt; color: #1a1a54; margin-bottom: 2px;">Bank Details</div>
-              ${hasBank ? `<div style="font-size: 5.6pt; line-height: 1.35; color: #1a1a54;">
-                ${bank.holder ? `<div>Account Name: <strong>${esc(bank.holder)}</strong></div>` : ""}
-                ${bank.name ? `<div>Bank Name: <strong>${esc(bank.name)}</strong></div>` : ""}
-                ${bank.account ? `<div>Account No:- <strong>${esc(bank.account)}</strong></div>` : ""}
-                ${bank.ifsc ? `<div>IFSC Code:- <strong>${esc(bank.ifsc)}</strong></div>` : ""}
-                ${bank.upi ? `<div>UPI: <strong>${esc(bank.upi)}</strong></div>` : ""}
-              </div>` : `<div class="warn" style="font-size: 5.6pt;">Bank details not set: Settings &gt; Company</div>`}
-            </td>
-            <td style="width: 48%; padding: 0; vertical-align: top;">
-              <table class="totals-table">
-                ${t.discount > 0 ? `<tr><td>Subtotal</td><td style="text-align:right;">${fmt(t.subtotal)}</td></tr>
-                <tr><td>Discount</td><td style="text-align:right;">-${fmt(t.discount)}</td></tr>` : ""}
-                <tr><td>Taxable</td><td style="text-align:right;">${fmt(t.taxable)}</td></tr>
-                <tr><td>CGST</td><td style="text-align:right;">${fmt(t.cgst)}</td></tr>
-                <tr><td>SGST</td><td style="text-align:right;">${fmt(t.sgst)}</td></tr>
-                <tr><td>IGST</td><td style="text-align:right;">${fmt(t.igst)}</td></tr>
-                <tr><td>Round Off.</td><td style="text-align:right;">${fmt(t.roundOff)}</td></tr>
-                <tr class="gross-row"><td>Gross Amount</td><td style="text-align:right;">${esc(s)}${fmt(t.total)}</td></tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-
-        <div class="words-box">
-          <strong>Amount in Words:-</strong> ${esc(words)}
-        </div>` : `
-        <div class="words-box" style="text-align:center;font-weight:700;">Continued on next sheet (${pageIdx + 1} of ${pageCount}): totals, bank details and amount in words are on the last sheet.</div>`}
-
-        ${INVOICE_STAMP_BASE64 ? `<div class="stamp-box">
-          <img src="${INVOICE_STAMP_BASE64}" class="stamp-img" alt="" />
-        </div>` : `<div class="stamp-box"></div>`}
-
-        <div class="footer-box">
-          <div class="thankyou-text">Thank you for choosing us.</div>
-          <div class="sig-container">
-            <div class="sig-line"></div>
-            <div class="sig-label">Authorized Signatory</div>
-          </div>
-        </div>
-
-        <div class="decl-text">
-          We declare that this invoice shows the actual price of the services described and that all particulars are true and correct.
-        </div>
+  <section class="invoice-page">
+    <header class="inv-head">
+      <div class="inv-issuer">
+        ${logo ? `<img src="${esc(logo)}" class="inv-logo" alt="" />` : ""}
+        <div class="inv-company">${companyName ? esc(companyName) : `<span class="warn">Company name not set: Settings &gt; Company</span>`}</div>
+        ${companyAddr ? `<div class="muted">${companyAddr}</div>` : ""}
+        <div>${companyGstin ? `GSTIN/UIN: ${esc(companyGstin)}` : `<span class="warn">${esc(COMPANY_GSTIN_WARNING)}</span>`}${company.pan.trim() ? ` &nbsp;|&nbsp; PAN: ${esc(company.pan.trim())}` : ""}</div>
       </div>
-    `;
-  }
+      <div class="inv-doc">
+        <div class="inv-title">${bannerTitle}</div>
+        <div class="inv-copy">${copyTitle}</div>
+        <div class="inv-meta">Invoice no: <strong>${esc(invNumber)}</strong><br />Date: <strong>${esc(formattedDate)}</strong></div>
+      </div>
+    </header>
 
-  const sheetCount = Math.max(1, Math.ceil(rawLines.length / INVOICE_ROWS_PER_SHEET));
-  const sheets = Array.from({ length: sheetCount }, (_, pageIdx) => `
-  <div class="sheet-wrapper">
-    ${renderHalf("Original for Recipient", pageIdx, sheetCount)}
-    ${renderHalf("Duplicate for Supplier", pageIdx, sheetCount)}
-  </div>`).join("");
+    <div class="inv-parties">
+      <div>
+        <div class="inv-label">Bill to</div>
+        <div class="inv-name">${esc(clientName)}</div>
+        <div>${clientAddress}</div>
+        <div>GSTIN/UIN: ${clientGstin ? esc(clientGstin) : "Unregistered"}</div>
+      </div>
+      <div>
+        <div class="inv-label">Ship to</div>
+        <div class="inv-name">${esc(clientName)}</div>
+        <div>${clientAddress}</div>
+        <div>Place of supply: ${esc(placeOfSupply || "—")}</div>
+      </div>
+    </div>
+
+    <table class="inv-items">
+      <thead>
+        <tr><th style="width:7%">#</th><th>Description</th><th style="width:15%">HSN/SAC</th><th class="num" style="width:12%">Tax %</th><th class="num" style="width:20%">Amount</th></tr>
+      </thead>
+      <tbody>${rows}
+      </tbody>
+    </table>
+
+    <div class="inv-summary">
+      <div class="inv-bank">
+        <div class="inv-label">Bank details</div>
+        ${hasBank ? [
+          bank.holder && `<div>Account name: ${esc(bank.holder)}</div>`,
+          bank.name && `<div>Bank: ${esc(bank.name)}</div>`,
+          bank.account && `<div>Account no: ${esc(bank.account)}</div>`,
+          bank.ifsc && `<div>IFSC: ${esc(bank.ifsc)}</div>`,
+          bank.upi && `<div>UPI: ${esc(bank.upi)}</div>`,
+        ].filter(Boolean).join("") : `<div class="warn">Bank details not set: Settings &gt; Company</div>`}
+      </div>
+      <table class="inv-totals">
+        ${t.discount > 0 ? totalRow("Subtotal", fmt(t.subtotal)) + totalRow("Discount", `-${fmt(t.discount)}`) : ""}
+        ${totalRow("Taxable value", fmt(t.taxable))}
+        ${interState ? totalRow("IGST", fmt(t.igst)) : totalRow("CGST", fmt(t.cgst)) + totalRow("SGST", fmt(t.sgst))}
+        ${t.roundOff !== 0 ? totalRow("Round off", fmt(t.roundOff)) : ""}
+        <tr class="grand"><td>Total</td><td class="num">${esc(s)}${fmt(t.total)}</td></tr>
+      </table>
+    </div>
+
+    <div class="inv-words">Amount in words: <strong>${esc(words)}</strong></div>
+
+    <footer class="inv-foot">
+      <div class="muted">We declare that this invoice shows the actual price of the goods or services described and that all particulars are true and correct.</div>
+      <div class="inv-sign">Authorised signatory</div>
+    </footer>
+  </section>`;
+  }
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -673,285 +614,54 @@ export function buildInvoiceHtml(inv: InvoiceData, company: CompanySettings = EM
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: #4a4a58;
-      color: #0c0836;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    @page {
-      size: A4 portrait;
-      margin: 3mm;
-    }
-    @media print {
-      body { background: #fff !important; }
-      .no-print { display: none !important; }
-      .sheet-wrapper {
-        margin: 0 !important;
-        box-shadow: none !important;
-        padding: 0 !important;
-      }
-    }
-    .no-print {
-      position: sticky;
-      top: 0;
-      z-index: 9999;
-      background: #1a1a54;
-      color: #fff;
-      padding: 10px 24px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
-    }
-    .print-btn {
-      background: #3451ff;
-      color: #fff;
-      border: none;
-      padding: 8px 18px;
-      font-weight: 700;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 13px;
-    }
-    .close-btn {
-      background: #475569;
-      color: #fff;
-      border: none;
-      padding: 8px 14px;
-      font-weight: 600;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 13px;
-    }
-    .sheet-wrapper {
-      max-width: 210mm;
-      min-height: 297mm;
-      margin: 12px auto;
+      font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 9.5pt;
+      line-height: 1.4;
+      color: #1f2937;
       background: #fff;
-      padding: 2.5mm;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.25);
-      display: flex;
-      flex-direction: row;
-      gap: 3mm;
-      justify-content: space-between;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
-    .invoice-half {
-      width: 49.3%;
-      border: 1.5px solid #1a1a54;
-      display: flex;
-      flex-direction: column;
-      position: relative;
-      background: #fff;
-      box-sizing: border-box;
-      padding: 1.5mm;
-    }
-    .half-tag {
-      font-size: 6.8pt;
-      font-style: italic;
-      text-align: right;
-      color: #1a1a54;
-      font-weight: 600;
-      margin-bottom: 1.5px;
-    }
-    .banner-img {
-      width: 100%;
-      height: auto;
-      display: block;
-      margin-bottom: 2px;
-    }
-    .co-header {
-      text-align: center;
-      margin-bottom: 2px;
-    }
-    .co-name {
-      font-size: 11.5pt;
-      font-weight: 900;
-      color: #1a1a54;
-      letter-spacing: 0.5px;
-      line-height: 1.1;
-    }
-    .co-sub {
-      font-size: 7.8pt;
-      font-weight: 700;
-      color: #432b85;
-      font-style: italic;
-      margin-top: 0.5px;
-    }
-    .co-addr {
-      font-size: 5.1pt;
-      color: #1a1a54;
-      line-height: 1.25;
-      margin-top: 1px;
-      padding: 0 2px;
-    }
-    .co-gst {
-      font-size: 6.8pt;
-      font-weight: 800;
-      color: #1a1a54;
-      margin-top: 1px;
-    }
-    .tax-invoice-bar {
-      background: #1a1a54;
-      color: #fff;
-      text-align: center;
-      font-weight: 800;
-      font-size: 7.8pt;
-      padding: 2.5px 0;
-      letter-spacing: 0.5px;
-      margin-top: 2px;
-    }
-    .table-bordered {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-    }
-    .table-bordered td, .table-bordered th {
-      border: 1px solid #1a1a54;
-      padding: 1.5px 3px;
-      font-size: 5.9pt;
-      vertical-align: top;
-      color: #0c0836;
-      word-break: break-word;
-    }
-    .meta-table {
-      margin-top: 0px;
-      background: #f7f7fd;
-    }
-    .meta-table td {
-      font-size: 6.4pt;
-      font-weight: 600;
-      padding: 2px 4px;
-    }
-    .party-title {
-      font-weight: 800;
-      color: #1a1a54;
-      font-size: 6.5pt;
-      margin-bottom: 1px;
-    }
-    .party-name {
-      font-weight: 800;
-      color: #000;
-      font-size: 6.8pt;
-      margin-bottom: 1px;
-    }
-    .party-text {
-      font-size: 5.6pt;
-      color: #1a1a54;
-      line-height: 1.25;
-    }
-    .items-table {
-      margin-top: 0;
-    }
-    .items-table thead th {
-      background: #1a1a54;
-      color: #fff;
-      font-weight: 700;
-      font-size: 6.2pt;
-      text-align: center;
-      padding: 2px;
-    }
-    .items-table tbody td {
-      height: 14.5px;
-      padding: 1px 3px;
-      font-size: 5.8pt;
-    }
-    .items-table tbody tr:nth-child(even) {
-      background: #fafafc;
-    }
-    .totals-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    .totals-table td {
-      border: none;
-      padding: 1px 3px;
-      font-size: 5.8pt;
-      color: #1a1a54;
-    }
-    .totals-table tr.gross-row td {
-      background: #1a1a54;
-      color: #fff;
-      font-weight: 900;
-      font-size: 6.8pt;
-      padding: 2px 3px;
-    }
-    .words-box {
-      border: 1px solid #1a1a54;
-      border-top: none;
-      padding: 2px 4px;
-      font-size: 5.6pt;
-      color: #1a1a54;
-      background: #fbfbfd;
-      min-height: 14px;
-    }
-    .stamp-box {
-      text-align: center;
-      margin-top: auto;
-      padding-top: 10px;
-      margin-bottom: 5px;
-    }
-    .stamp-img {
-      height: 64px;
-      width: 64px;
-      object-fit: contain;
-      display: inline-block;
-    }
-    .footer-box {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      padding: 3px 6px 1px 6px;
-    }
-    .thankyou-text {
-      font-family: Georgia, serif;
-      font-style: italic;
-      font-size: 7.5pt;
-      font-weight: bold;
-      color: #1a1a54;
-      padding-bottom: 2px;
-    }
-    .sig-container {
-      text-align: center;
-      width: 120px;
-    }
-    .sig-line {
-      border-top: 1px solid #1a1a54;
-      margin-bottom: 2px;
-      width: 100%;
-    }
-    .sig-label {
-      font-size: 6.2pt;
-      font-weight: 800;
-      color: #1a1a54;
-    }
-    .decl-text {
-      font-size: 4.6pt;
-      font-style: italic;
-      color: #3b3a62;
-      text-align: center;
-      margin-top: 2px;
-      line-height: 1.15;
-    }
-    .warn { color: #b91c1c; font-weight: 800; }
-    .co-logo { max-height: 34px; max-width: 90px; object-fit: contain; display: block; margin: 0 auto 2px; }
-    .sheet-wrapper + .sheet-wrapper { margin-top: 12px; }
-    @media print {
-      .sheet-wrapper {
-        min-height: 0 !important;
-        height: 289mm;
-        break-after: page;
-        page-break-after: always;
-      }
-      .sheet-wrapper:last-of-type { break-after: auto; page-break-after: auto; }
+    @page { size: A4 portrait; margin: 12mm; }
+    .invoice-page { max-width: 186mm; margin: 0 auto; break-after: page; page-break-after: always; }
+    .invoice-page:last-of-type { break-after: auto; page-break-after: auto; }
+    .inv-head { display: flex; justify-content: space-between; gap: 10mm; padding-bottom: 5mm; border-bottom: 2px solid #6D28D9; }
+    .inv-issuer { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .inv-logo { display: block; max-height: 14mm; max-width: 45mm; object-fit: contain; margin-bottom: 2mm; }
+    .inv-company { font-size: 14pt; font-weight: 700; line-height: 1.2; color: #111827; }
+    .inv-doc { text-align: right; }
+    .inv-title { font-size: 15pt; font-weight: 700; line-height: 1.2; color: #6D28D9; white-space: nowrap; }
+    .inv-copy, .muted { font-size: 8.5pt; color: #4b5563; }
+    .inv-meta { margin-top: 2mm; }
+    .inv-parties { display: flex; gap: 10mm; padding: 5mm 0; }
+    .inv-parties > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .inv-label { font-size: 8.5pt; font-weight: 600; color: #6D28D9; margin-bottom: 1mm; }
+    .inv-name { font-weight: 700; color: #111827; }
+    table { width: 100%; border-collapse: collapse; }
+    .inv-items th { font-size: 8.5pt; font-weight: 600; text-align: left; color: #374151; background: #f3f4f6; padding: 2mm; }
+    .inv-items td { padding: 2mm; border-bottom: 1px solid #e5e7eb; vertical-align: top; overflow-wrap: anywhere; }
+    .inv-items tr { break-inside: avoid; page-break-inside: avoid; }
+    .inv-items .num, .inv-totals .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .inv-summary { display: flex; justify-content: space-between; gap: 10mm; padding-top: 5mm; break-inside: avoid; page-break-inside: avoid; }
+    .inv-bank { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .inv-totals { width: 72mm; }
+    .inv-totals td { padding: 1mm 0; }
+    .inv-totals .grand td { padding-top: 2mm; border-top: 2px solid #6D28D9; font-size: 11.5pt; font-weight: 700; color: #111827; }
+    .inv-words { margin-top: 4mm; padding: 2.5mm 3mm; background: #f5f3ff; break-inside: avoid; page-break-inside: avoid; }
+    .inv-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 10mm; margin-top: 16mm; break-inside: avoid; page-break-inside: avoid; }
+    .inv-foot .muted { max-width: 100mm; }
+    .inv-sign { width: 55mm; padding-top: 1.5mm; border-top: 1px solid #6b7280; text-align: center; }
+    .warn { color: #b91c1c; font-weight: 700; }
+    @media screen {
+      body { background: #e5e7eb; padding: 16px; }
+      .invoice-page { max-width: 210mm; padding: 12mm; background: #fff; }
+      .invoice-page + .invoice-page { margin-top: 16px; }
     }
   </style>
 </head>
 <body>
-  <div class="no-print">
-    <div style="font-size: 14px; font-weight: 700;">Invoice #${esc(invNumber)}${sheetCount > 1 ? ` (${rawLines.length} items on ${sheetCount} sheets)` : ""}</div>
-  </div>
-  ${sheets}
+  ${renderCopy("Original for recipient")}
+  ${renderCopy("Duplicate for supplier")}
 </body>
 </html>`;
 }
@@ -1308,7 +1018,7 @@ export function buildPurchaseOrderHtml(po: PurchaseOrderPdfData, company: Compan
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
       <div></div>
       <div style="text-align:right">
-        <div style="font-size:24px;font-weight:900;color:#3451FF;letter-spacing:1px;line-height:1">PURCHASE ORDER</div>
+        <div style="font-size:24px;font-weight:900;color:#6D28D9;letter-spacing:1px;line-height:1">PURCHASE ORDER</div>
         <div style="font-size:14px;font-weight:700;font-family:monospace;color:#374151;margin-top:3px">${esc(po.number) || "—"}</div>
         <div style="margin-top:8px;font-size:11.5px;color:#64748b;line-height:1.45">
           <div><span style="font-weight:600;color:#334155">Order Date:</span> ${esc(formatDocDate(po.orderDate))}</div>
@@ -1320,7 +1030,7 @@ export function buildPurchaseOrderHtml(po: PurchaseOrderPdfData, company: Compan
 
     <!-- Vendor Section Box -->
     <div style="background:#f8fafc;border-radius:6px;border:1px solid #e2e8f0;padding:14px 18px;margin-bottom:22px">
-      <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:#3451FF;margin-bottom:6px">Vendor</div>
+      <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:#6D28D9;margin-bottom:6px">Vendor</div>
       <div style="font-size:14px;font-weight:700;color:#0f172a">${esc(po.vendorName) || "—"}</div>
       ${po.contactPerson ? `<div style="font-size:11.5px;color:#475569;margin-top:2px"><span style="font-weight:600">Contact Person:</span> ${esc(po.contactPerson)}</div>` : ""}
       ${po.vendorAddress ? `<div style="font-size:11.5px;color:#475569;margin-top:2px;line-height:1.4">${esc(po.vendorAddress)}${vendorAddrLine ? ", "+vendorAddrLine : ""}</div>` : ""}
@@ -1358,7 +1068,7 @@ export function buildPurchaseOrderHtml(po: PurchaseOrderPdfData, company: Compan
         ${discountRow}
         ${taxSummary}
         ${roundOffRow}
-        <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:800;border-top:2px solid #3451FF;border-bottom:2px solid #3451FF;padding:7px 0;margin-top:6px;color:#0f172a">
+        <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:800;border-top:2px solid #6D28D9;border-bottom:2px solid #6D28D9;padding:7px 0;margin-top:6px;color:#0f172a">
           <span>Grand Total (${esc(currency)})</span>
           <span class="font-mono">${s}${fmt(t.total)}</span>
         </div>

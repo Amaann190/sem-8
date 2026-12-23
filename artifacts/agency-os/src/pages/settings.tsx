@@ -529,8 +529,8 @@ export default function SettingsPage() {
                       <div className="flex items-center gap-4 p-4 rounded-xl border border-border bg-muted/20">
                         <CompanyLogo variant="sidebar" size={48} />
                         <div>
-                          <p className="text-sm font-semibold text-foreground">AGENCY OS Vector Mark</p>
-                          <p className="text-xs text-muted-foreground">Used across Navigation Sidebar, Quotations, Invoices & Login Screen</p>
+                          <p className="text-sm font-semibold text-foreground">Agency OS mark</p>
+                          <p className="text-xs text-muted-foreground">Shown in the sidebar and on the sign-in screen</p>
                         </div>
                       </div>
                     </div>

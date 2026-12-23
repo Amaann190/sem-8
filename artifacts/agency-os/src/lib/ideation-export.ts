@@ -213,17 +213,17 @@ export function exportMonthlyIdeationPdf(params: {
     @page { size: A4 landscape; margin: 12mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9px; color: #64748b; } }
     * { box-sizing: border-box; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     body { margin: 0; padding: 18px; color: #0f172a; font-size: 11px; }
-    .header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1a1a54; padding-bottom: 10px; margin-bottom: 14px; }
-    .brand { font-size: 18px; font-weight: 800; color: #1a1a54; }
+    .header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #4C1D95; padding-bottom: 10px; margin-bottom: 14px; }
+    .brand { font-size: 18px; font-weight: 800; color: #4C1D95; }
     .meta { text-align: right; font-size: 11px; color: #475569; }
     .summary-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 12px; }
     .kpi { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; background: #f8fafc; }
-    .kpi-val { font-size: 16px; font-weight: 700; color: #1a1a54; }
+    .kpi-val { font-size: 16px; font-weight: 700; color: #4C1D95; }
     .kpi-lbl { font-size: 9px; color: #64748b; text-transform: uppercase; }
     .pill { display: inline-block; padding: 3px 8px; border: 1px solid #cbd5e1; border-radius: 99px; font-size: 10px; margin-right: 6px; }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
     th, td { border: 1px solid #cbd5e1; padding: 6px; text-align: left; vertical-align: top; }
-    th { background: #1a1a54; color: #fff; font-size: 10px; text-transform: uppercase; }
+    th { background: #4C1D95; color: #fff; font-size: 10px; text-transform: uppercase; }
     .sub { font-size: 9.5px; color: #475569; margin-top: 2px; }
     a { color: #2563eb; text-decoration: underline; word-break: break-all; }
     @media print { .no-print { display: none; } }

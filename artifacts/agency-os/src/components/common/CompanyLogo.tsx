@@ -1,13 +1,9 @@
 import React, { useState } from "react";
-import { withBase } from "@/lib/api-fetch";
-
-// The bundled logo lives in `public/`, so it must follow the app's base path.
-const defaultLogoUrl = withBase("/logo.png");
 
 export interface CompanyLogoProps {
   /**
    * Layout variant:
-   * - "sidebar": Logo icon/badge + title "AGENCY OS" & subtitle "Agency OS"
+   * - "sidebar": Logo icon/badge + title and subtitle
    * - "login": Larger logo badge + title & subtitle centered
    * - "compact": Logo icon/badge only
    * - "full": Full logo graphic or mark + text inline
@@ -20,7 +16,7 @@ export interface CompanyLogoProps {
   /**
    * Optional custom logo URL (e.g. from settings).
    * If provided and valid, it will attempt to display.
-   * If it fails to load, it will fallback to the default logo automatically.
+   * Without one, or if it fails to load, the built-in Agency OS mark is shown.
    */
   logoUrl?: string;
   /**
@@ -28,7 +24,7 @@ export interface CompanyLogoProps {
    */
   showText?: boolean;
   /**
-   * Whether to show subtitle text (e.g. "Agency OS")
+   * Whether to show subtitle text
    */
   showSubtitle?: boolean;
   /**
@@ -49,78 +45,22 @@ export interface CompanyLogoProps {
   imgClassName?: string;
 }
 
-/**
- * High-performance vector SVG mark for AGENCY OS logo.
- * Guarantees zero-latency rendering, pixel precision, and no network dependencies.
- */
-export const AGENCYOSVectorLogo: React.FC<{ size?: number; className?: string }> = ({
-  size = 36,
-  className = "",
-}) => {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 512 512"
-      width={size}
-      height={size}
-      className={`shrink-0 select-none ${className}`}
-      style={{ width: `${size}px`, height: `${size}px` }}
-      aria-label="AGENCY OS Logo"
-    >
-      {/* Dark Purple Circle Background */}
-      <circle cx="256" cy="256" r="256" fill="#1D1037" />
-
-      {/* Content Container */}
-      <g transform="translate(48, 168)">
-        {/* Fast-forward Arrow 1 */}
-        <path
-          d="M 0 32 Q 0 20 12 20 L 48 20 Q 56 20 62 27 L 102 78 Q 108 85 102 92 L 62 143 Q 56 150 48 150 L 12 150 Q 0 150 0 138 Z"
-          fill="#FFFFFF"
-        />
-
-        {/* Fast-forward Arrow 2 */}
-        <path
-          d="M 68 32 Q 68 20 80 20 L 116 20 Q 124 20 130 27 L 170 78 Q 176 85 170 92 L 130 143 Q 124 150 116 150 L 80 150 Q 68 150 68 138 Z"
-          fill="#FFFFFF"
-        />
-
-        {/* Brand Text */}
-        <text
-          x="188"
-          y="72"
-          fill="#FFFFFF"
-          fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-          fontWeight="800"
-          fontSize="70"
-          letterSpacing="-1px"
-        >
-          Blink
-        </text>
-        <text
-          x="188"
-          y="140"
-          fill="#FFFFFF"
-          fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-          fontWeight="800"
-          fontSize="70"
-          letterSpacing="-1px"
-        >
-          Beyond
-        </text>
-        <text
-          x="328"
-          y="172"
-          fill="#FFFFFF"
-          fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-          fontWeight="500"
-          fontSize="26"
-        >
-          media.
-        </text>
-      </g>
-    </svg>
-  );
-};
+/** The Agency OS mark, drawn inline so it needs no network request. Same drawing as `public/logo.svg`. */
+export const AgencyOsMark: React.FC<{ size?: number; className?: string }> = ({ size = 36, className = "" }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 512 512"
+    className={`shrink-0 select-none ${className}`}
+    style={{ width: `${size}px`, height: `${size}px` }}
+    role="img"
+    aria-label="Agency OS logo"
+  >
+    <rect width="512" height="512" rx="112" fill="#6D28D9" />
+    <rect x="120" y="128" width="72" height="256" rx="24" fill="#FFFFFF" />
+    <rect x="220" y="128" width="72" height="176" rx="24" fill="#FFFFFF" fillOpacity="0.85" />
+    <rect x="320" y="128" width="72" height="112" rx="24" fill="#FFFFFF" fillOpacity="0.7" />
+  </svg>
+);
 
 export const CompanyLogo: React.FC<CompanyLogoProps> = ({
   variant = "sidebar",
@@ -128,8 +68,8 @@ export const CompanyLogo: React.FC<CompanyLogoProps> = ({
   logoUrl,
   showText = true,
   showSubtitle = true,
-  titleText = "AGENCY OS",
-  subtitleText = "Agency OS",
+  titleText = "Agency OS",
+  subtitleText = "Agency management",
   className = "",
   imgClassName = "",
 }) => {
@@ -140,18 +80,16 @@ export const CompanyLogo: React.FC<CompanyLogoProps> = ({
     size ??
     (variant === "login" ? 56 : variant === "sidebar" ? 36 : variant === "compact" ? 32 : 36);
 
-  // Primary image source
-  const primarySrc = logoUrl && logoUrl.trim().length > 0 ? logoUrl : defaultLogoUrl;
+  const primarySrc = logoUrl?.trim() ?? "";
 
   const handleImageError = () => {
     if (process.env.NODE_ENV === "development") {
-      console.warn(`[CompanyLogo] Failed to load logo from URL: "${primarySrc}". Falling back to vector logo.`);
+      console.warn(`[CompanyLogo] Failed to load logo from URL: "${primarySrc}". Falling back to the built-in mark.`);
     }
     setImgError(true);
   };
 
   const renderLogoMark = () => {
-    // If an external logoUrl was passed and hasn't errored out, or if using bundled image
     if (!imgError && primarySrc) {
       return (
         <div
@@ -169,8 +107,7 @@ export const CompanyLogo: React.FC<CompanyLogoProps> = ({
       );
     }
 
-    // Fail-safe Vector Render
-    return <AGENCYOSVectorLogo size={markSize} className={imgClassName} />;
+    return <AgencyOsMark size={markSize} className={imgClassName} />;
   };
 
   if (variant === "compact") {

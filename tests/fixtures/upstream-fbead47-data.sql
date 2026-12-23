@@ -63,4 +63,4 @@ INSERT INTO user_hidden_items (id, user_id, entity_type, entity_id) VALUES ('uh-
 --> statement-breakpoint
 INSERT INTO proposals (id, title, client_id, share_token) VALUES ('pr-1', 'Proposal without a token', 'c-1', NULL);
 --> statement-breakpoint
-INSERT INTO agency_settings (id, agency_name, gst_registration_state) VALUES ('default', 'Blink Beyond', 'Maharashtra');
+INSERT INTO agency_settings (id, agency_name, gst_registration_state) VALUES ('default', 'AGENCY OS', 'Maharashtra');

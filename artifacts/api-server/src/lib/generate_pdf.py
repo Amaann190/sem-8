@@ -20,7 +20,7 @@ def main():
             path=output_pdf,
             format="A4",
             print_background=True,
-            margin={"top": "3mm", "bottom": "3mm", "left": "3mm", "right": "3mm"}
+            margin={"top": "12mm", "bottom": "12mm", "left": "12mm", "right": "12mm"}
         )
         browser.close()
         

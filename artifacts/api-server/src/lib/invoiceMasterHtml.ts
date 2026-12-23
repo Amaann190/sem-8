@@ -1,37 +1,5 @@
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import type { CompanySettings } from "./companySettings";
 import { buildInvoiceRenderModel, COMPANY_GSTIN_WARNING } from "./invoiceRenderModel";
-
-const currentDir = typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
-
-// Template images never change while the server runs: read each one once (a sync read on every PDF/HTML request
-// blocks the event loop), including "not found".
-const templateImageCache = new Map<string, string>();
-
-function getTemplateImageBase64(imgName: string): string {
-  const cached = templateImageCache.get(imgName);
-  if (cached !== undefined) return cached;
-  const value = readTemplateImageBase64(imgName);
-  templateImageCache.set(imgName, value);
-  return value;
-}
-
-function readTemplateImageBase64(imgName: string): string {
-  const possiblePaths = [
-    path.resolve(currentDir, "../../templates", imgName),
-    path.resolve(currentDir, "../templates", imgName),
-    path.resolve(process.cwd(), "artifacts/api-server/templates", imgName),
-    path.resolve(process.cwd(), "artifacts/agency-os/public/images/invoice", imgName),
-  ];
-  for (const p of possiblePaths) {
-    if (fs.existsSync(p)) {
-      return `data:image/png;base64,${fs.readFileSync(p).toString("base64")}`;
-    }
-  }
-  return "";
-}
 
 function esc(str: unknown): string {
   if (str == null) return "";
@@ -108,12 +76,6 @@ function amountToWordsIndian(num: number): string {
 }
 
 export function generateInvoiceMasterHtml(inv: any, company: CompanySettings): string {
-  const bannerBase64 = getTemplateImageBase64("image1.png");
-  let stampBase64 = getTemplateImageBase64("image3.png");
-  if (!stampBase64) {
-    stampBase64 = getTemplateImageBase64("image2.png");
-  }
-
   // Everything below comes from the shared model: per-line tax, discount before tax, stored/recomputed totals,
   // issuer and bank details from the company settings only (no placeholders, no fallback client GSTIN).
   const model = buildInvoiceRenderModel(inv, company);
@@ -135,134 +97,84 @@ export function generateInvoiceMasterHtml(inv: any, company: CompanySettings): s
   const currencySymbol = model.currency === "INR" ? "&#8377;" : esc(model.currency) + " ";
   const words = model.currency === "INR" ? amountToWordsIndian(model.grossRounded) : "";
 
-  // One row per line item (the old 18-row cap hid lines that were still counted in the totals); at least 18 rows keep the layout.
-  const TOTAL_SLOTS = Math.max(18, t.lines.length);
-  const renderedRowsHtml = Array.from({ length: TOTAL_SLOTS }, (_, idx) => {
-    const item = t.lines[idx];
-    if (item) {
-      return `
-        <tr>
-          <td style="text-align:center;font-weight:bold;">${idx + 1}</td>
-          <td style="text-align:left;">${esc(item.description || "")}${item.lineDiscount > 0 ? `<div style="font-size:5.4pt;color:#555;">Discount: -${fmt(item.lineDiscount)}</div>` : ""}</td>
-          <td style="text-align:center;">${esc(item.hsnSac || "")}</td>
-          <td style="text-align:center;">${item.taxPercent.toFixed(2)}</td>
-          <td style="text-align:right;">${fmt(item.amount)}</td>
-        </tr>
-      `;
-    }
+  // One row per line item: a long table flows onto further pages and the browser repeats its header row.
+  const rows = t.lines.map((item, idx) => `
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${esc(item.description || "")}${item.lineDiscount > 0 ? `<div class="muted">Discount: -${fmt(item.lineDiscount)}</div>` : ""}</td>
+            <td>${esc(item.hsnSac || "")}</td>
+            <td class="num">${item.taxPercent.toFixed(2)}</td>
+            <td class="num">${fmt(item.amount)}</td>
+          </tr>`).join("");
+  const totalRow = (label: string, value: string) => `<tr><td>${label}</td><td class="num">${value}</td></tr>`;
+  const bankLines = [
+    co.bankAccountName && `<div>Account name: ${esc(co.bankAccountName)}</div>`,
+    co.bankName && `<div>Bank: ${esc(co.bankName)}</div>`,
+    co.bankAccountNumber && `<div>Account no: ${esc(co.bankAccountNumber)}</div>`,
+    co.ifsc && `<div>IFSC: ${esc(co.ifsc)}</div>`,
+    co.upiId && `<div>UPI: ${esc(co.upiId)}</div>`,
+  ].filter(Boolean).join("");
+
+  function renderCopy(copyTitle: string) {
     return `
-      <tr>
-        <td style="text-align:center;color:transparent;">${idx + 1}</td>
-        <td>&nbsp;</td>
-        <td>&nbsp;</td>
-        <td>&nbsp;</td>
-        <td>&nbsp;</td>
-      </tr>
-    `;
-  }).join("");
-
-  function renderHalf(copyTitle: string) {
-    return `
-      <div class="invoice-half">
-        <div class="half-tag">${copyTitle}</div>
-        ${bannerBase64 ? `<img src="${bannerBase64}" class="banner-img" alt="Header" />` : ""}
-
-        <div class="co-header">
-          <div class="co-name">${esc(co.legalName)}</div>
-          <div class="co-addr">${companyAddress}</div>
-          <div class="co-gst">${companyGstLine}</div>
-        </div>
-
-        <div class="tax-invoice-bar">${bannerTitle}</div>
-
-        <table class="table-bordered meta-table">
-          <tr>
-            <td style="width: 50%;">Invoice No:- <strong>${esc(invNumber)}</strong></td>
-            <td style="width: 50%;">Date: <strong>${esc(formattedDate)}</strong></td>
-          </tr>
-        </table>
-
-        <table class="table-bordered parties-table">
-          <tr>
-            <td style="width: 50%;">
-              <div class="party-title">Bill To,</div>
-              <div class="party-name">${esc(clientName)}</div>
-              <div class="party-text">${clientAddress}</div>
-              <div class="party-text" style="margin-top:2px;">Place of Supply:- <strong>${esc(placeOfSupply)}</strong></div>
-              <div class="party-text">GSTIN/UIN: <strong>${esc(clientGstin)}</strong></div>
-            </td>
-            <td style="width: 50%;">
-              <div class="party-title">Ship To,</div>
-              <div class="party-name">${esc(clientName)}</div>
-              <div class="party-text">${esc(inv.shippingAddress || model.clientAddress)}</div>
-            </td>
-          </tr>
-        </table>
-
-        <table class="table-bordered items-table">
-          <thead>
-            <tr>
-              <th style="width: 6%;">S.No</th>
-              <th style="width: 48%;">Description</th>
-              <th style="width: 14%;">HSN/SAC</th>
-              <th style="width: 14%;">Tax Rate</th>
-              <th style="width: 18%;">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${renderedRowsHtml}
-          </tbody>
-        </table>
-
-        <table class="table-bordered totals-section-table">
-          <tr>
-            <td style="width: 52%; vertical-align: top; padding: 3px;">
-              <div style="font-weight: 800; font-size: 6.5pt; color: #1a1a54; margin-bottom: 2px;">Bank Details</div>
-              <div style="font-size: 5.6pt; line-height: 1.35; color: #1a1a54;">
-                ${co.bankName ? `<div>Bank Name: <strong>${esc(co.bankName)}</strong></div>` : ""}
-                ${co.bankAccountName ? `<div>Account Name: <strong>${esc(co.bankAccountName)}</strong></div>` : ""}
-                ${co.bankAccountNumber ? `<div>Account No:- <strong>${esc(co.bankAccountNumber)}</strong></div>` : ""}
-                ${co.ifsc ? `<div>IFSC Code:- <strong>${esc(co.ifsc)}</strong></div>` : ""}
-                ${co.upiId ? `<div>UPI: <strong>${esc(co.upiId)}</strong></div>` : ""}
-                ${!co.bankName && !co.bankAccountNumber && !co.ifsc && !co.upiId ? `<div style="color:#b91c1c;">Bank details not set: Settings > Company</div>` : ""}
-              </div>
-            </td>
-            <td style="width: 48%; padding: 0; vertical-align: top;">
-              <table class="totals-table">
-                <tr><td>Amount</td><td style="text-align:right;">${fmt(t.subtotal)}</td></tr>
-                ${t.discountAmount > 0 ? `<tr><td>Discount</td><td style="text-align:right;">-${fmt(t.discountAmount)}</td></tr>` : ""}
-                <tr><td>Taxable</td><td style="text-align:right;">${fmt(t.taxable)}</td></tr>
-                <tr><td>CGST</td><td style="text-align:right;">${fmt(t.cgst)}</td></tr>
-                <tr><td>SGST</td><td style="text-align:right;">${fmt(t.sgst)}</td></tr>
-                <tr><td>IGST</td><td style="text-align:right;">${fmt(t.igst)}</td></tr>
-                <tr><td>Round Off.</td><td style="text-align:right;">${model.roundOff !== 0 ? fmt(model.roundOff) : "0.00"}</td></tr>
-                <tr class="gross-row"><td>Gross Amount</td><td style="text-align:right;">${currencySymbol}${fmt(model.grossRounded)}</td></tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-
-        <div class="words-box">
-          <strong>Amount in Words:-</strong> ${esc(words)}
-        </div>
-
-        <div class="stamp-box">
-          ${stampBase64 ? `<img src="${stampBase64}" class="stamp-img" alt="Certified Seal" />` : ""}
-        </div>
-
-        <div class="footer-box">
-          <div class="thankyou-text">Thank you for choosing us.</div>
-          <div class="sig-container">
-            <div class="sig-line"></div>
-            <div class="sig-label">Authorized Signatory</div>
-          </div>
-        </div>
-
-        <div class="decl-text">
-          We declare that this invoice shows the actual price of the goods/services described and that all particulars are true and correct.
-        </div>
+  <section class="invoice-page">
+    <header class="inv-head">
+      <div class="inv-issuer">
+        <div class="inv-company">${esc(co.legalName)}</div>
+        <div class="muted">${companyAddress}</div>
+        <div>${companyGstLine}</div>
       </div>
-    `;
+      <div class="inv-doc">
+        <div class="inv-title">${bannerTitle}</div>
+        <div class="inv-copy">${copyTitle}</div>
+        <div class="inv-meta">Invoice no: <strong>${esc(invNumber)}</strong><br />Date: <strong>${esc(formattedDate)}</strong></div>
+      </div>
+    </header>
+
+    <div class="inv-parties">
+      <div>
+        <div class="inv-label">Bill to</div>
+        <div class="inv-name">${esc(clientName)}</div>
+        <div>${clientAddress}</div>
+        <div>GSTIN/UIN: ${esc(clientGstin)}</div>
+      </div>
+      <div>
+        <div class="inv-label">Ship to</div>
+        <div class="inv-name">${esc(clientName)}</div>
+        <div>${esc(inv.shippingAddress || model.clientAddress)}</div>
+        <div>Place of supply: ${esc(placeOfSupply)}</div>
+      </div>
+    </div>
+
+    <table class="inv-items">
+      <thead>
+        <tr><th style="width:7%">#</th><th>Description</th><th style="width:15%">HSN/SAC</th><th class="num" style="width:12%">Tax %</th><th class="num" style="width:20%">Amount</th></tr>
+      </thead>
+      <tbody>${rows}
+      </tbody>
+    </table>
+
+    <div class="inv-summary">
+      <div class="inv-bank">
+        <div class="inv-label">Bank details</div>
+        ${bankLines || `<div class="warn">Bank details not set: Settings &gt; Company</div>`}
+      </div>
+      <table class="inv-totals">
+        ${t.discountAmount > 0 ? totalRow("Subtotal", fmt(t.subtotal)) + totalRow("Discount", `-${fmt(t.discountAmount)}`) : ""}
+        ${totalRow("Taxable value", fmt(t.taxable))}
+        ${isIGST ? totalRow("IGST", fmt(t.igst)) : totalRow("CGST", fmt(t.cgst)) + totalRow("SGST", fmt(t.sgst))}
+        ${model.roundOff !== 0 ? totalRow("Round off", fmt(model.roundOff)) : ""}
+        <tr class="grand"><td>Total</td><td class="num">${currencySymbol}${fmt(model.grossRounded)}</td></tr>
+      </table>
+    </div>
+
+    ${words ? `<div class="inv-words">Amount in words: <strong>${esc(words)}</strong></div>` : ""}
+
+    <footer class="inv-foot">
+      <div class="muted">We declare that this invoice shows the actual price of the goods or services described and that all particulars are true and correct.</div>
+      <div class="inv-sign">Authorised signatory</div>
+    </footer>
+  </section>`;
   }
 
   return `<!DOCTYPE html>
@@ -273,232 +185,54 @@ export function generateInvoiceMasterHtml(inv: any, company: CompanySettings): s
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 9.5pt;
+      line-height: 1.4;
+      color: #1f2937;
       background: #fff;
-      color: #0c0836;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
-    @page {
-      size: A4 portrait;
-      margin: 3mm;
-    }
-    .sheet-wrapper {
-      max-width: 210mm;
-      min-height: 297mm;
-      margin: 0 auto;
-      background: #fff;
-      padding: 1.5mm;
-      display: flex;
-      flex-direction: row;
-      gap: 3mm;
-      justify-content: space-between;
-      box-sizing: border-box;
-    }
-    .invoice-half {
-      width: 49.3%;
-      border: 1.5px solid #1a1a54;
-      display: flex;
-      flex-direction: column;
-      position: relative;
-      background: #fff;
-      box-sizing: border-box;
-      padding: 1.5mm;
-    }
-    .half-tag {
-      font-size: 6.8pt;
-      font-style: italic;
-      text-align: right;
-      color: #1a1a54;
-      font-weight: 600;
-      margin-bottom: 1.5px;
-    }
-    .banner-img {
-      width: 100%;
-      height: auto;
-      display: block;
-      margin-bottom: 2px;
-    }
-    .co-header {
-      text-align: center;
-      margin-bottom: 2px;
-    }
-    .co-name {
-      font-size: 11.5pt;
-      font-weight: 900;
-      color: #1a1a54;
-      letter-spacing: 0.5px;
-      line-height: 1.1;
-    }
-    .co-sub {
-      font-size: 7.8pt;
-      font-weight: 700;
-      color: #432b85;
-      font-style: italic;
-      margin-top: 0.5px;
-    }
-    .co-addr {
-      font-size: 5.1pt;
-      color: #1a1a54;
-      line-height: 1.25;
-      margin-top: 1px;
-      padding: 0 2px;
-    }
-    .co-gst {
-      font-size: 6.8pt;
-      font-weight: 800;
-      color: #1a1a54;
-      margin-top: 1px;
-    }
-    .tax-invoice-bar {
-      background: #1a1a54;
-      color: #fff;
-      text-align: center;
-      font-weight: 800;
-      font-size: 7.8pt;
-      padding: 2.5px 0;
-      letter-spacing: 0.5px;
-      margin-top: 2px;
-    }
-    .table-bordered {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-    }
-    .table-bordered td, .table-bordered th {
-      border: 1px solid #1a1a54;
-      padding: 1.5px 3px;
-      font-size: 5.9pt;
-      vertical-align: top;
-      color: #0c0836;
-      word-break: break-word;
-    }
-    .meta-table {
-      margin-top: 0px;
-      background: #f7f7fd;
-    }
-    .meta-table td {
-      font-size: 6.4pt;
-      font-weight: 600;
-      padding: 2px 4px;
-    }
-    .party-title {
-      font-weight: 800;
-      color: #1a1a54;
-      font-size: 6.5pt;
-      margin-bottom: 1px;
-    }
-    .party-name {
-      font-weight: 800;
-      color: #000;
-      font-size: 6.8pt;
-      margin-bottom: 1px;
-    }
-    .party-text {
-      font-size: 5.6pt;
-      color: #1a1a54;
-      line-height: 1.25;
-    }
-    .items-table {
-      margin-top: 0;
-    }
-    .items-table thead th {
-      background: #1a1a54;
-      color: #fff;
-      font-weight: 700;
-      font-size: 6.2pt;
-      text-align: center;
-      padding: 2px;
-    }
-    .items-table tbody td {
-      height: 14.5px;
-      padding: 1px 3px;
-      font-size: 5.8pt;
-    }
-    .items-table tbody tr:nth-child(even) {
-      background: #fafafc;
-    }
-    .totals-table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    .totals-table td {
-      border: none;
-      padding: 1px 3px;
-      font-size: 5.8pt;
-      color: #1a1a54;
-    }
-    .totals-table tr.gross-row td {
-      background: #1a1a54;
-      color: #fff;
-      font-weight: 900;
-      font-size: 6.8pt;
-      padding: 2px 3px;
-    }
-    .words-box {
-      border: 1px solid #1a1a54;
-      border-top: none;
-      padding: 2px 4px;
-      font-size: 5.6pt;
-      color: #1a1a54;
-      background: #fbfbfd;
-      min-height: 14px;
-    }
-    .stamp-box {
-      text-align: center;
-      margin-top: auto;
-      padding-top: 10px;
-      margin-bottom: 5px;
-    }
-    .stamp-img {
-      height: 64px;
-      width: 64px;
-      object-fit: contain;
-      display: inline-block;
-    }
-    .footer-box {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      padding: 3px 6px 1px 6px;
-    }
-    .thankyou-text {
-      font-family: Georgia, serif;
-      font-style: italic;
-      font-size: 7.5pt;
-      font-weight: bold;
-      color: #1a1a54;
-      padding-bottom: 2px;
-    }
-    .sig-container {
-      text-align: center;
-      width: 120px;
-    }
-    .sig-line {
-      border-top: 1px solid #1a1a54;
-      margin-bottom: 2px;
-      width: 100%;
-    }
-    .sig-label {
-      font-size: 6.2pt;
-      font-weight: 800;
-      color: #1a1a54;
-    }
-    .decl-text {
-      font-size: 4.6pt;
-      font-style: italic;
-      color: #3b3a62;
-      text-align: center;
-      margin-top: 2px;
-      line-height: 1.15;
+    @page { size: A4 portrait; margin: 12mm; }
+    .invoice-page { max-width: 186mm; margin: 0 auto; break-after: page; page-break-after: always; }
+    .invoice-page:last-of-type { break-after: auto; page-break-after: auto; }
+    .inv-head { display: flex; justify-content: space-between; gap: 10mm; padding-bottom: 5mm; border-bottom: 2px solid #6D28D9; }
+    .inv-issuer { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .inv-logo { display: block; max-height: 14mm; max-width: 45mm; object-fit: contain; margin-bottom: 2mm; }
+    .inv-company { font-size: 14pt; font-weight: 700; line-height: 1.2; color: #111827; }
+    .inv-doc { text-align: right; }
+    .inv-title { font-size: 15pt; font-weight: 700; line-height: 1.2; color: #6D28D9; white-space: nowrap; }
+    .inv-copy, .muted { font-size: 8.5pt; color: #4b5563; }
+    .inv-meta { margin-top: 2mm; }
+    .inv-parties { display: flex; gap: 10mm; padding: 5mm 0; }
+    .inv-parties > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .inv-label { font-size: 8.5pt; font-weight: 600; color: #6D28D9; margin-bottom: 1mm; }
+    .inv-name { font-weight: 700; color: #111827; }
+    table { width: 100%; border-collapse: collapse; }
+    .inv-items th { font-size: 8.5pt; font-weight: 600; text-align: left; color: #374151; background: #f3f4f6; padding: 2mm; }
+    .inv-items td { padding: 2mm; border-bottom: 1px solid #e5e7eb; vertical-align: top; overflow-wrap: anywhere; }
+    .inv-items tr { break-inside: avoid; page-break-inside: avoid; }
+    .inv-items .num, .inv-totals .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .inv-summary { display: flex; justify-content: space-between; gap: 10mm; padding-top: 5mm; break-inside: avoid; page-break-inside: avoid; }
+    .inv-bank { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .inv-totals { width: 72mm; }
+    .inv-totals td { padding: 1mm 0; }
+    .inv-totals .grand td { padding-top: 2mm; border-top: 2px solid #6D28D9; font-size: 11.5pt; font-weight: 700; color: #111827; }
+    .inv-words { margin-top: 4mm; padding: 2.5mm 3mm; background: #f5f3ff; break-inside: avoid; page-break-inside: avoid; }
+    .inv-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 10mm; margin-top: 16mm; break-inside: avoid; page-break-inside: avoid; }
+    .inv-foot .muted { max-width: 100mm; }
+    .inv-sign { width: 55mm; padding-top: 1.5mm; border-top: 1px solid #6b7280; text-align: center; }
+    .warn { color: #b91c1c; font-weight: 700; }
+    @media screen {
+      body { background: #e5e7eb; padding: 16px; }
+      .invoice-page { max-width: 210mm; padding: 12mm; background: #fff; }
+      .invoice-page + .invoice-page { margin-top: 16px; }
     }
   </style>
 </head>
 <body>
-  <div class="sheet-wrapper">
-    ${renderHalf("Original for Recipient")}
-    ${renderHalf("Duplicate for Supplier")}
-  </div>
+  ${renderCopy("Original for recipient")}
+  ${renderCopy("Duplicate for supplier")}
 </body>
 </html>`;
 }

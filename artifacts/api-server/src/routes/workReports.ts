@@ -1393,7 +1393,7 @@ router.get(
       justify-content: space-between;
       align-items: center;
       padding-bottom: 14px;
-      border-bottom: 2px solid #e0e7ff;
+      border-bottom: 2px solid #EDE9FE;
       box-shadow: 0 4px 6px -2px rgba(52, 81, 255, 0.12);
     }
 
@@ -1406,7 +1406,7 @@ router.get(
     .brand-title {
       font-size: 22px;
       font-weight: 900;
-      color: #3451FF;
+      color: #6D28D9;
       letter-spacing: -0.5px;
       line-height: 1;
     }
@@ -1441,7 +1441,7 @@ router.get(
 
     .footer-bar {
       width: 100%;
-      background: #3451FF;
+      background: #6D28D9;
       padding: 10px 16px;
       text-align: center;
       color: #ffffff;
@@ -1466,7 +1466,7 @@ router.get(
       transform: translate(-50%, -50%) rotate(-25deg);
       font-size: 78px;
       font-weight: 900;
-      color: #3451FF;
+      color: #6D28D9;
       opacity: 0.08;
       letter-spacing: 12px;
       z-index: 0;
@@ -1485,7 +1485,7 @@ router.get(
     }
 
     .items-table th {
-      background-color: #3451FF;
+      background-color: #6D28D9;
       color: #ffffff;
       padding: 9px 8px;
       font-size: 10px;
@@ -1518,7 +1518,7 @@ router.get(
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      color: #3451FF;
+      color: #6D28D9;
       margin-bottom: 8px;
     }
 
@@ -1528,7 +1528,7 @@ router.get(
       text-transform: uppercase;
       letter-spacing: 0.5px;
       color: #0f172a;
-      border-bottom: 2px solid #3451FF;
+      border-bottom: 2px solid #6D28D9;
       padding-bottom: 4px;
       margin-top: 22px;
       margin-bottom: 12px;
@@ -1566,7 +1566,7 @@ router.get(
     .stat-value {
       font-size: 16px;
       font-weight: 800;
-      color: #3451FF;
+      color: #6D28D9;
     }
 
     .stat-label {
@@ -1625,7 +1625,7 @@ router.get(
     }
 
     .btn-print {
-      background: #3451FF;
+      background: #6D28D9;
       color: #ffffff;
       border: none;
       padding: 10px 18px;
@@ -1685,7 +1685,7 @@ router.get(
               <!-- Document Title & Main Meta Header -->
               <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px">
                 <div>
-                  <div style="font-size:24px;font-weight:900;color:#3451FF;letter-spacing:1px;line-height:1">EMPLOYEE WORK REPORT</div>
+                  <div style="font-size:24px;font-weight:900;color:#6D28D9;letter-spacing:1px;line-height:1">EMPLOYEE WORK REPORT</div>
                   <div style="font-size:14px;font-weight:700;color:#0f172a;margin-top:4px">${esc(r.title)}</div>
                   <div style="font-size:11.5px;color:#64748b;margin-top:3px">
                     Reporting Period: <strong style="color:#334155">${esc(r.period)}</strong> (${esc(r.startDate || "N/A")} to ${esc(r.endDate || "N/A")})
@@ -1743,7 +1743,7 @@ router.get(
                   </div>
                   <div>
                     <span style="color:#64748b">Number of Clients:</span>
-                    <div style="font-weight:700;color:#3451FF;margin-top:2px">${clientCount}</div>
+                    <div style="font-weight:700;color:#6D28D9;margin-top:2px">${clientCount}</div>
                   </div>
                 </div>
               </div>
@@ -1776,7 +1776,7 @@ router.get(
                           <td style="color:#475569">${esc(p.clientName || "—")}</td>
                           <td style="color:#334155">${esc(p.taskDescription || "—")}</td>
                           <td style="text-align:right;font-weight:600">${Number(p.hoursSpent || 0)} hrs</td>
-                          <td style="text-align:center;font-weight:700;color:#3451FF">${Number(p.completionPercentage || 0)}%</td>
+                          <td style="text-align:center;font-weight:700;color:#6D28D9">${Number(p.completionPercentage || 0)}%</td>
                           <td style="text-align:center"><span class="badge ${stBadgeClass}">${esc(pStatus)}</span></td>
                           <td style="color:#64748b;font-size:10.5px">${esc(p.managerComment || p.remarks || "—")}</td>
                         </tr>`;
@@ -1796,7 +1796,7 @@ router.get(
                   </div>
                   <div>
                     <span style="color:#64748b">Logged Work Hours:</span>
-                    <div style="font-weight:700;color:#3451FF;margin-top:2px">${totalHours} Hours</div>
+                    <div style="font-weight:700;color:#6D28D9;margin-top:2px">${totalHours} Hours</div>
                   </div>
                   <div>
                     <span style="color:#64748b">Attendance Status:</span>

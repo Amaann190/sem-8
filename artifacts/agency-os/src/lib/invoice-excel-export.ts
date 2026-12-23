@@ -220,7 +220,7 @@ export async function exportInvoiceToExcel(inv: InvoiceData, company: CompanySet
   const head = ws.addRow(m.headers);
   head.eachCell((cell) => {
     cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A1A54" } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF6D28D9" } };
     cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
   });
   for (const r of m.rows) {
@@ -258,7 +258,7 @@ export async function exportInvoiceToExcel(inv: InvoiceData, company: CompanySet
 
 /**
  * Opens the printable invoice (Save as PDF). It is built on the client from the same
- * model as the Excel and CSV export, so a 40-line invoice prints all 40 lines over 3 sheets.
+ * model as the Excel and CSV export, so a 40-line invoice prints all 40 lines.
  */
 export async function exportInvoiceToPdf(inv: InvoiceData, company: CompanySettings = EMPTY_COMPANY): Promise<boolean> {
   return openPrintWindow(buildInvoiceHtml(inv, company), invoiceFilename(inv, "pdf").replace(/\.pdf$/, ""));

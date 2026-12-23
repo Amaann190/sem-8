@@ -157,11 +157,10 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
           <div>
             <div className="flex items-center gap-2">
               <span className="h-8 w-8 rounded-lg bg-primary text-primary-foreground font-black flex items-center justify-center text-sm">
-                BB
+                AO
               </span>
               <span className="font-bold text-lg tracking-tight font-heading">AGENCY OS</span>
             </div>
-            <p className="text-xs text-muted-foreground mt-1">Creative Production & Performance Growth Agency</p>
           </div>
           <Badge className="bg-primary/10 text-primary border-primary/20 text-xs px-3 py-1">
             Official Client Proposal

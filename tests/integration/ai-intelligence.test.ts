@@ -16,7 +16,7 @@ import { eq } from "drizzle-orm";
 import { getTestAdmin } from "../test-helper";
 import { signToken } from "../../artifacts/api-server/src/lib/jwt";
 
-describe("BlinkBeyond AI Intelligence & Production Manager Suite", () => {
+describe("Agency OS AI Intelligence & Production Manager Suite", () => {
   const createdClientIds: string[] = [];
   const createdUserIds: string[] = [];
   const createdBatchIds: string[] = [];

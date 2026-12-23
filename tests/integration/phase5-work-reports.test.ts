@@ -383,7 +383,7 @@ describe("Phase 5: work reports", () => {
         const res = await root.get(`/api/work-reports/${id}/pdf`);
         expect(res.status).toBe(200);
         expect(res.text).toContain("Phase Five Letterhead Co");
-        expect(res.text).not.toMatch(/BLINK BEYOND/i);
+        expect(res.text).not.toContain("AGENCY OS"); // the default agency name
       } finally {
         await root.put("/api/settings/company", original);
       }

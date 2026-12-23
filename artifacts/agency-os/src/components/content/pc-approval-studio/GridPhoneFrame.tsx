@@ -79,7 +79,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
             {/* Story Ring Avatar */}
             <div className="p-[2.5px] rounded-full bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 shrink-0">
               <div className="h-16 w-16 rounded-full bg-neutral-900 border-2 border-neutral-950 flex items-center justify-center font-bold text-white text-base">
-                {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "BB"}
+                {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "AO"}
               </div>
             </div>
 

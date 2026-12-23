@@ -97,7 +97,7 @@ export default function AiCommandCentrePage() {
     {
       role: "assistant",
       content:
-        'AGENCYOS AI COO ready. Try: "Prime Dental ka shoot complete ho gaya. 6 reels aur 15 photos hain. Editing assign kar do." or "Who is free tomorrow?"',
+        'AGENCYOS AI COO ready. Try: "Acme Dental ka shoot complete ho gaya. 6 reels aur 15 photos hain. Editing assign kar do." or "Who is free tomorrow?"',
     },
   ]);
   const [chatInput, setChatInput] = useState("");
@@ -350,7 +350,7 @@ export default function AiCommandCentrePage() {
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
-              placeholder='Ask AI COO (e.g. "Prime Dental ka shoot complete ho gaya, 6 reels aur 15 photos hain...")'
+              placeholder='Ask AI COO (e.g. "Acme Dental ka shoot complete ho gaya, 6 reels aur 15 photos hain...")'
               className="flex-1 px-3 py-2 rounded-lg border bg-background text-sm"
             />
             <button

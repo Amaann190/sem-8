@@ -214,7 +214,7 @@ export function PlayerPanel() {
           <div className="p-3 border-b flex items-center justify-between text-xs font-semibold">
             <div className="flex items-center gap-2">
               <div className="h-6 w-6 rounded-full bg-primary/20 flex items-center justify-center text-xs font-bold text-primary">
-                {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "BB"}
+                {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "AO"}
               </div>
               <span>{activePost.clientName || "AGENCYOS"}</span>
             </div>
@@ -273,7 +273,7 @@ export function PlayerPanel() {
           <div className="p-3 border-b flex items-center justify-between text-xs bg-muted/20">
             <div className="flex items-center gap-2">
               <div className="h-7 w-7 rounded-full bg-primary/20 flex items-center justify-center text-xs font-bold text-primary">
-                {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "BB"}
+                {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "AO"}
               </div>
               <div>
                 <span className="font-bold block leading-tight">{activePost.clientName || "AGENCYOS Client"}</span>
