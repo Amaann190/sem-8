@@ -1,20 +1,7 @@
 import { describe, it, expect } from "vitest";
 import request from "supertest";
 import app from "../../artifacts/api-server/src/app";
-import { signToken } from "../../artifacts/api-server/src/lib/jwt";
-import { db } from "@workspace/db";
-import { usersTable } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
-
-async function getCurrentAdminToken() {
-  const [admin] = await db
-    .select({ id: usersTable.id })
-    .from(usersTable)
-    .where(eq(usersTable.systemRole, "SUPER_ADMIN"))
-    .limit(1);
-  if (!admin) throw new Error("No SUPER_ADMIN account is available for authorization tests");
-  return signToken(admin.id);
-}
+import { getTestAdmin } from "../test-helper";
 
 describe("Authorization & Access Control Tests", () => {
   it("should return 401 Unauthorized when requesting protected endpoints without token", async () => {
@@ -31,7 +18,7 @@ describe("Authorization & Access Control Tests", () => {
   });
 
   it("should allow access when valid superadmin JWT token is provided", async () => {
-    const adminToken = await getCurrentAdminToken();
+    const { token: adminToken } = await getTestAdmin();
 
     const res = await request(app)
       .get("/api/users")
@@ -45,7 +32,7 @@ describe("Authorization & Access Control Tests", () => {
     const res = await request(app).get("/api/v1/users");
     expect(res.status).toBe(401);
 
-    const adminToken = await getCurrentAdminToken();
+    const { token: adminToken } = await getTestAdmin();
     const v1Res = await request(app)
       .get("/api/v1/users")
       .set("Authorization", `Bearer ${adminToken}`);

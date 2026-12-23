@@ -2,20 +2,14 @@ import { describe, expect, it } from "vitest";
 import request from "supertest";
 import { desc, eq } from "drizzle-orm";
 import app from "../../artifacts/api-server/src/app";
-import { signToken } from "../../artifacts/api-server/src/lib/jwt";
+import { getTestAdmin } from "../test-helper";
 import { db } from "@workspace/db";
 import { auditLogsTable, rolesTable, usersTable } from "@workspace/db/schema";
 
 describe("access audit trail integration", () => {
   it("records the actor, target, action, and access details for every account access change", async () => {
-    const [admin] = await db
-      .select({ id: usersTable.id })
-      .from(usersTable)
-      .where(eq(usersTable.systemRole, "SUPER_ADMIN"))
-      .limit(1);
-
-    expect(admin?.id, "A SUPER_ADMIN account is required for this verification").toBeTruthy();
-    const token = signToken(admin!.id);
+    const admin = await getTestAdmin();
+    const token = admin.token;
     const email = `audit-verification-${crypto.randomUUID()}@example.test`;
     const roleName = `AUDIT_REVIEWER_${crypto.randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`;
     let createdId: string | undefined;
@@ -35,7 +29,7 @@ describe("access audit trail integration", () => {
         .where(eq(auditLogsTable.targetUserName, `Role: ${roleName}`));
       expect(roleLogs).toEqual(expect.arrayContaining([
         expect.objectContaining({
-          adminUserId: admin!.id,
+          adminUserId: admin.id,
           action: "ROLE_CREATED",
           targetUserName: `Role: ${roleName}`,
         }),
@@ -99,7 +93,7 @@ describe("access audit trail integration", () => {
       ]));
 
       for (const log of logs) {
-        expect(log.adminUserId).toBe(admin!.id);
+        expect(log.adminUserId).toBe(admin.id);
         expect(log.targetUserId).toBe(auditTargetId);
         expect(log.targetUserName).toBe("Audit Verification User");
         expect(log.createdAt).toBeInstanceOf(Date);
