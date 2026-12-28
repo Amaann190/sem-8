@@ -44,7 +44,7 @@ export async function runScheduledDailyOpsTick(
       SET locked_by = ${INSTANCE_ID},
           locked_at = ${now},
           expires_at = ${lockExpiry}
-      WHERE (scheduler_locks.expires_at < ${now} OR scheduler_locks.locked_by = ${INSTANCE_ID})
+      WHERE scheduler_locks.expires_at < ${now}
         AND (scheduler_locks.last_run_key IS DISTINCT FROM ${todayStr})
     RETURNING lock_name, last_run_key
   `);
@@ -92,13 +92,16 @@ export async function runScheduledDailyOpsTick(
 }
 
 let schedulerInterval: NodeJS.Timeout | null = null;
+let tickRunning = false;
 
 export function startDailyOpsScheduler() {
   if (process.env.NODE_ENV === "test" || schedulerInterval) return;
   schedulerInterval = setInterval(() => {
-    runScheduledDailyOpsTick().catch((err) =>
-      logger.error({ err }, "[DailyOpsScheduler] Tick error")
-    );
+    if (tickRunning) return; // a slow delivery must not be overtaken by the next tick
+    tickRunning = true;
+    runScheduledDailyOpsTick()
+      .catch((err) => logger.error({ err }, "[DailyOpsScheduler] Tick error"))
+      .finally(() => { tickRunning = false; });
   }, 30_000);
   schedulerInterval.unref?.();
   logger.info("[DailyOpsScheduler] Started background 30s tick (default 19:00 Asia/Kolkata)");

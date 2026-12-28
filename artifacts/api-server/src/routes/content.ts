@@ -27,7 +27,9 @@ import {
   computeThreeDaysPrior,
   pickContentCalendarAssignee,
 } from "../services/contentAutoAssignService";
-import { APPROVABLE_FROM, assertApprovable, assertContentStatusChange } from "../lib/contentStages";
+import { setLinkedTaskStatus } from "../lib/contentTaskStatus";
+import { APPROVABLE_FROM, CONTENT_PLATFORMS, CONTENT_POST_TYPES, assertApprovable, assertContentStatusChange } from "../lib/contentStages";
+import { appendComment } from "../lib/contentComments";
 
 const router = Router();
 
@@ -51,6 +53,33 @@ export function isManagerOrAdmin(
   // Exact role matching (shared helper): substring matching would promote unrelated roles.
   const normalizedRole = String(userRole || "").trim().toUpperCase();
   return isManagerRole(systemRole) || normalizedRole === "ADMIN" || normalizedRole === "MANAGER";
+}
+
+/** Live posts: the creative is what went out, so it can no longer be swapped or sent back through the pipeline. */
+const LIVE_STATUSES = ["PUBLISHED", "POSTED", "COMPLETED"];
+
+const listOf = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
+
+/** Whether anyone (manager or client) has approved the post as it is now. */
+function wasApproved(post: { status?: string | null; approvalStatus?: string | null; internalApprovalStatus?: string | null; clientApprovalStatus?: string | null }) {
+  return (
+    post.internalApprovalStatus === "APPROVED" ||
+    post.approvalStatus === "APPROVED" ||
+    post.clientApprovalStatus === "APPROVED" ||
+    post.status === "ADMIN_APPROVED" ||
+    post.status === "SCHEDULED"
+  );
+}
+
+/** Field changes that withdraw an approval because what was approved has changed. */
+function approvalReset(post: { clientApprovalStatus?: string | null; finalUploadStatus?: string | null }) {
+  return {
+    internalApprovalStatus: "PENDING",
+    approvalStatus: "PENDING",
+    rejectionNote: null,
+    ...(post.clientApprovalStatus === "APPROVED" ? { clientApprovalStatus: "PENDING" } : {}),
+    ...(post.finalUploadStatus === "UPLOADED" ? { finalUploadStatus: "PENDING" } : {}),
+  };
 }
 
 // Fields that carry links and are rendered as href/src in the UI.
@@ -98,8 +127,8 @@ function sanitizeContentPost(body: any, isUpdate = false) {
     uuids: ["clientId"],
     textDates: ["scheduledAt", "shootDate", "taskDueDate"],
     enums: {
-      platform: ["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "TIKTOK", "YOUTUBE", "PINTEREST", "TWITTER"],
-      contentType: ["POST", "REEL", "STORY", "CAROUSEL", "VIDEO", "SHORTS"],
+      platform: CONTENT_PLATFORMS,
+      contentType: CONTENT_POST_TYPES,
       status: ["IDEA", "SCRIPTING", "SHOOTING", "DESIGNING", "PRODUCTION", "IN_REVIEW", "ADMIN_APPROVED", "SCHEDULED", "PUBLISHED", "SCHEDULING", "POSTED"],
       approvalStatus: ["PENDING", "APPROVED", "REJECTED", "NEEDS_CHANGES"],
       internalApprovalStatus: ["PENDING", "APPROVED", "CHANGES_REQUESTED", "REJECTED"],
@@ -294,6 +323,7 @@ router.post("/", requirePermission("content.create"), asyncHandler(async (req, r
   }
 
   // If assigneeId or role assignee is provided and no linkedTaskId exists, auto-create SOP task in Task Board
+  let notifyUserId: string | null = null;
   const effectiveAssignee = sanitized.assigneeId || sanitized.editorId || sanitized.videographerId || sanitized.ideationAssignedTo || sanitized.currentOwnerId;
   if (effectiveAssignee && effectiveAssignee !== "UNASSIGNED" && !sanitized.linkedTaskId) {
     try {
@@ -322,25 +352,26 @@ router.post("/", requirePermission("content.create"), asyncHandler(async (req, r
       }).returning();
 
       sanitized.linkedTaskId = task.id;
-
-      if (effectiveAssignee && effectiveAssignee !== (req as any).userId) {
-        NotificationService.createNotification({
-          userId: effectiveAssignee,
-          title: `📝 New Content Task Assigned: ${sanitized.title || "Social Media Post"}`,
-          message: `You were assigned to "${sanitized.title || "Content Post"}" on the Content Calendar.`,
-          type: "TASK",
-          priority: "MEDIUM",
-          referenceId: task.id,
-          referenceType: "CONTENT",
-          senderId: (req as any).userId,
-        }).catch(() => {});
-      }
+      if (effectiveAssignee !== (req as any).userId) notifyUserId = effectiveAssignee;
     } catch (err: any) {
       logger.warn({ err }, "Could not auto-create linked task for content post");
     }
   }
 
   const [row] = await db.insert(contentPostsTable).values(sanitized).returning();
+  if (notifyUserId) {
+    NotificationService.createNotification({
+      userId: notifyUserId,
+      title: `📝 New Content Task Assigned: ${row.title || "Social Media Post"}`,
+      message: `You were assigned to "${row.title || "Content Post"}" on the Content Calendar.`,
+      type: "TASK",
+      priority: "MEDIUM",
+      actionUrl: `/content?postId=${row.id}`,
+      referenceId: row.id,
+      referenceType: "CONTENT",
+      senderId: (req as any).userId,
+    }).catch(() => {});
+  }
   return res.status(201).json(row);
 }));
 
@@ -377,7 +408,7 @@ router.post("/batch-upload", requirePermission("content.create"), asyncHandler(a
       title: item.title || "Ready Upload Post",
       clientId: item.clientId || null,
       platform: item.platform || "INSTAGRAM",
-      contentType: item.contentType || (item.format === "CAROUSEL" ? "CAROUSEL" : "REEL"),
+      contentType: item.contentType || (["CAROUSEL", "POST", "STORY"].includes(item.format) ? item.format : "REEL"),
       format: item.format || "REEL",
       caption: item.caption || "",
       scheduledAt: item.scheduledAt || null,
@@ -481,6 +512,10 @@ router.post("/:id/handoff", requirePermission("content.edit"), asyncHandler(asyn
   const [post] = await db.select().from(contentPostsTable).where(eq(contentPostsTable.id, contentId));
   if (!post) throw createError("Content post not found", 404);
 
+  if (LIVE_STATUSES.includes(post.status ?? "") || post.status === "CANCELLED") {
+    throw createError(`A ${post.status} post cannot be sent back into production`, 409, "INVALID_TRANSITION", "status");
+  }
+
   const updates: any = {};
   const currentUserId = (req as any).userId;
 
@@ -552,12 +587,14 @@ router.post("/:id/handoff", requirePermission("content.edit"), asyncHandler(asyn
   } else if (action === "TO_IN_REVIEW") {
     // Stage 3 -> Stage 4: Editor sends finished deliverable for internal approval
     updates.status = "IN_REVIEW";
-    updates.internalApprovalStatus = "PENDING";
+    // A resubmission is a fresh review: earlier decisions no longer apply to what is being sent now.
+    Object.assign(updates, approvalReset(post), { needsRevision: "false" });
     updates.currentOwnerId = payload?.approverId || post.approverId || null;
 
     if (payload?.assetsLink || payload?.mediaFiles) {
       if (payload.assetsLink) updates.assetsLink = payload.assetsLink;
-      if (payload.mediaFiles) updates.mediaFiles = payload.mediaFiles;
+      updates.mediaFiles = payload.mediaFiles || [payload.assetsLink];
+      updates.mediaUrls = updates.mediaFiles;
       if (payload.coverImageUrl) updates.coverImageUrl = payload.coverImageUrl;
 
       const existingVersions = Array.isArray(post.assetVersions) ? [...(post.assetVersions as any[])] : [];
@@ -644,10 +681,9 @@ router.post("/:id/handoff", requirePermission("content.edit"), asyncHandler(asyn
       else if (updated.status === "IN_REVIEW") taskStatus = "IN_REVIEW";
       else if (["ADMIN_APPROVED", "SCHEDULED", "PUBLISHED"].includes(updated.status)) taskStatus = "COMPLETED";
 
-      await db.update(tasksTable).set({
-        status: taskStatus,
+      await setLinkedTaskStatus(updated.linkedTaskId, taskStatus, currentUserId, {
         assigneeId: updated.currentOwnerId || post.assigneeId,
-      }).where(eq(tasksTable.id, updated.linkedTaskId));
+      });
     } catch (tErr) {
       logger.warn({ tErr }, "Could not sync linked task on handoff");
     }
@@ -892,7 +928,21 @@ router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(a
 router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req, res) => {
   const contentId = req.params.id as string;
   if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
-  const { id: _id, createdAt: _ts, ...body } = req.body;
+  // Comments are added and removed one at a time (see /comments routes); a saved form never replaces the list.
+  const { id: _id, createdAt: _ts, comments: _comments, ...body } = req.body;
+
+  const [existing] = await db
+    .select()
+    .from(contentPostsTable)
+    .where(eq(contentPostsTable.id, contentId));
+
+  if (!existing) {
+    throw createError("Not found", 404);
+  }
+  // A value that is not changing is not re-validated (older rows hold types such as STATIC_POST or COMPLETED).
+  for (const key of ["contentType", "platform", "status"] as const) {
+    if (body[key] === existing[key]) delete body[key];
+  }
   const sanitized = sanitizeContentPost(body, true);
 
   const requesterSystemRole = (req as any).userSystemRole;
@@ -908,15 +958,6 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
     ) {
       throw createError("Forbidden: Content approval can only be done by a manager or administrator", 403);
     }
-  }
-
-  const [existing] = await db
-    .select()
-    .from(contentPostsTable)
-    .where(eq(contentPostsTable.id, contentId));
-
-  if (!existing) {
-    throw createError("Not found", 404);
   }
 
   // Approval-stamp and ownership fields are not editable by non-managers (set by the workflow endpoints).
@@ -989,13 +1030,59 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
     throw createError("Shoot Date cannot be earlier than today's date. Please select today or a future date.", 400);
   }
 
+  // The media lists the calendar and the client view read must follow a replaced or cleared asset link.
+  const assetChanged = sanitized.assetsLink !== undefined && (sanitized.assetsLink || null) !== (existing.assetsLink || null);
+  if (assetChanged) {
+    for (const key of ["mediaFiles", "mediaUrls"] as const) {
+      const current = listOf(existing[key]);
+      if (sanitized[key] === undefined && current.length === 1 && current[0] === existing.assetsLink) {
+        sanitized[key] = sanitized.assetsLink ? [sanitized.assetsLink] : [];
+      }
+    }
+    if (sanitized.coverImageUrl === undefined && existing.coverImageUrl && existing.coverImageUrl === existing.assetsLink) {
+      sanitized.coverImageUrl = null;
+    }
+  }
+  const creativeChanged =
+    assetChanged ||
+    (sanitized.mediaFiles !== undefined && JSON.stringify(listOf(sanitized.mediaFiles)) !== JSON.stringify(listOf(existing.mediaFiles)));
+  const captionRewritten =
+    sanitized.caption !== undefined && Boolean(existing.caption) && sanitized.caption !== existing.caption;
+  if (creativeChanged && LIVE_STATUSES.includes(existing.status ?? "")) {
+    throw createError("This post is already published, so its creative cannot be replaced", 409, "INVALID_STATE", "assetsLink");
+  }
+
   // Recompute 3-day-prior task deadline automatically when post date changes (unless explicitly set)
   if (
-    sanitized.scheduledAt !== undefined &&
+    sanitized.scheduledAt &&
     sanitized.scheduledAt !== existing.scheduledAt &&
     sanitized.taskDueDate === undefined
   ) {
     sanitized.taskDueDate = computeThreeDaysPrior(sanitized.scheduledAt);
+  }
+
+  // Removing the date unschedules the post.
+  if (sanitized.scheduledAt === null && (sanitized.status ?? existing.status) === "SCHEDULED") {
+    sanitized.status = "ADMIN_APPROVED";
+  }
+
+  // What was approved has changed: withdraw the approval and send the post back to review.
+  const approvalWithdrawn = (creativeChanged || captionRewritten) && wasApproved(existing) && !LIVE_STATUSES.includes(existing.status ?? "");
+  if (approvalWithdrawn) {
+    Object.assign(sanitized, approvalReset(existing));
+    if (["ADMIN_APPROVED", "SCHEDULED", "SCHEDULING"].includes(sanitized.status ?? existing.status ?? "")) {
+      sanitized.status = "IN_REVIEW";
+    }
+  }
+
+  // Marking a post published from the calendar counts as an employee-reported publication.
+  if (["PUBLISHED", "POSTED"].includes(sanitized.status ?? "") && existing.publishingStatus !== "PUBLISHED") {
+    Object.assign(sanitized, {
+      publishingStatus: "PUBLISHED",
+      verificationStatus: "EMPLOYEE_REPORTED",
+      publishedBy: (req as any).userId,
+      publishedAt: new Date(),
+    });
   }
 
   // Version tracking for Frame.io style proofing
@@ -1037,7 +1124,7 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
         ? sanitized.videographerId
         : (sanitized.ideationAssignedTo !== undefined
           ? sanitized.ideationAssignedTo
-          : sanitized.currentOwnerId)));
+          : sanitized.currentOwnerId || undefined)));
 
   const effectiveAssignee = (newAssigneeCandidate && newAssigneeCandidate !== "UNASSIGNED")
     ? newAssigneeCandidate
@@ -1081,7 +1168,8 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
           message: `You were assigned to "${postTitle}" on the Content Calendar.`,
           type: "TASK",
           priority: "MEDIUM",
-          referenceId: newTask.id,
+          actionUrl: `/content?postId=${contentId}`,
+          referenceId: contentId,
           referenceType: "CONTENT",
           senderId: (req as any).userId,
         }).catch(() => {});
@@ -1131,7 +1219,8 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
             message: `You were assigned to "${sanitized.title || existing.title || "Content Post"}" on the Content Calendar.`,
             type: "TASK",
             priority: "MEDIUM",
-            referenceId: targetTaskId,
+            actionUrl: `/content?postId=${contentId}`,
+            referenceId: contentId,
             referenceType: "CONTENT",
             senderId: (req as any).userId,
           }).catch(() => {});
@@ -1150,17 +1239,26 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
   if (targetTaskId && sanitized.status) {
     try {
       if (["IDEA", "NEEDS_CHANGES", "REVISION_REQUIRED"].includes(sanitized.status)) {
-        await db.update(tasksTable).set({ status: "TODO" }).where(eq(tasksTable.id, targetTaskId));
+        await setLinkedTaskStatus(targetTaskId, "TODO", (req as any).userId);
       } else if (["SCRIPTING", "DESIGNING", "PRODUCTION", "SHOOTING"].includes(sanitized.status)) {
-        await db.update(tasksTable).set({ status: "IN_PROGRESS" }).where(eq(tasksTable.id, targetTaskId));
+        await setLinkedTaskStatus(targetTaskId, "IN_PROGRESS", (req as any).userId);
       } else if (sanitized.status === "IN_REVIEW") {
-        await db.update(tasksTable).set({ status: "IN_REVIEW" }).where(eq(tasksTable.id, targetTaskId));
+        await setLinkedTaskStatus(targetTaskId, "IN_REVIEW", (req as any).userId);
       } else if (["ADMIN_APPROVED", "SCHEDULED", "PUBLISHED", "POSTED", "COMPLETED"].includes(sanitized.status)) {
-        await db.update(tasksTable).set({ status: "COMPLETED" }).where(eq(tasksTable.id, targetTaskId));
+        await setLinkedTaskStatus(targetTaskId, "COMPLETED", (req as any).userId);
       }
     } catch (syncErr) {
       logger.warn({ syncErr }, "Failed to sync content status to linked task");
     }
+  }
+
+  if (!Object.keys(sanitized).some((key) => key in contentPostsTable)) return res.json(existing);
+
+  if (approvalWithdrawn) {
+    await db
+      .update(creativeVersionsTable)
+      .set({ isInvalidated: true, approvalStatus: "INVALIDATED", invalidatedReason: "The creative was changed after approval" })
+      .where(eq(creativeVersionsTable.contentPostId, contentId));
   }
 
   const [row] = await db
@@ -1181,13 +1279,12 @@ router.post("/:id/comments/pin", requirePermission("content.edit"), asyncHandler
     throw createError("Comment text is required", 400);
   }
 
-  const [post] = await db.select().from(contentPostsTable).where(eq(contentPostsTable.id, contentId));
-  if (!post) throw createError("Content post not found", 404);
+  if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
 
-  const existingComments = Array.isArray(post.comments) ? [...(post.comments as any[])] : [];
   const newComment = {
     id: crypto.randomUUID(),
     userId: (req as any).userId,
+    authorName: (req as any).userName || "Team Member",
     comment,
     timestampSec: timestampSec !== undefined && timestampSec !== null ? Number(timestampSec) : null,
     frameCoordX: frameCoordX !== undefined && frameCoordX !== null ? Number(frameCoordX) : null,
@@ -1196,15 +1293,37 @@ router.post("/:id/comments/pin", requirePermission("content.edit"), asyncHandler
     createdAt: new Date().toISOString(),
   };
 
-  existingComments.push(newComment);
-
   const [updated] = await db
     .update(contentPostsTable)
-    .set({ comments: existingComments })
+    .set({ comments: appendComment(newComment) as any })
     .where(eq(contentPostsTable.id, contentId))
     .returning();
+  if (!updated) throw createError("Content post not found", 404);
 
   return res.status(201).json({ success: true, comment: newComment, post: updated });
+}));
+
+// Team comments can be removed by their author or a manager; the client's feedback stays on record.
+router.delete("/:id/comments/:commentId", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+  const contentId = req.params.id as string;
+  if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
+
+  const [post] = await db.select().from(contentPostsTable).where(eq(contentPostsTable.id, contentId));
+  if (!post) throw createError("Content post not found", 404);
+  const comments = listOf(post.comments) as any[];
+  const target = comments.find((c) => c.id === req.params.commentId);
+  if (!target) throw createError("Comment not found", 404);
+  if (target.userId === null) throw createError("Client comments cannot be removed", 403);
+  const isManager = isManagerOrAdmin((req as any).userSystemRole, Boolean((req as any).userIsDelegatedAdmin), (req as any).userRole);
+  if (!isManager && target.userId !== (req as any).userId) {
+    throw createError("Forbidden: You can only remove your own comments", 403);
+  }
+
+  await db
+    .update(contentPostsTable)
+    .set({ comments: comments.filter((c) => c !== target) as any })
+    .where(eq(contentPostsTable.id, contentId));
+  return res.status(204).send();
 }));
 
 // ─── DELETE /api/content/:id ──────────────────────────────────
@@ -1392,6 +1511,8 @@ router.post("/:id/approve", requirePermission("content.edit"), asyncHandler(asyn
       approvedAt: new Date(),
       internalApprovedBy: userId,
       internalApprovedAt: new Date(),
+      needsRevision: "false",
+      rejectionNote: null,
     } as any)
     .where(and(eq(contentPostsTable.id, contentId), inArray(contentPostsTable.status, [...APPROVABLE_FROM])))
     .returning();
@@ -1686,6 +1807,8 @@ router.post("/:id/versions", requirePermission("content.edit"), asyncHandler(asy
 
     const postUpdates: Record<string, unknown> = {
       assetsLink: String(fileUrl).trim(),
+      mediaFiles: [String(fileUrl).trim()],
+      mediaUrls: [String(fileUrl).trim()],
       version: sql`${contentPostsTable.version} + 1`,
     };
     if (wasApproved) {
@@ -1871,6 +1994,19 @@ router.post("/auto-assign-month", requirePermission("content.edit"), asyncHandle
   });
 
   return res.json(result);
+}));
+
+// ─── GET /api/content/:id (kept last so it does not shadow the named routes above) ──
+router.get("/:id", requirePermission("content.view"), asyncHandler(async (req, res) => {
+  const contentId = req.params.id as string;
+  if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
+  const [row] = await db
+    .select(CONTENT_COLUMNS)
+    .from(contentPostsTable)
+    .leftJoin(clientsTable, eq(contentPostsTable.clientId, clientsTable.id))
+    .where(and(eq(contentPostsTable.id, contentId), isNull(clientsTable.deletedAt)));
+  if (!row) throw createError("Content post not found", 404);
+  return res.json(row);
 }));
 
 export default router;

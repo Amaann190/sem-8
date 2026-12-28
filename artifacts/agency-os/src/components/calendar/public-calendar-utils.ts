@@ -20,6 +20,8 @@ export interface PublicPost {
   script?: string | null;
   rejectionNote?: string | null;
   needsRevision?: string | boolean | null;
+  /** True only while the post is waiting for the client's decision (the server enforces the same rule). */
+  canReview?: boolean;
 }
 
 export interface SharedCalendarData {

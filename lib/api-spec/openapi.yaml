@@ -2099,6 +2099,25 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
   /content-posts/{id}:
+    get:
+      operationId: getContentPost
+      tags:
+        - content
+      summary: One content post
+      description: Also mounted at /content. Needs content.view.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContentPost"
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
     patch:
       operationId: updateContentPost
       tags:
@@ -5090,6 +5109,23 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /content-posts/{id}/comments/{commentId}:
+    delete:
+      operationId: deleteContentComment
+      tags:
+        - content
+      summary: Remove a team comment from a post
+      description: Also mounted at /content. Needs content.edit. Only its author or a manager may remove it; the client's comments stay on record (403).
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: commentId, in: path, required: true, schema: {type: string}}
+      responses:
+        "204":
+          description: No content
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /content-posts/{id}/comments/pin:
     post:
       operationId: pinContentComment
@@ -5701,6 +5737,27 @@ paths:
         "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
         "409": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
         "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+  /ideation/access:
+    get:
+      operationId: getIdeationAccess
+      tags:
+        - ideation
+      summary: What the signed-in user may do in Ideation
+      description: Needs ideation.view.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  create: {type: boolean}
+                  edit: {type: boolean}
+                  approve: {type: boolean}
+                required: [create, edit, approve]
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /ideation/plans:
     get:
       operationId: listIdeationPlans
@@ -6507,6 +6564,12 @@ paths:
           in: query
           required: false
           description: "YYYY-MM-DD. Defaults to today (IST)."
+          schema:
+            type: string
+        - name: reportId
+          in: query
+          required: false
+          description: Fill from this report's owner instead of the signed-in user. 403 unless it is your own or you hold reports.approve.
           schema:
             type: string
       responses:
@@ -7545,6 +7608,26 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /ai/status:
+    get:
+      operationId: getAiStatus
+      tags:
+        - ai
+      summary: Whether AI writing help is set up
+      description: contexts lists the forms this user may ask AI to fill.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configured: {type: boolean}
+                  contexts: {type: array, items: {type: string}}
+                required: [configured, contexts]
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /ai/fill-form:
     post:
       operationId: aiFillForm
@@ -10832,6 +10915,11 @@ components:
     Task:
       type: object
       properties:
+        coAssigneeNames:
+          type: array
+          description: On the task list only.
+          items:
+            type: string
         id:
           type: string
         title:
@@ -12612,6 +12700,7 @@ components:
           type:
             - number
             - "null"
+          description: Every unpaid balance of an issued tax invoice. `overdue` is the part of it past its due date.
         overdue:
           type:
             - number
@@ -13853,6 +13942,11 @@ components:
     Expense:
       type: object
       properties:
+        billedInvoiceId:
+          type:
+            - string
+            - "null"
+          description: The client invoice this expense was charged on.
         id:
           type: string
         userId:
@@ -14925,6 +15019,10 @@ components:
     TodayAttendance:
       type: object
       properties:
+        canViewAll:
+          type: boolean
+        canMarkAbsent:
+          type: boolean
         checkedIn:
           type: boolean
         status:
@@ -15200,6 +15298,8 @@ components:
     LeaveBalance:
       type: object
       properties:
+        canApprove:
+          type: boolean
         id:
           type: string
         userId:
@@ -15344,6 +15444,8 @@ components:
     PayrollSummary:
       type: object
       properties:
+        canManage:
+          type: boolean
         month:
           type: string
         finalized:
@@ -16170,6 +16272,8 @@ components:
     ApprovalItem:
       type: object
       properties:
+        canDecide:
+          type: boolean
         requesterName:
           type: string
         approverName:

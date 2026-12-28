@@ -36,6 +36,13 @@
       "when": 1797452031898,
       "tag": "0004_stored_files_off_db",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798450032509,
+      "tag": "0005_expense_billed_invoice",
+      "breakpoints": true
     }
   ]
 }

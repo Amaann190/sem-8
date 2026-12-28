@@ -10,6 +10,33 @@ import { getEffectiveModules } from "../middleware/moduleAccess";
 import { isManagerRole } from "../middleware/auth";
 import { projectClientAlive, taskClientAlive } from "../lib/clientAlive";
 import { isTaskDone, isProjectCompleted, PROJECT_STALLED_STATUSES } from "../lib/statusConstants";
+import { addDays, istDate, monthIST, startOfDayIST, todayIST } from "../lib/ist";
+
+// Due dates are calendar days, so they are compared as IST days: work due today is never overdue.
+
+/** Whole days from `today` (YYYY-MM-DD) to the IST day of a due date; negative once it has passed. */
+export function daysUntilDue(due: Date | string, today: string): number {
+  return Math.round((Date.parse(istDate(due)) - Date.parse(today)) / 86_400_000);
+}
+
+/** Issued tax invoice with money still unpaid and its due day behind us (or marked Overdue by hand). */
+export function isInvoiceOverdue(
+  invoice: { status: string | null; invoiceType?: string | null; dueDate: string | null; total?: unknown },
+  paid: number,
+  today: string = todayIST(),
+): boolean {
+  if (invoice.invoiceType === "PROFORMA" || ["DRAFT", "PAID", "CANCELLED"].includes(invoice.status ?? "")) return false;
+  if (toMoney(invoice.total) - paid <= 0) return false;
+  return invoice.status === "OVERDUE" || (!!invoice.dueDate && String(invoice.dueDate).slice(0, 10) < today);
+}
+
+/** The next deadlines for a dashboard card: overdue ones never crowd out what is coming up. Input sorted by date. */
+export function pickDeadlines<T extends { overdue: boolean }>(items: T[], limit = 10): T[] {
+  const overdue = items.filter((i) => i.overdue);
+  const upcoming = items.filter((i) => !i.overdue);
+  const shown = overdue.slice(0, Math.max(limit / 2, limit - upcoming.length));
+  return [...shown, ...upcoming.slice(0, limit - shown.length)];
+}
 
 function toIso(val: any): string | null {
   if (!val) return null;
@@ -32,6 +59,7 @@ export async function getDashboardStatsService(userId: string) {
     .where(eq(usersTable.id, userId));
 
   const now = new Date();
+  const today = todayIST(now);
 
   if (user?.systemRole !== "SUPER_ADMIN") {
     const modules = getEffectiveModules(user?.allowedModules);
@@ -143,21 +171,13 @@ export async function getDashboardStatsService(userId: string) {
       (t) => isTaskDone(t.status)
     ).length;
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
+    const tasksDueTodayCount = activeEmployeeTasks.filter(
+      (t) => !isTaskDone(t.status) && t.dueDate && istDate(t.dueDate) === today,
+    ).length;
 
-    const tasksDueTodayCount = activeEmployeeTasks.filter((t) => {
-      if (isTaskDone(t.status) || !t.dueDate) return false;
-      const d = new Date(t.dueDate);
-      return d >= todayStart && d <= todayEnd;
-    }).length;
-
-    const overdueTasksCount = activeEmployeeTasks.filter((t) => {
-      if (isTaskDone(t.status) || !t.dueDate) return false;
-      return new Date(t.dueDate) < now;
-    }).length;
+    const overdueTasksCount = activeEmployeeTasks.filter(
+      (t) => !isTaskDone(t.status) && t.dueDate && istDate(t.dueDate) < today,
+    ).length;
 
     const projectsAssignedToMeCount = myProjects.length;
 
@@ -185,7 +205,7 @@ export async function getDashboardStatsService(userId: string) {
             title: t.title,
             date: iso,
             status: t.status,
-            overdue: new Date(t.dueDate) < now,
+            overdue: istDate(t.dueDate) < today,
             extraInfo: `Priority: ${t.priority}`,
           });
         }
@@ -200,7 +220,7 @@ export async function getDashboardStatsService(userId: string) {
           title: p.name,
           date: p.dueDate,
           status: p.status,
-          overdue: new Date(p.dueDate) < now,
+          overdue: istDate(p.dueDate) < today,
           extraInfo: `Status: ${p.status}`,
         });
       }
@@ -211,8 +231,9 @@ export async function getDashboardStatsService(userId: string) {
       .from(leaveRequestsTable)
       .where(eq(leaveRequestsTable.userId, userId)) : [];
 
+    // Only leave that is still ahead (or running) is a date worth showing.
     for (const lv of myLeaves) {
-      if (lv.startDate) {
+      if (lv.startDate && lv.status !== "REJECTED" && String(lv.endDate).slice(0, 10) >= today) {
         const startIso = toIso(lv.startDate);
         if (startIso) {
           upcomingDeadlines.push({
@@ -221,7 +242,7 @@ export async function getDashboardStatsService(userId: string) {
             title: `Personal Leave Request`,
             date: startIso,
             status: lv.status,
-            overdue: new Date(lv.startDate) < now && lv.status === "PENDING",
+            overdue: false,
             extraInfo: `${lv.type} (${lv.status})`,
           });
         }
@@ -245,10 +266,10 @@ export async function getDashboardStatsService(userId: string) {
       })
       .from(tasksTable)
       .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
-      .where(or(
+      .where(and(isNull(tasksTable.deletedAt), or(
         eq(tasksTable.assigneeId, userId),
         sql`${tasksTable.coAssignees}::text LIKE ${`%"${userId}"%`}`
-      ));
+      )));
 
     const approvedMyTasks = myTasksList.filter((t) =>
       t.approvalStatus === "APPROVED" || t.approvalStatus === "MODIFIED" || !t.approvalStatus
@@ -358,7 +379,7 @@ export async function getDashboardStatsService(userId: string) {
       assignedProjects: myProjectsWithCompletion,
       myTasks: formattedMyTasks,
       myTaskRequests: formattedTaskRequests,
-      upcomingDeadlines: upcomingDeadlines.slice(0, 10),
+      upcomingDeadlines: pickDeadlines(upcomingDeadlines),
     };
   }
 
@@ -381,12 +402,13 @@ export async function getDashboardStatsService(userId: string) {
     db.select().from(purchaseOrdersTable).where(isNull(purchaseOrdersTable.deletedAt)),
   ]);
 
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  // Months are IST months, whatever zone the server is in.
+  const thisMonth = monthIST(now);
+  const startOfMonth = startOfDayIST(`${thisMonth}-01`);
 
   // Revenue metrics: cash actually collected (payments table) on issued, non-cancelled tax invoices.
   // Outstanding is each issued invoice's total minus what has been paid against it. Proformas are not revenue.
-  const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const prevMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+  const prevMonthStart = startOfDayIST(`${monthIST(addDays(`${thisMonth}-01`, -1))}-01`);
   const paymentRows = await db.execute(sql`
     SELECT p.invoice_id, p.payment_date, p.amount + COALESCE(p.tds_amount, 0) AS amount
     FROM payments p JOIN invoices i ON i.id = p.invoice_id
@@ -402,14 +424,17 @@ export async function getDashboardStatsService(userId: string) {
     totalCollected = round2(totalCollected + amount);
     paidByInvoice.set(r.invoice_id, round2((paidByInvoice.get(r.invoice_id) ?? 0) + amount));
     if (when && when >= startOfMonth) monthlyRevenue = round2(monthlyRevenue + amount);
-    else if (when && when >= prevMonthStart && when <= prevMonthEnd) prevMonthRevenue = round2(prevMonthRevenue + amount);
+    else if (when && when >= prevMonthStart) prevMonthRevenue = round2(prevMonthRevenue + amount);
   }
 
   const outstanding = invoices
     .filter((i) => i.invoiceType !== "PROFORMA" && i.status !== "DRAFT" && i.status !== "CANCELLED")
     .reduce((sum, i) => round2(sum + Math.max(0, toMoney(i.total) - (paidByInvoice.get(i.id) ?? 0))), 0);
 
-  const quotationValue = quotations.reduce((sum, q) => sum + (q.total ?? 0), 0);
+  // "Waiting for client approval": sent and not yet turned into an invoice.
+  const quotationValue = quotations
+    .filter((q) => q.status === "SENT" && !q.convertedInvoiceId)
+    .reduce((sum, q) => round2(sum + (q.total ?? 0)), 0);
 
   const poTotal = purchaseOrders.length;
   const poPending = purchaseOrders.filter((p) => p.status === "PENDING" || p.status === "SUBMITTED" || p.status === "SENT" || p.status === "ORDERED").length;
@@ -425,24 +450,15 @@ export async function getDashboardStatsService(userId: string) {
   const runningProjects = projects.filter((p) => p.status === "IN_PROGRESS" || p.status === "PLANNING").length;
   const completedProjects = projects.filter((p) => isProjectCompleted(p.status)).length;
   const startedProjectsThisMonth = projects.filter((p) => p.createdAt && new Date(p.createdAt) >= startOfMonth).length;
-  const overdueProjects = projects.filter((p) => !isProjectCompleted(p.status) && p.dueDate && new Date(p.dueDate) < now).length;
+  const overdueProjects = projects.filter((p) => !isProjectCompleted(p.status) && p.dueDate && istDate(p.dueDate) < today).length;
 
   const totalTasks = tasks.length;
   const pendingTasks = tasks.filter((t) => t.status === "TODO").length;
   const inProgressTasks = tasks.filter((t) => t.status === "IN_PROGRESS").length;
   const completedTasks = tasks.filter((t) => isTaskDone(t.status)).length;
-  const overdueTasks = tasks.filter((t) => !isTaskDone(t.status) && t.dueDate && new Date(t.dueDate) < now).length;
+  const overdueTasks = tasks.filter((t) => !isTaskDone(t.status) && t.dueDate && istDate(t.dueDate) < today).length;
 
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date();
-  todayEnd.setHours(23, 59, 59, 999);
-
-  const tasksDueToday = tasks.filter((t) => {
-    if (isTaskDone(t.status) || !t.dueDate) return false;
-    const d = new Date(t.dueDate);
-    return d >= todayStart && d <= todayEnd;
-  }).length;
+  const tasksDueToday = tasks.filter((t) => !isTaskDone(t.status) && t.dueDate && istDate(t.dueDate) === today).length;
 
   // Project health analytics
   const projectTasksMap: Record<string, { total: number; incomplete: number }> = {};
@@ -475,13 +491,11 @@ export async function getDashboardStatsService(userId: string) {
       continue;
     }
 
-    const dueDate = p.dueDate ? new Date(p.dueDate) : null;
     const taskInfo = projectTasksMap[p.id] || { total: 0, incomplete: 0 };
     const hasIncompleteTasks = taskInfo.incomplete > 0;
 
-    if (dueDate) {
-      const diffTime = dueDate.getTime() - now.getTime();
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    if (p.dueDate) {
+      const diffDays = daysUntilDue(p.dueDate, today);
 
       if (diffDays < 0 || (diffDays <= 7 && hasIncompleteTasks)) {
         projectHealthAtRisk++;
@@ -494,12 +508,14 @@ export async function getDashboardStatsService(userId: string) {
   }
 
   // Invoices breakdown
+  const isOverdue = (i: (typeof invoices)[number]) => isInvoiceOverdue(i, paidByInvoice.get(i.id) ?? 0, today);
   const invoicesAnalytics = {
     total: invoices.length,
     draft: invoices.filter((i) => i.status === "DRAFT").length,
-    sent: invoices.filter((i) => i.status === "SENT").length,
+    // Overdue follows the due date and the unpaid balance, so those invoices are not counted as merely "sent".
+    sent: invoices.filter((i) => (i.status === "SENT" || i.status === "VIEWED") && !isOverdue(i)).length,
     paid: invoices.filter((i) => i.status === "PAID").length,
-    overdue: invoices.filter((i) => i.status === "OVERDUE").length,
+    overdue: invoices.filter(isOverdue).length,
     partiallyPaid: invoices.filter((i) => i.status === "PARTIALLY_PAID").length,
     cancelled: invoices.filter((i) => i.status === "CANCELLED").length,
     totalValue: invoices.reduce((sum, i) => sum + (i.total ?? 0), 0),
@@ -515,7 +531,7 @@ export async function getDashboardStatsService(userId: string) {
     rejected: quotations.filter((q) => q.status === "REJECTED" || q.status === "DECLINED").length,
     expired: quotations.filter((q) => q.status === "EXPIRED").length,
     converted: quotations.filter((q) => q.status === "CONVERTED" || Boolean(q.convertedInvoiceId)).length,
-    totalValue: quotationValue,
+    totalValue: quotations.reduce((sum, q) => round2(sum + (q.total ?? 0)), 0),
   };
 
   const purchaseOrderAnalytics = {
@@ -543,8 +559,9 @@ export async function getDashboardStatsService(userId: string) {
   let totalPipelineValue = 0;
   for (const l of leads) {
     const val = l.value ?? 0;
-    totalPipelineValue += val;
     const stageStr = ((l as any).stage ?? (l as any).status ?? "LEAD").toUpperCase();
+    // Won and lost deals are no longer "potential".
+    if (stageStr !== "WON" && stageStr !== "LOST") totalPipelineValue += val;
     if (pipelineStagesMap[stageStr]) {
       pipelineStagesMap[stageStr].value += val;
       pipelineStagesMap[stageStr].count++;
@@ -582,7 +599,7 @@ export async function getDashboardStatsService(userId: string) {
             title: p.name,
             date: d.toISOString(),
             status: p.status,
-            overdue: d < now,
+            overdue: istDate(d) < today,
             clientName: p.clientId ? clientNameById.get(p.clientId) ?? null : null,
             extraInfo: `Client: ${p.clientId ? clientNameById.get(p.clientId) ?? "Unknown client" : "Internal"}`,
           });
@@ -600,7 +617,7 @@ export async function getDashboardStatsService(userId: string) {
             title: t.title,
             date: d.toISOString(),
             status: t.status,
-            overdue: d < now,
+            overdue: istDate(d) < today,
             extraInfo: `Priority: ${t.priority}`,
           });
         }
@@ -608,7 +625,8 @@ export async function getDashboardStatsService(userId: string) {
     }
 
     for (const i of invoices) {
-      if (i.dueDate && i.status !== "PAID" && i.status !== "CANCELLED") {
+      const unpaid = toMoney(i.total) - (paidByInvoice.get(i.id) ?? 0) > 0;
+      if (i.dueDate && unpaid && i.invoiceType !== "PROFORMA" && !["DRAFT", "PAID", "CANCELLED"].includes(i.status ?? "")) {
         const d = new Date(i.dueDate);
         if (!isNaN(d.getTime())) {
           upcomingDeadlines.push({
@@ -617,7 +635,7 @@ export async function getDashboardStatsService(userId: string) {
             title: `Invoice #${i.number ?? i.id}`,
             date: d.toISOString(),
             status: i.status,
-            overdue: d < now,
+            overdue: isOverdue(i),
             extraInfo: `Amount: ₹${i.total ?? 0}`,
           });
         }
@@ -775,7 +793,7 @@ export async function getDashboardStatsService(userId: string) {
       tasksCompleted: tasksCompletedThisMonth,
       revenueCollected: monthlyRevenue,
     },
-    upcomingDeadlines: upcomingDeadlines.slice(0, 10),
+    upcomingDeadlines: pickDeadlines(upcomingDeadlines),
     quickInsights,
   };
 }

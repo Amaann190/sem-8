@@ -12,13 +12,14 @@ import {
   workflowOutboxTable,
   usersTable,
 } from "@workspace/db/schema";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requireAnyPermission, requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
-import { canViewAllClients, assertClientAccess } from "../lib/clientAccess";
+import { accessibleClientIds, canViewAllClients, assertClientAccess } from "../lib/clientAccess";
 import { addDays, istDate, monthIST, todayIST } from "../lib/ist";
+import { isTaskDone } from "../lib/statusConstants";
 
 const router = Router();
 
@@ -45,13 +46,13 @@ export interface AttentionAlert {
   dueDate?: string | null;
 }
 
-export async function computeDeliveryTruth(params: { month?: string; clientId?: string }) {
+export async function computeDeliveryTruth(params: { month?: string; clientId?: string; visibleClientIds?: string[] | null }) {
   const month = params.month && /^\d{4}-\d{2}$/.test(params.month)
     ? params.month
     : monthIST();
   const clientFilter = params.clientId && isValidUUID(params.clientId) ? params.clientId : null;
 
-  const [clients, projects, tasks, posts, ideas, refs, plans, outboxFailures, users] = await Promise.all([
+  const [allClients, allProjects, allTasks, allPosts, allIdeas, refs, allPlans, outboxFailures, users] = await Promise.all([
     db.select().from(clientsTable).where(isNull(clientsTable.deletedAt)),
     db.select().from(projectsTable).where(isNull(projectsTable.deletedAt)),
     db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
@@ -63,6 +64,17 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable),
   ]);
 
+  // null = every client. Otherwise everything below is limited to the caller's own clients.
+  const visible = params.visibleClientIds ? new Set(params.visibleClientIds) : null;
+  const seen = (id: string | null) => !visible || Boolean(id && visible.has(id));
+  const clients = allClients.filter((c) => seen(c.id));
+  const projects = allProjects.filter((p) => seen(p.clientId));
+  const visibleProjectIds = new Set(projects.map((p) => p.id));
+  const tasks = visible ? allTasks.filter((t) => t.projectId && visibleProjectIds.has(t.projectId)) : allTasks;
+  const posts = allPosts.filter((p) => seen(p.clientId));
+  const ideas = allIdeas.filter((i) => seen(i.clientId));
+  const plans = allPlans.filter((p) => seen(p.clientId));
+
   const userMap = new Map(users.map((u) => [u.id, u.name]));
   const clientMap = new Map(clients.map((c) => [c.id, c]));
   const refIdeaSet = new Set(refs.map((r) => r.ideaId));
@@ -72,8 +84,9 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
 
   const scopedPosts = posts.filter((p) => {
     if (clientFilter && p.clientId !== clientFilter) return false;
-    if (p.scheduledAt && !String(p.scheduledAt).startsWith(month)) return false;
-    return true;
+    // A post belongs to one month only: its post date, else the day it was published. Undated ones count in none.
+    const day = p.scheduledAt ? String(p.scheduledAt) : p.publishedAt ? istDate(p.publishedAt) : "";
+    return day.startsWith(month);
   });
 
   const scopedIdeas = ideas.filter((i) => {
@@ -89,11 +102,13 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
   const isCreativeApproved = (p: typeof scopedPosts[number]) =>
     p.internalApprovalStatus === "APPROVED" || p.approvalStatus === "APPROVED";
   const isUploaded = (p: typeof scopedPosts[number]) => p.finalUploadStatus === "UPLOADED";
-  const isPublished = (p: typeof scopedPosts[number]) => p.publishingStatus === "PUBLISHED";
+  // The calendar's "Mark Published" moves the status; the delivery lifecycle sets publishingStatus. Either counts.
+  const isPublished = (p: typeof scopedPosts[number]) =>
+    p.publishingStatus === "PUBLISHED" || ["PUBLISHED", "POSTED", "COMPLETED"].includes(p.status ?? "");
   const isVerified = (p: typeof scopedPosts[number]) => p.verificationStatus === "SYSTEM_VERIFIED";
 
   const approvedContent = nonCancelledPosts.filter(isCreativeApproved).length;
-  const approvedAwaitingUpload = nonCancelledPosts.filter((p) => isCreativeApproved(p) && !isUploaded(p)).length;
+  const approvedAwaitingUpload = nonCancelledPosts.filter((p) => isCreativeApproved(p) && !isUploaded(p) && !isPublished(p)).length;
   const uploadedAwaitingPublish = nonCancelledPosts.filter((p) => isUploaded(p) && !isPublished(p)).length;
   const publishedAndVerified = nonCancelledPosts.filter((p) => isPublished(p) && isVerified(p)).length;
   const scheduledOverdue = nonCancelledPosts.filter(
@@ -103,12 +118,15 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
   const pendingIdeation = scopedIdeas.filter((i) => ["DRAFT", "CHANGES_REQUESTED"].includes(i.status)).length;
   const pendingReviews =
     scopedIdeas.filter((i) => ["SUBMITTED_FOR_REVIEW", "UNDER_REVIEW", "RESUBMITTED"].includes(i.status)).length +
-    nonCancelledPosts.filter((p) => p.status === "IN_REVIEW" || p.internalApprovalStatus === "PENDING").length;
+    // internalApprovalStatus is PENDING from creation, so only the stage says a post is waiting for review.
+    nonCancelledPosts.filter((p) => p.status === "IN_REVIEW").length;
 
-  const overdueTasks = tasks.filter(
-    (t) => t.dueDate && istDate(t.dueDate) < todayStr && t.status !== "DONE" && t.status !== "CANCELLED",
-  ).length;
-  const blockedWork = tasks.filter((t) => t.status === "BLOCKED").length;
+  // When a client is selected, task numbers and alerts cover only that client's projects.
+  const clientProjectIds = new Set(projects.filter((p) => p.clientId === clientFilter).map((p) => p.id));
+  const scopedTasks = clientFilter ? tasks.filter((t) => t.projectId && clientProjectIds.has(t.projectId)) : tasks;
+  const isOpenTask = (t: typeof tasks[number]) => !isTaskDone(t.status) && t.status !== "CANCELLED";
+  const overdueTasks = scopedTasks.filter((t) => t.dueDate && istDate(t.dueDate) < todayStr && isOpenTask(t)).length;
+  const blockedWork = scopedTasks.filter((t) => t.status === "BLOCKED").length;
 
   // Total planned from monthly_content_plans or client deliverableQuotas
   let totalPlanned = 0;
@@ -127,7 +145,7 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     const owner = p.publisherId || p.editorId || p.assigneeId || p.currentOwnerId;
     const ownerName = owner ? (userMap.get(owner) ?? "Unassigned") : "Unassigned";
 
-    if (isCreativeApproved(p) && !isUploaded(p)) {
+    if (isCreativeApproved(p) && !isUploaded(p) && !isPublished(p)) {
       alerts.push({
         id: `att-upload-${p.id}`,
         category: "APPROVED_AWAITING_UPLOAD",
@@ -251,11 +269,8 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     }
   }
 
-  const clientProjectIds = new Set(projects.filter((p) => p.clientId === clientFilter).map((p) => p.id));
-  for (const t of tasks) {
-    // When a client is selected, only that client's tasks may raise alerts.
-    if (clientFilter && !(t.projectId && clientProjectIds.has(t.projectId))) continue;
-    if (!t.assigneeId && t.status !== "DONE" && t.status !== "CANCELLED") {
+  for (const t of scopedTasks) {
+    if (!t.assigneeId && isOpenTask(t)) {
       alerts.push({
         id: `att-unassigned-${t.id}`,
         category: "UNASSIGNED_TASKS",
@@ -272,7 +287,7 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
   }
 
   // Outbox failures are not tied to a client, so they only belong on the agency-wide view.
-  for (const fail of clientFilter ? [] : outboxFailures) {
+  for (const fail of clientFilter || visible ? [] : outboxFailures) {
     alerts.push({
       id: `att-fail-${fail.id}`,
       category: "FAILED_WORKFLOW_OPERATIONS",
@@ -338,7 +353,7 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
 
     let nextAction = "Editor/Designer must complete creative and submit for review.";
     let responsibleId = p.editorId || p.designerId || p.assigneeId || p.currentOwnerId;
-    if (creativeOk && !uploadedOk) {
+    if (creativeOk && !uploadedOk && !publishedOk) {
       nextAction = "Upload final approved asset.";
       responsibleId = p.publisherId || p.editorId || p.assigneeId;
     } else if (uploadedOk && !publishedOk) {
@@ -393,26 +408,30 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
 }
 
 // GET /api/delivery-truth/dashboard
-// Agency-wide views need all-client visibility; everyone else must ask for one client they can access.
-async function scopeToAccessibleClients(req: any, clientId?: string) {
+// A chosen client must be one the caller may see. Without one, the figures cover every client they may see.
+async function scopeToAccessibleClients(req: any, clientId?: string): Promise<string[] | null> {
   if (clientId && !isValidUUID(clientId)) throw createError("Invalid clientId format", 400);
-  if (canViewAllClients(req)) return;
-  if (!clientId) throw createError("clientId is required", 400);
-  await assertClientAccess(req, clientId);
+  if (clientId && !canViewAllClients(req)) await assertClientAccess(req, clientId);
+  return accessibleClientIds(req);
 }
 
 router.get("/dashboard", requireAnyPermission("reports.view", "content.view", "projects.view"), asyncHandler(async (req, res) => {
   const { month, clientId } = req.query as Record<string, string>;
-  await scopeToAccessibleClients(req, clientId);
-  const data = await computeDeliveryTruth({ month, clientId });
+  const visibleClientIds = await scopeToAccessibleClients(req, clientId);
+  const data = await computeDeliveryTruth({ month, clientId, visibleClientIds });
   return res.json(data);
 }));
 
 // GET /api/delivery-truth/snapshots
 router.get("/snapshots", requireAnyPermission("reports.view", "content.view"), asyncHandler(async (req, res) => {
   const { month, clientId } = req.query as Record<string, string>;
-  await scopeToAccessibleClients(req, clientId);
+  const visibleClientIds = await scopeToAccessibleClients(req, clientId);
   const conds = [];
+  // Agency-wide snapshots (no client) hold every client's figures, so they stay with all-client viewers.
+  if (visibleClientIds) {
+    if (visibleClientIds.length === 0) return res.json([]);
+    conds.push(inArray(monthlyDeliverySnapshotsTable.clientId, visibleClientIds));
+  }
   if (month) conds.push(eq(monthlyDeliverySnapshotsTable.month, month));
   if (clientId && isValidUUID(clientId)) conds.push(eq(monthlyDeliverySnapshotsTable.clientId, clientId));
 

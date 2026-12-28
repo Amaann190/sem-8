@@ -6,6 +6,10 @@ import { assertTransition, type TransitionTable } from "./stateMachine";
  * same rules on the client; this module is what the server checks, so a direct API call cannot skip them.
  */
 
+/** Platforms and types a calendar post may have (validated by the content routes and offered to the AI). */
+export const CONTENT_PLATFORMS = ["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "TIKTOK", "YOUTUBE", "PINTEREST", "TWITTER"];
+export const CONTENT_POST_TYPES = ["POST", "REEL", "STORY", "CAROUSEL", "VIDEO", "SHORTS"];
+
 /** Production stages before approval. */
 const PRE_APPROVAL = ["IDEA", "SCRIPTING", "SHOOTING", "DESIGNING", "PRODUCTION", "IN_REVIEW"] as const;
 

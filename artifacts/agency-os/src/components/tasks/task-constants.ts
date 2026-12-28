@@ -66,6 +66,11 @@ export function sortTasksByDueDate<T extends { dueDate?: string | null; startDat
   });
 }
 
+/** The Done column and lists: most recently finished (last changed) first. */
+export function sortCompletedTasks<T extends { updatedAt?: string | null }>(tasks: T[]): T[] {
+  return [...tasks].sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
+}
+
 export const TaskApprovalStatus = {
   PENDING: "PENDING",
   APPROVED: "APPROVED",

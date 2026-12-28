@@ -56,10 +56,11 @@ export function useReportForm(report: WorkReport) {
 }
 
 /**
- * "Auto-Fill from Tasks": reads the signed-in user's tasks and time logs for the report window and, when the
+ * "Auto-Fill from Tasks": reads the report owner's tasks and time logs for the report window and, when the
  * report has no project entries yet, adds one honest entry (counts and hours from the server, nothing invented).
  */
 export function useReportAutoFill(
+  reportId: string,
   formData: ReportFormData,
   setFormData: React.Dispatch<React.SetStateAction<ReportFormData>>,
 ) {
@@ -73,7 +74,7 @@ export function useReportAutoFill(
     }
     setIsAutoFilling(true);
     try {
-      const params = new URLSearchParams({ startDate: formData.startDate, endDate: formData.endDate });
+      const params = new URLSearchParams({ reportId, startDate: formData.startDate, endDate: formData.endDate });
       const data = await apiJson<AutoFillResponse>(`/api/work-reports/auto-fill?${params.toString()}`);
       const done = Number(data?.tasksCompletedCount) || 0;
       const active = Number(data?.tasksActiveCount) || 0;

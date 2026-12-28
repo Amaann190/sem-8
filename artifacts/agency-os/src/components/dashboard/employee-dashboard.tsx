@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { countReportsByStatus } from "@/components/reports/report-status";
 import { hasModuleAccess, isManagerOrAdminRole } from "@/lib/permissions";
+import { canOpenPath } from "@/lib/route-registry";
 import type { EmployeeStats } from "./dashboard-types";
 import { DeadlinesActivityRow } from "./employee/deadlines-activity-row";
 import { computeTaskStats } from "./employee/employee-task-stats";
@@ -35,11 +36,13 @@ export function EmployeeDashboard({
   const { user } = useAuth();
   const { actingTaskIds, updateStatus, approveTask, requestChanges } = useTaskReviewActions(refetchStats);
 
-  const canInvoices = hasModuleAccess(user, "invoices");
-  const canQuotations = hasModuleAccess(user, "quotations");
-  const canPurchaseOrders = hasModuleAccess(user, "purchaseOrders");
+  // Same rule as the sidebar and the pages themselves, so no tile leads to (or loads from) a refused page.
+  const canInvoices = canOpenPath(user, "/invoices");
+  const canQuotations = canOpenPath(user, "/quotations");
+  const canPurchaseOrders = canOpenPath(user, "/purchase-orders");
 
-  const { attendanceToday, myWorkReports, myLeaves, unreadNotifications, financeSummary, purchaseOrders, quotations } = useEmployeeDashboardData(user?.id, {
+  const { attendanceToday, myWorkReports, myLeaves, recentActivity, unreadNotifications, financeSummary, purchaseOrders, quotations } = useEmployeeDashboardData(user?.id, {
+    tasks: hasModuleAccess(user, "tasks"),
     invoices: canInvoices,
     quotations: canQuotations,
     purchaseOrders: canPurchaseOrders,
@@ -138,9 +141,9 @@ export function EmployeeDashboard({
         <ProgressCard stats={taskStats} inProgressCount={myTasks.filter((t) => t.status === "IN_PROGRESS").length} />
       </div>
 
-      <ProjectsCard projects={myProjects} navigate={navigate} />
+      {canOpenPath(user, "/employee/projects") && <ProjectsCard projects={myProjects} navigate={navigate} />}
 
-      <DeadlinesActivityRow deadlines={safeStats.upcomingDeadlines || []} activity={safeStats.recentActivity || []} />
+      <DeadlinesActivityRow deadlines={safeStats.upcomingDeadlines || []} activity={recentActivity.data ?? []} />
     </div>
   );
 }

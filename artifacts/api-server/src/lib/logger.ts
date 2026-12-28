@@ -1,6 +1,7 @@
 import pino from "pino";
 import fs from "fs";
 import path from "path";
+import { cleanLogErrors, serializeError } from "./logSafeError";
 
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -210,6 +211,9 @@ export const logger = pino(
   {
     level: process.env.LOG_LEVEL ?? "info",
     timestamp: pino.stdTimeFunctions.isoTime,
+    formatters: { log: cleanLogErrors },
+    // Runs after the formatter; pino's own version would rebuild the cleaned error and drop its type and cause.
+    serializers: { err: (err: unknown) => serializeError(err) },
     redact: {
       paths: [
         "password",

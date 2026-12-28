@@ -6,7 +6,8 @@ import { clientsTable, contentPostsTable, tasksTable, projectsTable } from "@wor
 import { eq } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { requirePermission } from "../middleware/auth";
+import { hasPermission, requireAnyPermission, requirePermission, type Permission } from "../middleware/auth";
+import { CONTENT_PLATFORMS, CONTENT_POST_TYPES } from "../lib/contentStages";
 import { assertClientAccess } from "../lib/clientAccess";
 import { logger } from "../lib/logger";
 
@@ -23,9 +24,28 @@ const aiLimiter = rateLimit({
   validate: { trustProxy: false },
 });
 
-// Every AI endpoint spends paid tokens and can read client brand data, so it needs a content permission.
-router.use(requirePermission("content.create"));
-router.use(aiLimiter);
+// Every AI endpoint spends paid tokens. Form filling needs the permission to create that form's record; anything that
+// reads client brand data or writes content needs content.create.
+const CONTEXT_PERMISSIONS: Record<string, Permission> = {
+  quotation: "quotations.create",
+  invoice: "invoices.create",
+  proposal: "proposals.create",
+  "purchase-order": "purchase_orders.create",
+  task: "tasks.create",
+  "content-post": "content.create",
+  client: "clients.create",
+  lead: "sales.create",
+};
+const anyFormPermission = requireAnyPermission(...Object.values(CONTEXT_PERMISSIONS));
+const contentAi = [requirePermission("content.create"), aiLimiter];
+
+/** Which forms this user can fill with AI, and whether an AI key is set up: the web app hides the button otherwise. */
+router.get("/status", anyFormPermission, asyncHandler(async (req, res) => {
+  res.json({
+    configured: Boolean(getAIClient()),
+    contexts: Object.keys(CONTEXT_PERMISSIONS).filter((c) => hasPermission(req, CONTEXT_PERMISSIONS[c])),
+  });
+}));
 
 const MAX_PROMPT_CHARS = 4000;
 function boundedText(value: unknown, name: string, max = MAX_PROMPT_CHARS): string {
@@ -208,10 +228,9 @@ Only include fields you can reasonably infer. Return valid JSON only.`,
   "content-post": {
     prompt: `You are an AI assistant for a social media content calendar tool. The user will describe a content post they need. Extract information and return a JSON object with these optional fields:
 - title (string): post name/title
-- platform (string): one of "INSTAGRAM", "FACEBOOK", "YOUTUBE", "LINKEDIN", "TWITTER", "TIKTOK", "PINTEREST"
-- contentType (string): one of "REEL", "STORY", "POST", "CAROUSEL", "VIDEO", "BLOG", "TWEET"
+- platform (string): one of ${CONTENT_PLATFORMS.map((p) => `"${p}"`).join(", ")}
+- contentType (string): one of ${CONTENT_POST_TYPES.map((t) => `"${t}"`).join(", ")}
 - caption (string): the full social media caption text — write it in an engaging, on-brand tone. No markdown, no hashtags unless asked.
-- status (string): one of "DRAFT", "SCHEDULED", "PUBLISHED", "APPROVED" — default DRAFT
 Only include fields you can reasonably infer. Return valid JSON only.`,
     schema: "content-post",
   },
@@ -281,6 +300,8 @@ Respond with a raw JSON object matching this schema exactly. Do not wrap in mark
 // Fill form with AI (used by WriteWithAI component for structured forms)
 router.post(
   "/fill-form",
+  anyFormPermission,
+  aiLimiter,
   asyncHandler(async (req, res) => {
     const { prompt, context, clientId } = req.body as { prompt?: string; context?: string; clientId?: string };
 
@@ -289,8 +310,13 @@ router.post(
       throw createError(`Unknown context. Must be one of: ${Object.keys(FILL_FORM_SCHEMAS).join(", ")}`, 400);
     }
 
+    if (!hasPermission(req, CONTEXT_PERMISSIONS[context])) {
+      throw createError(`Forbidden: Missing required permission ${CONTEXT_PERMISSIONS[context]}`, 403);
+    }
+
     let brandContext = "";
     if (clientId) {
+      if (!hasPermission(req, "content.create")) throw createError("Forbidden: Missing required permission content.create", 403);
       await assertClientAccess(req, clientId);
       const [client] = await db.select({ companyName: clientsTable.companyName, brandKit: clientsTable.brandKit }).from(clientsTable).where(eq(clientsTable.id, clientId));
       if (client?.brandKit) {
@@ -315,6 +341,7 @@ router.post(
 // Free-text generation (used by WriteWithAI for text expansion)
 router.post(
   "/generate",
+  ...contentAi,
   asyncHandler(async (req, res) => {
     const { prompt, context, existingText, clientId } = req.body as { prompt?: string; context?: string; existingText?: string; clientId?: string };
 
@@ -341,6 +368,7 @@ router.post(
 // Finance document generation (invoice / proposal / agreement) — used by Finance AI Copilot dialog
 router.post(
   "/generate-template",
+  ...contentAi,
   asyncHandler(async (req, res) => {
     const { type, prompt } = req.body as { type?: string; prompt?: string };
 
@@ -370,6 +398,7 @@ router.post(
 // Contract clause generation — used by Finance Agreement clause writer
 router.post(
   "/generate-clause",
+  ...contentAi,
   asyncHandler(async (req, res) => {
     const { prompt, existingContent } = req.body as { prompt?: string; existingContent?: string };
 
@@ -392,6 +421,7 @@ Output ONLY the markdown clause text. Do not write any conversational intro or o
 // 1-Click AI Monthly Calendar Autopilot: generates full month of posts tailored to client's brandKit and saves to DB
 router.post(
   "/generate-calendar",
+  ...contentAi,
   asyncHandler(async (req, res) => {
     const {
       clientId,

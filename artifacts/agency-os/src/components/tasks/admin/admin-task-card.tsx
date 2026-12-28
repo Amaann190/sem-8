@@ -219,8 +219,12 @@ export function AdminTaskCard({
               </div>
             )}
             {task.assigneeName && (
-              <p className="text-xs text-muted-foreground truncate max-w-20 font-medium" title={task.assigneeName}>
+              <p
+                className="text-xs text-muted-foreground truncate max-w-28 font-medium"
+                title={[task.assigneeName, ...(task.coAssigneeNames ?? [])].join(", ")}
+              >
                 {task.assigneeName}
+                {task.coAssigneeNames?.length ? ` +${task.coAssigneeNames.length}` : ""}
               </p>
             )}
           </div>

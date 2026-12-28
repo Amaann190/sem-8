@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { computeTotals, formatINR, isValidGstin, resolveInterState, toNumber } from "@/lib/money";
 import { todayIST } from "@/lib/ist";
 import { COMPANY_GSTIN_WARNING, type CompanySettings } from "@/hooks/use-company-settings";
-import { BLANK_LINE, GST_RATES, STATUS_CONFIG, statusOptions, type LineItem, type POFormData } from "./po-common";
+import { BLANK_LINE, GST_RATES, STATUS_CONFIG, statusOptions, type LineItem, type POFormData, type PoVendor } from "./po-common";
 
 function emptyForm(): POFormData {
   return { status: "DRAFT", orderDate: todayIST(), lineItems: [{ ...BLANK_LINE }] };
@@ -24,6 +24,7 @@ function formFromPo(po: PurchaseOrder): POFormData {
     number: po.number ?? "",
     status: po.status ?? "DRAFT",
     clientId: po.clientId ?? "",
+    vendorId: po.vendorId ?? "",
     orderDate: po.orderDate ?? "",
     deliveryDate: po.deliveryDate ?? "",
     vendorGstin: po.vendorGstin ?? "",
@@ -39,6 +40,8 @@ function formFromPo(po: PurchaseOrder): POFormData {
 export function PoFormView({
   editing,
   clients,
+  vendors,
+  initialVendorId,
   company,
   saving,
   onCancel,
@@ -46,24 +49,30 @@ export function PoFormView({
 }: {
   editing: PurchaseOrder | null;
   clients: Client[];
+  vendors: PoVendor[];
+  /** Preselected when the order was started from a vendor's card. */
+  initialVendorId?: string;
   company: CompanySettings;
   saving: boolean;
   onCancel: () => void;
   onSubmit: (body: PurchaseOrderInput) => void;
 }) {
   const { register, handleSubmit, control, watch, setValue } = useForm<POFormData>({
-    defaultValues: editing ? formFromPo(editing) : emptyForm(),
+    defaultValues: editing ? formFromPo(editing) : { ...emptyForm(), vendorId: initialVendorId ?? "" },
   });
   const { fields, append, remove } = useFieldArray({ control, name: "lineItems" });
   const watchedItems = watch("lineItems") ?? [];
   const watchedClientId = watch("clientId");
   const watchedVendorGstin = watch("vendorGstin") ?? "";
-  const formVendor = clients.find((c) => c.id === watchedClientId);
+  const watchedVendorId = watch("vendorId");
+  const vendor = vendors.find((v) => v.id === watchedVendorId);
+  const formVendor = vendor ?? clients.find((c) => c.id === watchedClientId);
   const interState = resolveInterState({
     companyStateCode: company.stateCode,
     companyState: company.state,
     companyGstin: company.gstin,
-    supplyState: formVendor?.state,
+    // As on the server: a typed GSTIN decides, else the chosen party's state or GSTIN.
+    supplyState: watchedVendorGstin ? undefined : formVendor?.state,
     supplyGstin: watchedVendorGstin || formVendor?.gstin,
   });
   const totals = computeTotals({ lines: watchedItems, interState });
@@ -102,6 +111,9 @@ export function PoFormView({
         taxPercent: toNumber(l.taxPercent), // 0 stays 0
       })),
       clientId: data.clientId || null,
+      vendorId: data.vendorId || null,
+      // The name shown on the order: the chosen vendor's, cleared when the vendor is taken off.
+      ...(vendor ? { vendorNameSnapshot: vendor.name } : editing?.vendorId && !data.vendorId ? { vendorNameSnapshot: null } : {}),
     };
     onSubmit(body);
   };
@@ -164,17 +176,27 @@ export function PoFormView({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Client / Vendor</Label>
-              <Controller control={control} name="clientId" render={({ field }) => (
-                <Select value={field.value ?? ""} onValueChange={field.onChange}>
-                  <SelectTrigger aria-label="Client / Vendor"><SelectValue placeholder="Select client or vendor" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="">No client</SelectItem>
-                    {clients.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )} />
+              <Select
+                value={watchedVendorId ? `v:${watchedVendorId}` : watchedClientId ? `c:${watchedClientId}` : ""}
+                onValueChange={(value: string) => {
+                  const [kind, id] = [value.slice(0, 1), value.slice(2)];
+                  setValue("vendorId", kind === "v" ? id : "");
+                  setValue("clientId", kind === "c" ? id : "");
+                  // The GSTIN belongs to the party, so it is replaced with the new one's.
+                  setValue("vendorGstin", (kind === "v" ? vendors.find((v) => v.id === id) : clients.find((c) => c.id === id))?.gstin ?? "");
+                }}
+              >
+                <SelectTrigger aria-label="Client / Vendor"><SelectValue placeholder="Select client or vendor" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">No client or vendor</SelectItem>
+                  {vendors.map((v) => (
+                    <SelectItem key={v.id} value={`v:${v.id}`}>{v.name} (vendor)</SelectItem>
+                  ))}
+                  {clients.map((c) => (
+                    <SelectItem key={c.id} value={`c:${c.id}`}>{c.companyName}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label>Company GSTIN (from Settings &gt; Company)</Label>

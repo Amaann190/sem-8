@@ -40,7 +40,7 @@ export function useContentPostMutations() {
 /** POST /content-posts/auto-assign-month for one month (and optionally one client). */
 export function useAutoAssignMonth() {
   const qc = useQueryClient();
-  return useMutation<{ assignedCount: number }, Error, { month: string; clientId?: string }>({
+  return useMutation<{ assignedCount: number; skippedCount?: number }, Error, { month: string; clientId?: string }>({
     mutationFn: (body) => apiJson("/api/content-posts/auto-assign-month", { method: "POST", body }),
     onSuccess: () => invalidateContentQueries(qc),
   });

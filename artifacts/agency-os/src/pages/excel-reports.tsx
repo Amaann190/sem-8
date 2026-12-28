@@ -1,6 +1,6 @@
 import { downloadBlob } from "@/lib/download";
 import { useAuth } from "@/App";
-import { canManageModule } from "@/lib/permissions";
+import { can } from "@/lib/finance-access";
 import {
   useListInvoices,
   useListQuotations,
@@ -37,6 +37,8 @@ function fmtDate(d: string | null | undefined) {
 
 type SheetDef = {
   name: string;
+  /** false = the account may not read this list, so it is neither requested nor shown. */
+  allowed?: boolean;
   icon: React.ReactNode;
   color: string;
   badgeClass: string;
@@ -152,21 +154,32 @@ function ExportCard({ sheet }: { sheet: SheetDef }) {
 
 export default function ExcelReportsPage() {
   const { user } = useAuth();
-  const canViewFinance = canManageModule(user, "finance");
-  const { data: invoices, isLoading: loadInv, isError: errInv, error: eInv, refetch: retryInv } = useListInvoices(undefined, { query: { enabled: canViewFinance } as any });
-  const { data: quotations, isLoading: loadQt, isError: errQt, error: eQt, refetch: retryQt } = useListQuotations({ query: { enabled: canViewFinance } as any });
-  const { data: purchaseOrders, isLoading: loadPO, isError: errPO, error: ePO, refetch: retryPO } = useListPurchaseOrders({ query: { enabled: canViewFinance } as any });
-  const { data: proposals, isLoading: loadProp, isError: errProp, error: eProp, refetch: retryProp } = useListProposals({ query: { enabled: canViewFinance } as any });
-  const { data: leads, isLoading: loadLeads, isError: errLeads, error: eLeads, refetch: retryLeads } = useListLeads({ query: { enabled: canManageModule(user, "sales") } as any });
+  // Each list is gated by the permission its endpoint asks for.
+  const allowed = {
+    invoices: can(user, "invoices.view"),
+    quotations: can(user, "quotations.view"),
+    purchaseOrders: can(user, "purchase_orders.view"),
+    proposals: ENABLE_PROPOSALS && can(user, "proposals.view"),
+    leads: can(user, "sales.view"),
+    clients: can(user, "clients.view"),
+    projects: can(user, "projects.view"),
+    tasks: can(user, "tasks.view"),
+  };
+  const { data: invoices, isLoading: loadInv, isError: errInv, error: eInv, refetch: retryInv } = useListInvoices(undefined, { query: { enabled: allowed.invoices } as any });
+  const { data: quotations, isLoading: loadQt, isError: errQt, error: eQt, refetch: retryQt } = useListQuotations({ query: { enabled: allowed.quotations } as any });
+  const { data: purchaseOrders, isLoading: loadPO, isError: errPO, error: ePO, refetch: retryPO } = useListPurchaseOrders({ query: { enabled: allowed.purchaseOrders } as any });
+  const { data: proposals, isLoading: loadProp, isError: errProp, error: eProp, refetch: retryProp } = useListProposals({ query: { enabled: allowed.proposals } as any });
+  const { data: leads, isLoading: loadLeads, isError: errLeads, error: eLeads, refetch: retryLeads } = useListLeads({ query: { enabled: allowed.leads } as any });
   const { data: clients, isLoading: loadClients, isError: errClients, error: eClients, refetch: retryClients } = useListClients(undefined, {
-    query: { enabled: canManageModule(user, "clients") } as any,
+    query: { enabled: allowed.clients } as any,
   });
-  const { data: projects, isLoading: loadProj, isError: errProj, error: eProj, refetch: retryProj } = useListProjects({ query: { enabled: canManageModule(user, "projects") } as any });
-  const { data: tasks, isLoading: loadTasks, isError: errTasks, error: eTasks, refetch: retryTasks } = useListTasks({ query: { enabled: canManageModule(user, "tasks") } as any });
+  const { data: projects, isLoading: loadProj, isError: errProj, error: eProj, refetch: retryProj } = useListProjects({ query: { enabled: allowed.projects } as any });
+  const { data: tasks, isLoading: loadTasks, isError: errTasks, error: eTasks, refetch: retryTasks } = useListTasks({ query: { enabled: allowed.tasks } as any });
 
-  const sheets: SheetDef[] = [
+  const allSheets: SheetDef[] = [
     {
       name: "Invoices",
+      allowed: allowed.invoices,
       icon: <Receipt className="h-4 w-4 text-blue-600" />,
       color: "bg-blue-50 dark:bg-blue-950/40",
       badgeClass: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
@@ -187,6 +200,7 @@ export default function ExcelReportsPage() {
     },
     {
       name: "Quotations",
+      allowed: allowed.quotations,
       icon: <FileText className="h-4 w-4 text-violet-600" />,
       color: "bg-violet-50 dark:bg-violet-950/40",
       badgeClass: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
@@ -206,6 +220,7 @@ export default function ExcelReportsPage() {
     },
     {
       name: "Purchase Orders",
+      allowed: allowed.purchaseOrders,
       icon: <ShoppingCart className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />,
       color: "bg-emerald-50 dark:bg-emerald-950/40",
       badgeClass: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
@@ -213,7 +228,7 @@ export default function ExcelReportsPage() {
       headers: ["PO #", "Vendor / Client", "Status", "Date", "Subtotal", "Tax", "Total", "Notes"],
       rows: (purchaseOrders ?? []).map((po: any) => [
         po.number ?? "-",
-        po.vendorName ?? po.client?.companyName ?? po.clientName ?? "-",
+        po.clientName ?? po.vendorNameSnapshot ?? "-",
         po.status ?? "-",
         fmtDate(po.orderDate ?? po.date ?? po.createdAt),
         po.subtotal ?? 0,
@@ -224,6 +239,7 @@ export default function ExcelReportsPage() {
     },
     ...(ENABLE_PROPOSALS ? [{
       name: "Proposals",
+      allowed: allowed.proposals,
       icon: <ClipboardList className="h-4 w-4 text-amber-700 dark:text-amber-400" />,
       color: "bg-amber-50 dark:bg-amber-950/40",
       badgeClass: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
@@ -239,6 +255,7 @@ export default function ExcelReportsPage() {
     }] : []),
     {
       name: "Leads & Sales",
+      allowed: allowed.leads,
       icon: <TrendingUp className="h-4 w-4 text-pink-600" />,
       color: "bg-pink-50 dark:bg-pink-950/40",
       badgeClass: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300",
@@ -256,6 +273,7 @@ export default function ExcelReportsPage() {
     },
     {
       name: "Clients",
+      allowed: allowed.clients,
       icon: <Users className="h-4 w-4 text-indigo-600" />,
       color: "bg-indigo-50 dark:bg-indigo-950/40",
       badgeClass: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
@@ -273,6 +291,7 @@ export default function ExcelReportsPage() {
     },
     {
       name: "Projects",
+      allowed: allowed.projects,
       icon: <FolderKanban className="h-4 w-4 text-cyan-700 dark:text-cyan-400" />,
       color: "bg-cyan-50 dark:bg-cyan-950/40",
       badgeClass: "bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300",
@@ -290,6 +309,7 @@ export default function ExcelReportsPage() {
     },
     {
       name: "Tasks",
+      allowed: allowed.tasks,
       icon: <CheckSquare className="h-4 w-4 text-rose-700 dark:text-rose-400" />,
       color: "bg-rose-50 dark:bg-rose-950/40",
       badgeClass: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
@@ -307,6 +327,7 @@ export default function ExcelReportsPage() {
     },
   ];
 
+  const sheets = allSheets.filter((s) => s.allowed);
   const allLoading = sheets.some((s) => s.loading);
   const totalRecords = sheets.reduce((sum, s) => sum + s.rows.length, 0);
   const nonEmptySheets = sheets.filter((s) => s.rows.length > 0 && !s.failed);

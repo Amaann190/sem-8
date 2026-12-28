@@ -59,12 +59,11 @@ export function hasExplicitModuleAccess(allowedModules: unknown, module: string)
   return holdsViaAlias(expandModuleAliases(explicit), module);
 }
 
-/** Finance and its sub-modules grant each other; old and new spellings of a module are equivalent. */
+/** Finance covers its sub-modules (not the other way round, as on the server); old and new spellings of a module are equivalent. */
 function holdsViaAlias(modules: readonly string[], module: string): boolean {
   const target = normalizeModuleKey(module);
   const set = new Set(modules.map(normalizeModuleKey));
   if (set.has(target)) return true;
-  if (target === "finance") return FINANCE_SUBMODULES.some((sub) => set.has(sub));
   if ((FINANCE_SUBMODULES as readonly string[]).includes(target)) return set.has("finance");
   return false;
 }

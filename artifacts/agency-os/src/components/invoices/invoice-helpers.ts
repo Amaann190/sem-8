@@ -1,3 +1,4 @@
+import { todayIST } from "@/lib/ist";
 export { amountInWords as amountToWords, currencySymbol as sym } from "@/lib/money";
 
 export const CURRENCY_SYMBOL: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
@@ -34,11 +35,23 @@ export interface BuilderForm {
  */
 export function cancelBlockedReason(inv: { status?: string | null; paymentStatus?: string | null; paidAmount?: unknown }): string | null {
   if (inv.status === "DRAFT" || inv.status === "CANCELLED") return null;
-  const paid = Number(inv.paidAmount);
-  const hasPayments = (Number.isFinite(paid) && paid > 0)
-    || inv.status === "PAID"
-    || inv.paymentStatus === "PAID"
-    || inv.paymentStatus === "PARTIALLY_PAID"
-    || inv.paymentStatus === "PARTIAL";
+  // The recorded money decides when it is known: a "Partially Paid" label with no payment does not block.
+  const paid = inv.paidAmount === null || inv.paidAmount === undefined ? NaN : Number(inv.paidAmount);
+  const hasPayments = Number.isFinite(paid)
+    ? paid > 0
+    : inv.status === "PAID" || inv.paymentStatus === "PAID" || inv.paymentStatus === "PARTIALLY_PAID" || inv.paymentStatus === "PARTIAL";
   return hasPayments ? "Reverse the payments first" : null;
+}
+
+/** Days an issued tax invoice with money still due is past its due date (0 = not overdue). */
+export function overdueDays(
+  inv: { status?: string | null; invoiceType?: string | null; dueDate?: string | null; total?: unknown; paidAmount?: unknown; balanceDue?: unknown },
+  today: string = todayIST(),
+): number {
+  const status = inv.status ?? "DRAFT";
+  if (status === "DRAFT" || status === "CANCELLED" || status === "PAID" || inv.invoiceType === "PROFORMA" || !inv.dueDate) return 0;
+  const balance = inv.balanceDue ?? (Number(inv.total) || 0) - (Number(inv.paidAmount) || 0);
+  if (!(Number(balance) > 0)) return 0;
+  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${inv.dueDate.slice(0, 10)}T00:00:00Z`)) / 86400000;
+  return days > 0 ? Math.round(days) : 0;
 }

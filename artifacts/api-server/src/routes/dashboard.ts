@@ -14,10 +14,11 @@ import {
   canManageProjectWorkspace,
   isPrivilegedRole,
 } from "../middleware/auth";
-import { getDashboardStatsService } from "../services/dashboardService";
+import { daysUntilDue, getDashboardStatsService } from "../services/dashboardService";
 import { getEffectiveModules } from "../middleware/moduleAccess";
 import { logger } from "../lib/logger";
 import { round2, toMoney } from "../lib/money";
+import { monthIST, startOfDayIST, todayIST } from "../lib/ist";
 
 const router = Router();
 
@@ -34,7 +35,9 @@ router.get("/stats", requireAuth, asyncHandler(async (req, res) => {
 }));
 
 router.get("/revenue-chart", requirePermission("invoices.view"), asyncHandler(async (req, res) => {
-  const now = new Date();
+  // Calendar arithmetic on the IST month: this Date's local year/month are only used as numbers.
+  const [istYear, istMonth] = monthIST().split("-").map(Number);
+  const now = new Date(istYear, istMonth - 1, 1);
   const range = (req.query.range as string) ?? "6m";
 
   let monthCount = 6;
@@ -64,11 +67,11 @@ router.get("/revenue-chart", requirePermission("invoices.view"), asyncHandler(as
 
   // Revenue is cash collected: successful payments on issued, non-deleted tax invoices, bucketed by payment date.
   const result = await db.execute(sql`
-    SELECT to_char(p.payment_date, 'YYYY-MM') AS ym, COALESCE(SUM(p.amount + COALESCE(p.tds_amount, 0)), 0) AS amount
+    SELECT to_char(p.payment_date AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS ym, COALESCE(SUM(p.amount + COALESCE(p.tds_amount, 0)), 0) AS amount
     FROM payments p JOIN invoices i ON i.id = p.invoice_id
     WHERE p.deleted_at IS NULL AND p.status = 'SUCCESS' AND i.deleted_at IS NULL
       AND i.status <> 'CANCELLED' AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'
-      AND p.payment_date >= ${startStr}::date
+      AND p.payment_date >= ${startOfDayIST(startStr)}
     GROUP BY 1`);
 
   for (const row of (result.rows ?? []) as Array<{ ym: string; amount: any }>) {
@@ -135,7 +138,7 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
     let delayed = 0;
     let completed = 0;
 
-    const now = new Date();
+    const today = todayIST();
 
     for (const p of myProjects) {
       const status = p.status ?? "";
@@ -148,14 +151,12 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
         continue;
       }
 
-      const dueDate = p.dueDate ? new Date(p.dueDate) : null;
       const taskInfo = projectTasksMap[p.id] || { total: 0, incomplete: 0 };
       const hasIncompleteTasks = taskInfo.incomplete > 0;
 
-      if (dueDate) {
-        const diffTime = dueDate.getTime() - now.getTime();
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        
+      if (p.dueDate) {
+        const diffDays = daysUntilDue(p.dueDate, today);
+
         if (diffDays < 0) {
           atRisk++;
         } else if (diffDays <= 7 && hasIncompleteTasks) {
@@ -207,7 +208,7 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
   let delayed = 0;
   let completed = 0;
 
-  const now = new Date();
+  const today = todayIST();
 
   for (const p of projects) {
     const status = p.status ?? "";
@@ -220,14 +221,12 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
       continue;
     }
 
-    const dueDate = p.dueDate ? new Date(p.dueDate) : null;
     const taskInfo = projectTasksMap[p.id] || { total: 0, incomplete: 0 };
     const hasIncompleteTasks = taskInfo.incomplete > 0;
 
-    if (dueDate) {
-      const diffTime = dueDate.getTime() - now.getTime();
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      
+    if (p.dueDate) {
+      const diffDays = daysUntilDue(p.dueDate, today);
+
       if (diffDays < 0) {
         atRisk++;
       } else if (diffDays <= 7 && hasIncompleteTasks) {

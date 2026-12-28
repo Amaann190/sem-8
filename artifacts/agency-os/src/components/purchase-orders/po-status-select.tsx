@@ -3,7 +3,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import { cn } from "@/lib/utils";
 import { STATUS_CONFIG, statusOptions } from "./po-common";
 
-/** Inline status picker. Received states are not offered: they come from logging a receipt. */
+/** Inline status picker. Received states are not offered: they come from logging a receipt. A received order can only be cancelled. */
 export function PoStatusSelect({
   status,
   disabled,
@@ -17,7 +17,7 @@ export function PoStatusSelect({
 }) {
   const current = status ?? "DRAFT";
   const sc = STATUS_CONFIG[current] ?? STATUS_CONFIG.DRAFT;
-  const locked = current === "RECEIVED" || current === "CANCELLED";
+  const locked = current === "CANCELLED";
   return (
     <Select value={current} disabled={disabled || locked} onValueChange={(v) => { if (v && v !== current) onChange(v); }}>
       <SelectTrigger aria-label="Purchase order status" className={cn("h-7 text-xs border-0 bg-transparent p-0 shadow-none focus:ring-0", widthClass)}>

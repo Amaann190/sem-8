@@ -4,6 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import pg from "pg";
 import EmbeddedPostgres from "embedded-postgres";
+import { loadDotEnv, resolveDatabaseConnection } from "../../lib/db/src/connection";
 import {
   assertLocalDatabaseUrl,
   getTestDatabaseUrl,
@@ -22,19 +23,22 @@ function isListening(host: string, port: number): Promise<boolean> {
   });
 }
 
-/** lib/db walks up from cwd and lets a .env override DATABASE_URL; that could redirect tests to a real DB. */
-function assertNoDotEnvOverride(): void {
-  let dir = process.cwd();
-  for (;;) {
-    const envPath = path.join(dir, ".env");
-    if (fs.existsSync(envPath) && /DATABASE_URL/.test(fs.readFileSync(envPath, "utf8"))) {
-      throw new Error(
-        `Refusing to run tests: ${envPath} defines a database URL, and the app's DB layer would let it override TEST_DATABASE_URL. Move or rename it while testing.`
-      );
+/**
+ * The setup drops the schema, so first prove that a developer's .env cannot redirect it: run the app's own .env step
+ * (it does nothing in test mode), then require every database setting, and the connection the app would open, to be the
+ * test database.
+ */
+function assertTestDatabaseIsPinned(url: string): void {
+  loadDotEnv();
+  for (const key of ["DATABASE_URL", "NEON_DATABASE_URL", "SUPABASE_DATABASE_URL", "MIGRATION_DATABASE_URL"]) {
+    if (process.env[key] !== url) {
+      throw new Error(`Refusing to run tests: ${key} does not point at the test database (is it set in a .env file?).`);
     }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
+  }
+  const used = resolveDatabaseConnection();
+  const expected = resolveDatabaseConnection(url);
+  if (used.connectionString !== expected.connectionString) {
+    throw new Error(`Refusing to run tests: the app would connect to "${used.database}" on ${used.host}, not to the test database.`);
   }
 }
 
@@ -64,10 +68,10 @@ async function waitForPostgres(url: string): Promise<void> {
 export default async function setup(): Promise<() => Promise<void>> {
   const url = getTestDatabaseUrl();
   assertLocalDatabaseUrl(url);
-  assertNoDotEnvOverride();
 
   Object.assign(process.env, testDbEnv(url));
   process.env.TEST_DATABASE_URL = url;
+  assertTestDatabaseIsPinned(url);
 
   // Use an external Postgres if one is listening; otherwise start an embedded one.
   const u = new URL(url);

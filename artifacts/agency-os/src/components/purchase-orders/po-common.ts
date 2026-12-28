@@ -15,10 +15,15 @@ export const MANUAL_STATUSES = ["DRAFT", "SENT", "APPROVED", "ORDERED", "CANCELL
 
 /** The status options for a PO: the manual ones, plus its current status when that is a receipt-only one. */
 export function statusOptions(current?: string | null): string[] {
+  // A received order is a purchase on record: it can only be cancelled.
+  if (current === "RECEIVED" || current === "PARTIALLY_RECEIVED") return [current, "CANCELLED"];
   const list: string[] = [...MANUAL_STATUSES];
   if (current && !list.includes(current)) list.push(current);
   return list;
 }
+
+/** The vendor fields a purchase order needs. */
+export interface PoVendor { id: string; name: string; contactPerson?: string | null; phone?: string | null; email?: string | null; state?: string | null; gstin?: string | null }
 
 export const GST_RATES = [0, 5, 12, 18, 28];
 

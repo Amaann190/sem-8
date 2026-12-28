@@ -1,8 +1,10 @@
 import { useConfirm, usePromptText } from "@/components/common/confirm-dialog";
 import { useState } from "react";
+import { useAuth } from "@/App";
+import { can } from "@/lib/finance-access";
 import {
   useGetFinancialSummary,
-  getListInvoicesQueryKey, getGetFinancialSummaryQueryKey,
+  getListInvoicesQueryKey, getGetFinancialSummaryQueryKey, getListClientsQueryKey,
 } from "@workspace/api-client-react";
 import type { Invoice } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -20,7 +22,7 @@ import { ensureCompanySettings } from "@/hooks/use-company-settings";
 import { InvoiceBuilder } from "@/components/invoices/invoice-builder";
 import { GstLedgerPanel } from "@/components/invoices/gst-ledger-panel";
 import { InvoiceRow, isInvoiceDelayed } from "@/components/invoices/invoice-row";
-import { RecordPaymentDialog, type PaymentFormValues } from "@/components/invoices/record-payment-dialog";
+import { RecordPaymentDialog } from "@/components/invoices/record-payment-dialog";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { currentMonthIST } from "@/lib/ist";
 import { STATUS_CONFIG } from "@/components/invoices/invoice-helpers";
@@ -33,6 +35,11 @@ const toPrintable = (inv: Invoice) => inv as unknown as InvoiceData;
 
 export default function InvoicesPage() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  // Expenses access can read invoices but not write them.
+  const canCreate = can(user, "invoices.create");
+  const canEdit = can(user, "invoices.edit");
+  const canDelete = can(user, "invoices.delete");
   const confirmAction = useConfirm();
   const promptText = usePromptText();
   const [builderOpen, setBuilderOpen] = useState(false);
@@ -63,8 +70,16 @@ export default function InvoicesPage() {
     qc.invalidateQueries({ queryKey: ["gst-summary"] });
   };
 
-  const updateStatus = async (id: string, status: string) => {
+  const updateStatus = async (invoice: Invoice, status: string) => {
     if (statusUpdatingId) return;
+    const id = invoice.id;
+    // Leaving Draft issues the invoice, which cannot be undone: ask first, as the editor does.
+    if ((invoice.status ?? "DRAFT") === "DRAFT" && !(await confirmAction({
+      title: `Issue invoice ${invoice.number}?`,
+      description: "An issued invoice cannot be deleted or have its lines edited later; it can only be cancelled.",
+      confirmLabel: "Issue invoice",
+      destructive: false,
+    }))) return;
     setStatusUpdatingId(id);
     try {
       await apiJson(`/api/invoices/${encodeURIComponent(id)}`, { method: "PATCH", body: { status } });
@@ -116,17 +131,6 @@ export default function InvoicesPage() {
     }
   };
 
-  const handleRecordPayment = async (invoice: Invoice, values: PaymentFormValues) => {
-    try {
-      await apiJson(`/api/invoices/${encodeURIComponent(invoice.id)}/payment`, { method: "PATCH", body: values });
-      toast.success("Payment status updated!");
-      refreshInvoices();
-    } catch (err) {
-      toast.error(errorMessage(err, "Failed to record payment"));
-      throw err;
-    }
-  };
-
   const deleteInvoice = async (invoice: Invoice) => {
     if (!(await confirmAction({ title: "Delete this draft invoice?", description: "Only drafts can be deleted. Issued invoices must be cancelled instead.", confirmLabel: "Delete" }))) return;
     try {
@@ -143,15 +147,17 @@ export default function InvoicesPage() {
     if (generatingRetainers) return;
     if (!(await confirmAction({
       title: "Generate monthly retainer invoices?",
-      description: "This creates a retainer invoice for every active retainer client and pulls in unbilled expenses. Running it twice can create duplicate invoices.",
+      description: "This creates a draft invoice for every active retainer client not yet billed this month, and pulls in unbilled expenses.",
       confirmLabel: "Generate",
       destructive: false,
     }))) return;
     setGeneratingRetainers(true);
     try {
       toast.info("Generating monthly retainers & pulling unbilled expenses...");
-      const data = await apiJson<{ count?: number }>("/api/invoices/generate-retainers", { method: "POST", body: { month: currentMonthIST() } });
-      toast.success(`Generated ${data?.count ?? 0} monthly retainer invoices`);
+      const data = await apiJson<{ count?: number; skipped?: number }>("/api/invoices/generate-retainers", { method: "POST", body: { month: currentMonthIST() } });
+      toast.success(`Generated ${data?.count ?? 0} monthly retainer invoices`, {
+        description: data?.skipped ? `${data.skipped} skipped: already billed for this month.` : undefined,
+      });
       refreshInvoices();
     } catch (err) {
       toast.error(errorMessage(err, "Failed to generate retainers"));
@@ -223,7 +229,7 @@ export default function InvoicesPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button
+          {canCreate && <><Button
             variant="outline"
             className="gap-2 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50"
             disabled={generatingRetainers}
@@ -233,7 +239,7 @@ export default function InvoicesPage() {
           </Button>
           <Button onClick={() => { setEditInvoice(null); setBuilderOpen(true); }} className="gap-2 shadow-sm">
             <Plus className="h-4 w-4" /> New Invoice / Proforma
-          </Button>
+          </Button></>}
         </div>
       </div>
 
@@ -301,7 +307,7 @@ export default function InvoicesPage() {
             onClick={() => setTypeFilter("DELAYED")}
             className={cn("text-xs h-7 rounded-lg", delayedCount > 0 && "text-rose-700 dark:text-rose-400 font-semibold")}
           >
-            Delayed Payments{browserFilter ? ` (${delayedCount})` : ""}
+            Overdue / Delayed{browserFilter ? ` (${delayedCount})` : ""}
           </Button>
         </div>
 
@@ -350,8 +356,10 @@ export default function InvoicesPage() {
                   key={inv.id}
                   inv={inv}
                   converting={convertingId === inv.id}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
                   onOpen={(i) => { setEditInvoice(i); setBuilderOpen(true); }}
-                  onStatus={(i, status) => updateStatus(i.id, status)}
+                  onStatus={updateStatus}
                   onConvert={convertToTaxInvoice}
                   onPayment={setPaymentTargetInvoice}
                   onExcel={exportExcel}
@@ -372,7 +380,13 @@ export default function InvoicesPage() {
         busy={isPageChanging}
       />
 
-      <RecordPaymentDialog invoice={paymentTargetInvoice} onClose={() => setPaymentTargetInvoice(null)} onSubmit={handleRecordPayment} />
+      <RecordPaymentDialog
+        invoice={paymentTargetInvoice}
+        canEdit={canEdit}
+        canReverse={canDelete}
+        onClose={() => setPaymentTargetInvoice(null)}
+        onChanged={() => { refreshInvoices(); qc.invalidateQueries({ queryKey: getListClientsQueryKey() }); }}
+      />
     </div>
   );
 }

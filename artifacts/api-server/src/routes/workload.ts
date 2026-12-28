@@ -9,7 +9,7 @@ import {
   contentPostsTable,
   workflowOutboxTable,
 } from "@workspace/db/schema";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission, isManagerRole, canManageTaskWorkspace } from "../middleware/auth";
@@ -29,6 +29,17 @@ function canManageWorkload(req: any): boolean {
   );
 }
 
+/** Nothing left to upload or publish: already out (either way of publishing), or cancelled. */
+function isClosedPost(post: { publishingStatus: string | null; status: string | null }): boolean {
+  return post.publishingStatus === "PUBLISHED" || ["PUBLISHED", "POSTED", "COMPLETED", "CANCELLED"].includes(post.status ?? "");
+}
+
+/** Everyone on a task: the assignee and the co-assignees, each once. */
+function assigneesOf(task: { assigneeId: string | null; coAssignees: unknown }): string[] {
+  const co = Array.isArray(task.coAssignees) ? (task.coAssignees as string[]) : [];
+  return Array.from(new Set([task.assigneeId, ...co].filter(Boolean))) as string[];
+}
+
 // GET /api/workload/summary — Resource & Workload Management overview
 router.get("/summary", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
   // Managers see the whole team; everyone else only their own load (no peer emails / hours).
@@ -46,14 +57,21 @@ router.get("/summary", requirePermission("tasks.view"), asyncHandler(async (req,
   const [tasks, timeEntries] = userIds.length === 0
     ? [[], []]
     : await Promise.all([
-        db.select().from(tasksTable).where(and(isNull(tasksTable.deletedAt), inArray(tasksTable.assigneeId, userIds))),
+        db.select().from(tasksTable).where(and(
+          isNull(tasksTable.deletedAt),
+          or(inArray(tasksTable.assigneeId, userIds), sql`${tasksTable.coAssignees} IS NOT NULL`),
+        )),
         db.select().from(timeEntriesTable).where(and(inArray(timeEntriesTable.userId, userIds), isNull(timeEntriesTable.deletedAt))),
       ]);
 
   const todayStr = todayIST();
 
   const employees = users.map((u) => {
-    const myTasks = tasks.filter((t) => t.assigneeId === u.id && t.status !== "CANCELLED");
+    // Primary and co-assigned work both count; requests that are pending or rejected are not work yet.
+    const myTasks = tasks.filter((t) =>
+      assigneesOf(t).includes(u.id) &&
+      t.status !== "CANCELLED" &&
+      !["PENDING", "MANAGER_APPROVED", "REJECTED"].includes(String(t.approvalStatus || "")));
     const activeTasks = myTasks.filter((t) => !["DONE", "COMPLETED"].includes(String(t.status || "")));
     const pendingTasks = activeTasks.filter((t) => t.status === "TODO").length;
     const overdueTasks = activeTasks.filter((t) => t.dueDate && istDate(t.dueDate) < todayStr).length;
@@ -63,7 +81,8 @@ router.get("/summary", requirePermission("tasks.view"), asyncHandler(async (req,
       .slice(0, 3)
       .map((t) => ({ id: t.id, title: t.title, dueDate: t.dueDate ? istDate(t.dueDate) : undefined }));
 
-    const estimatedHours = activeTasks.reduce((s, t) => s + (Number(t.estimatedHours) || 2), 0);
+    // A shared task's hours are split evenly between its assignees.
+    const estimatedHours = activeTasks.reduce((s, t) => s + (Number(t.estimatedHours) || 2) / assigneesOf(t).length, 0);
     const actualHours = timeEntries
       .filter((te) => te.userId === u.id)
       .reduce((s, te) => s + (Number(te.durationMin) || 0) / 60, 0);
@@ -213,11 +232,12 @@ router.get("/my-workspace", requirePermission("tasks.view"), asyncHandler(async 
       awaitingUpload: posts.filter((p) =>
         (p.internalApprovalStatus === "APPROVED" || p.approvalStatus === "APPROVED") &&
         p.finalUploadStatus !== "UPLOADED" &&
+        !isClosedPost(p) &&
         (p.publisherId === userId || isPublisherRole),
       ).length,
       awaitingLiveUrl: posts.filter((p) =>
         p.finalUploadStatus === "UPLOADED" &&
-        p.publishingStatus !== "PUBLISHED" &&
+        !isClosedPost(p) &&
         (p.publisherId === userId || isPublisherRole),
       ).length,
     },

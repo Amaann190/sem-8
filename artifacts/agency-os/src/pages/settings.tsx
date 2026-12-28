@@ -19,8 +19,8 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Building2, Palette, ShieldAlert, BadgeIndianRupee, Sun, Moon,
-  Shield, Plug, Bell, Lock, Key, Clock,
-  Sparkles, Check
+  Shield, Bell, Lock, Key, Clock,
+  Check
 } from "lucide-react";
 import { useForm, Controller } from "react-hook-form";
 import { CompanyLogo } from "@/components/common/CompanyLogo";
@@ -122,7 +122,7 @@ export default function SettingsPage() {
         <div>
           <h1 className="text-2xl font-bold font-heading tracking-tight">System Settings</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Configure agency credentials, brand aesthetic, tax rules, and operational integrations
+            Configure the agency profile, branding, tax rules and team access
           </p>
         </div>
       </div>
@@ -217,19 +217,6 @@ export default function SettingsPage() {
                   <span className="lg:hidden whitespace-nowrap">Security</span>
                 </TabsTrigger>
 
-                <TabsTrigger
-                  value="integrations"
-                  className="justify-start gap-3 px-3 py-2.5 w-full text-left rounded-lg text-xs lg:text-sm font-medium transition-all data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-xs hover:bg-muted/60"
-                  data-testid="tab-integrations"
-                >
-                  <Plug className="h-4 w-4 shrink-0" />
-                  <div className="hidden lg:block text-left truncate">
-                    <div className="font-semibold text-xs leading-none">Integrations</div>
-                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Social API & AI Copilot</div>
-                  </div>
-                  <span className="lg:hidden whitespace-nowrap">Integrations</span>
-                </TabsTrigger>
-
                 {isSuperAdmin && (
                   <TabsTrigger
                     value="access"
@@ -253,7 +240,7 @@ export default function SettingsPage() {
                   <Bell className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Notifications</div>
-                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Alert preferences</div>
+                    <div className="text-xs opacity-80 font-normal mt-1 truncate">In-app alerts</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Notifications</span>
                 </TabsTrigger>
@@ -642,8 +629,8 @@ export default function SettingsPage() {
                     <div className="p-3 rounded-lg border bg-muted/20 text-xs text-muted-foreground space-y-1">
                       <p className="font-medium text-foreground">How sessions work</p>
                       <p>
-                        Sign-in uses a short-lived access token that refreshes quietly in the background while you work, and a
-                        sign-out ends it everywhere. The token lifetime is set on the server, so it is not editable here, and
+                        Sign-in uses a short-lived access token that refreshes quietly in the background while you work.
+                        Signing out ends the session in this browser only. The token lifetime is set on the server, so it is not editable here, and
                         there is no inactivity auto-logout setting yet.
                       </p>
                       <p>Attendance rules (late grace period, half-day and absent cutoffs) are on the General tab.</p>
@@ -670,87 +657,31 @@ export default function SettingsPage() {
                 </Card>
               </TabsContent>
 
-              {/* Integrations Section */}
-              <TabsContent value="integrations" className="mt-0 space-y-6">
-                <Card className="shadow-xs border border-border">
-                  <CardHeader className="pb-4">
-                    <CardTitle className="text-base font-semibold flex items-center gap-2">
-                      <Plug className="h-4 w-4 text-primary" /> Third-Party Integrations & API Keys
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                      Manage external API tokens for social publishing and AI content generation.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-6">
-                    {/* Ayrshare Card */}
-                    <div className="p-4 rounded-xl border bg-muted/20 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Sparkles className="h-4 w-4 text-violet-600 dark:text-violet-400" />
-                          <h4 className="text-sm font-semibold">Ayrshare Social Publishing API</h4>
-                        </div>
-                        <Badge variant="outline" className="text-muted-foreground">
-                          Managed on the server
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Powers direct 1-click publishing to Instagram, YouTube, LinkedIn, and Facebook from the Content Calendar.
-                      </p>
-                    </div>
-
-                    {/* AI Copilot Keys */}
-                    <div className="p-4 rounded-xl border bg-muted/20 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                          <h4 className="text-sm font-semibold">AI Template Copilot (Gemini & Groq)</h4>
-                        </div>
-                        <Badge variant="outline" className="text-muted-foreground">
-                          Managed on the server
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Generates AI draft contracts, proposals, and content captions using Gemini 2.5 Flash and Groq models.
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-              </TabsContent>
-
               {/* Notifications Section */}
               <TabsContent value="notifications" className="mt-0 space-y-6">
                 <Card className="shadow-xs border border-border">
                   <CardHeader className="pb-4">
                     <CardTitle className="text-base font-semibold flex items-center gap-2">
-                      <Bell className="h-4 w-4 text-primary" /> Notification Triggers
+                      <Bell className="h-4 w-4 text-primary" /> Notifications
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      These alerts are sent by the system for everyone.
+                      The main in-app alerts. They appear under the bell and cannot be switched off.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    <p className="text-xs rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 p-3">
-                      Per-alert preferences are not stored yet, so these switches are read-only and show the current behaviour.
-                    </p>
                     {[
-                      { label: "New Lead Assignment", desc: "Alert when a new lead is assigned to your account", enabled: true },
-                      { label: "Invoice Past Due", desc: "Send warning when unpaid invoices pass deadline", enabled: true },
-                      { label: "Content Approval Request", desc: "Notify when draft post is waiting for review", enabled: true },
-                      { label: "Project Milestone Due", desc: "Alert 3 days before project deadline", enabled: true },
-                    ].map((item, idx) => (
-                      <div key={idx} className="flex items-center justify-between p-3 rounded-lg border bg-muted/10">
+                      { label: "Task assigned", desc: "Sent to the person a task is assigned to" },
+                      { label: "Meeting scheduled", desc: "Sent to everyone invited" },
+                      { label: "Content waiting for approval", desc: "Sent to reviewers when an edit is ready" },
+                      { label: "Leave request and decision", desc: "Sent to managers, then to the employee with the result" },
+                      { label: "Lead converted", desc: "Sent to admins when a won lead becomes a client" },
+                    ].map((item) => (
+                      <div key={item.label} className="flex items-center justify-between p-3 rounded-lg border bg-muted/10">
                         <div>
                           <p className="text-xs font-semibold text-foreground">{item.label}</p>
                           <p className="text-xs text-muted-foreground">{item.desc}</p>
                         </div>
-                        <input
-                          type="checkbox"
-                          checked={item.enabled}
-                          readOnly
-                          disabled
-                          aria-label={`${item.label} (read-only)`}
-                          className="h-4 w-4 rounded border-input text-primary accent-primary cursor-not-allowed opacity-60"
-                        />
+                        <Badge variant="outline" className="text-xs">Always on</Badge>
                       </div>
                     ))}
                   </CardContent>

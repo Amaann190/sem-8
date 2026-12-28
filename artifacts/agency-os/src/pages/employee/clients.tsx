@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { SearchBar } from "@/components/common/SearchBar";
 import { Building2, Phone, Mail, FileText, Eye } from "lucide-react";
 import { cn, extractClientFields } from "@/lib/utils";
+import { clientCategoryLabel } from "@/components/clients/client-labels";
 
 type ClientRow = Client & { assignedTo?: string | null; accountManagerId?: string | null };
 
@@ -20,13 +21,6 @@ const HEALTH_MAP: Record<string, { label: string; className: string }> = {
   GREEN: { label: "Healthy", className: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300" },
   YELLOW: { label: "At Risk", className: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300" },
   RED: { label: "Critical", className: "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300" },
-};
-
-const CATEGORY_MAP: Record<string, string> = {
-  RETAINER: "Retainer",
-  ONE_TIME: "One-Time",
-  LEAD: "Lead",
-  CHURNED: "Churned",
 };
 
 export default function EmployeeClientsPage() {
@@ -154,7 +148,7 @@ export default function EmployeeClientsPage() {
                   </div>
 
                   <div className="flex items-center justify-between text-xs pt-1 text-muted-foreground">
-                    <span className="bg-muted px-2 py-0.5 rounded font-medium">{(c.category && CATEGORY_MAP[c.category]) || c.category}</span>
+                    <span className="bg-muted px-2 py-0.5 rounded font-medium">{clientCategoryLabel(c.category)}</span>
                     <span className="flex items-center gap-1 text-primary font-medium group-hover:underline">
                       <Eye className="h-3.5 w-3.5" /> View Details
                     </span>
@@ -186,7 +180,7 @@ export default function EmployeeClientsPage() {
                   </div>
                   <div>
                     <span className="text-muted-foreground block text-xs uppercase font-bold">Billing Category</span>
-                    <span className="font-semibold text-foreground">{(selectedClient.category && CATEGORY_MAP[selectedClient.category]) || selectedClient.category}</span>
+                    <span className="font-semibold text-foreground">{clientCategoryLabel(selectedClient.category)}</span>
                   </div>
                   <div>
                     <span className="text-muted-foreground block text-xs uppercase font-bold">Email</span>

@@ -294,8 +294,19 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
     if (!attMap[a.entityId]) attMap[a.entityId] = [];
     attMap[a.entityId].push(a);
   }
+  // Names of the co-assignees, so every screen can show who else is on a task.
+  const coIds = Array.from(new Set(visibleRows.flatMap((r) => (Array.isArray(r.coAssignees) ? (r.coAssignees as string[]) : []))))
+    .filter((id) => typeof id === "string" && isValidUUID(id));
+  const coNames = new Map(coIds.length > 0
+    ? (await db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable).where(inArray(usersTable.id, coIds)))
+        .map((u) => [u.id, u.name])
+    : []);
+
   const rowsWithAttachments = visibleRows.map((r) => ({
     ...r,
+    coAssigneeNames: (Array.isArray(r.coAssignees) ? (r.coAssignees as string[]) : [])
+      .filter((id) => id !== r.assigneeId)
+      .flatMap((id) => coNames.get(id) ?? []),
     attachments: attMap[r.id] || [],
   }));
 
@@ -600,6 +611,12 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
         sanitized.assigneeId = task.requestedBy || task.createdBy || requesterId;
       }
     }
+  }
+
+  // Revision remarks belong to one round of review: resubmitting or completing the task clears them.
+  if (task.approvalStatus !== "REJECTED" && sanitized.status !== task.status &&
+      (sanitized.status === "IN_REVIEW" || DONE_TASK_STATUSES.has(sanitized.status))) {
+    sanitized.rejectionReason = null;
   }
 
   if (sanitized.status === "DONE" || sanitized.status === "COMPLETED") {

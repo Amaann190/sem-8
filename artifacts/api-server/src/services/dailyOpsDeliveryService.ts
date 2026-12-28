@@ -75,6 +75,7 @@ export const defaultTransportSender: TransportSender = async ({
       try {
         const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
           method: "POST",
+          signal: AbortSignal.timeout(10_000),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             chat_id: destination,
@@ -143,6 +144,7 @@ export const defaultTransportSender: TransportSender = async ({
   try {
     const res = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`, {
       method: "POST",
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${waToken}`,
         "Content-Type": "application/json",
@@ -187,10 +189,22 @@ async function sendWithBackoff(
   return { result: lastResult, attempts };
 }
 
-export async function deliverDailyOpsReport(
-  reportId: string,
-  options: { sender?: TransportSender; retryDelaysMs?: number[]; forceRetryLogIds?: string[] } = {}
-) {
+type DeliveryOptions = { sender?: TransportSender; retryDelaysMs?: number[]; forceRetryLogIds?: string[] };
+
+// One delivery per report at a time (single API instance): a double click, or a click while the scheduler is still
+// sending, waits for the running delivery instead of sending the PENDING messages a second time.
+const inFlight = new Map<string, ReturnType<typeof runDelivery>>();
+
+export function deliverDailyOpsReport(reportId: string, options: DeliveryOptions = {}) {
+  let running = inFlight.get(reportId);
+  if (!running) {
+    running = runDelivery(reportId, options).finally(() => inFlight.delete(reportId));
+    inFlight.set(reportId, running);
+  }
+  return running;
+}
+
+async function runDelivery(reportId: string, options: DeliveryOptions) {
   const sender = options.sender || defaultTransportSender;
   const retryDelaysMs = options.retryDelaysMs ?? [1000, 3000];
 

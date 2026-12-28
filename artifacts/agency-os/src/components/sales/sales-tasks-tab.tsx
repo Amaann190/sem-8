@@ -87,7 +87,8 @@ export function SalesTasksTab({ onEdit }: { onEdit: (lead: Lead) => void }) {
     );
   }
 
-  const scheduled: Lead[] = Array.isArray(data) ? data : [];
+  // Nobody needs a call reminder for a deal that is already won or lost.
+  const scheduled: Lead[] = (Array.isArray(data) ? data : []).filter((l: Lead) => l.stage !== "WON" && l.stage !== "LOST");
   if (scheduled.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">

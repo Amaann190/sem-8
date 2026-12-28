@@ -12,7 +12,7 @@ export { esc, sanitizeRichHtml, sym, fmt, amountToWords, formatDocDate };
 import {
   COMPANY_GSTIN_WARNING, EMPTY_COMPANY, companyAddressLine, type CompanySettings,
 } from "../hooks/use-company-settings";
-import { formatINR, resolveDocTotals, resolveInterState, toNumber } from "./money";
+import { formatINR, hasServerTotals, resolveDocTotals, resolveInterState, toNumber, type DocLike } from "./money";
 
 export interface LetterheadConfig {
   brandName: string;
@@ -468,9 +468,19 @@ export function invoiceLines(inv: { lineItems?: InvoiceData["lineItems"] }) {
   return Array.isArray(inv.lineItems) ? inv.lineItems : [];
 }
 
+/** IGST or CGST + SGST as the server stored it for a saved document, or null when it stored no split. */
+function storedInterState(doc: DocLike): boolean | null {
+  if (!hasServerTotals(doc)) return null;
+  const igst = toNumber(doc.igstAmount);
+  const local = toNumber(doc.cgstAmount) + toNumber(doc.sgstAmount);
+  if (igst > 0 && local === 0) return true;
+  if (local > 0 && igst === 0) return false;
+  return null;
+}
+
 /** IGST vs CGST+SGST for a saved or draft document, using the company state (decisions.md). */
 export function invoiceIsInterState(inv: InvoiceData, company: CompanySettings): boolean {
-  return resolveInterState({
+  return storedInterState(inv) ?? resolveInterState({
     companyStateCode: company.stateCode,
     companyState: company.state,
     companyGstin: company.gstin,
@@ -497,6 +507,11 @@ export function buildInvoiceHtml(inv: InvoiceData, company: CompanySettings = EM
   const clientGstin = (inv.clientGstin || "").trim();
   const isProforma = inv.invoiceType === "PROFORMA";
   const bannerTitle = isProforma ? "PROFORMA INVOICE" : "TAX INVOICE";
+  const statusMark = inv.status === "CANCELLED" || inv.status === "DRAFT" ? inv.status : "";
+  const textBlocks = ([["Notes", inv.notes], ["Terms & Conditions", inv.termsAndConditions]] as const)
+    .filter(([, value]) => String(value ?? "").trim())
+    .map(([label, value]) => `<div class="inv-text"><div class="inv-label">${esc(label)}</div>${esc(String(value).trim())}</div>`)
+    .join("");
 
   const rawLines = invoiceLines(inv);
   const interState = invoiceIsInterState(inv, company);
@@ -549,7 +564,8 @@ export function buildInvoiceHtml(inv: InvoiceData, company: CompanySettings = EM
       <div class="inv-doc">
         <div class="inv-title">${bannerTitle}</div>
         <div class="inv-copy">${copyTitle}</div>
-        <div class="inv-meta">Invoice no: <strong>${esc(invNumber)}</strong><br />Date: <strong>${esc(formattedDate)}</strong></div>
+        ${statusMark ? `<div class="inv-status">${statusMark}</div>` : ""}
+        <div class="inv-meta">Invoice no: <strong>${esc(invNumber)}</strong><br />Date: <strong>${esc(formattedDate)}</strong>${inv.dueDate ? `<br />Due date: <strong>${esc(formatDocDate(inv.dueDate))}</strong>` : ""}</div>
       </div>
     </header>
 
@@ -597,6 +613,7 @@ export function buildInvoiceHtml(inv: InvoiceData, company: CompanySettings = EM
     </div>
 
     <div class="inv-words">Amount in words: <strong>${esc(words)}</strong></div>
+    ${textBlocks}
 
     <footer class="inv-foot">
       <div class="muted">We declare that this invoice shows the actual price of the goods or services described and that all particulars are true and correct.</div>
@@ -633,6 +650,8 @@ export function buildInvoiceHtml(inv: InvoiceData, company: CompanySettings = EM
     .inv-title { font-size: 15pt; font-weight: 700; line-height: 1.2; color: #6D28D9; white-space: nowrap; }
     .inv-copy, .muted { font-size: 8.5pt; color: #4b5563; }
     .inv-meta { margin-top: 2mm; }
+    .inv-status { display: inline-block; margin-top: 1.5mm; padding: 0.5mm 3mm; border: 2px solid #b91c1c; color: #b91c1c; font-weight: 700; letter-spacing: 1px; }
+    .inv-text { margin-top: 4mm; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid; page-break-inside: avoid; }
     .inv-parties { display: flex; gap: 10mm; padding: 5mm 0; }
     .inv-parties > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .inv-label { font-size: 8.5pt; font-weight: 600; color: #6D28D9; margin-bottom: 1mm; }
@@ -711,7 +730,7 @@ export function buildQuotationHtml(q: QuotationData, company: CompanySettings = 
   const currency = q.currency || "INR";
   const s       = sym(currency);
   const lines   = Array.isArray(q.lineItems) ? q.lineItems : [];
-  const interState = resolveInterState({
+  const interState = storedInterState(q) ?? resolveInterState({
     companyStateCode: company.stateCode,
     companyState: company.state,
     companyGstin: company.gstin,
@@ -955,7 +974,7 @@ export function buildPurchaseOrderHtml(po: PurchaseOrderPdfData, company: Compan
   const s          = sym(currency);
   const lines      = Array.isArray(po.lineItems) ? po.lineItems : [];
   // Place of supply for a purchase is the company's own state; the vendor's state decides CGST+SGST vs IGST.
-  const isIGST     = resolveInterState({
+  const isIGST     = storedInterState(po) ?? resolveInterState({
     companyStateCode: company.stateCode,
     companyState: company.state,
     companyGstin: company.gstin,

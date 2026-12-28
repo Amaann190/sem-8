@@ -169,6 +169,6 @@ export async function syncAllUsers(): Promise<void> {
 
     logger.info(`Successfully synchronized ${allUsers.length} users with employees and user_roles tables.`);
   } catch (err: any) {
-    logger.error({ err: err?.message || err }, "Failed to synchronize users with employees and user_roles tables.");
+    logger.error({ err }, "Failed to synchronize users with employees and user_roles tables.");
   }
 }

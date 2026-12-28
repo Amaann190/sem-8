@@ -1,17 +1,12 @@
 import { ExternalLink, FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { safeHttpUrl } from "@/lib/pdf-utils";
-import { parseMediaUrl } from "./media";
+import { MediaPreview } from "../media-preview";
 import { useStudio } from "./studio-context";
 import { referenceLinksOf, versionsOf } from "./types";
 
-/** An image is shown as an image; only video sources go in a `<video>`. */
 function CompareMedia({ url }: { url?: string }) {
-  if (!url) return null;
-  if (parseMediaUrl(url).type === "image") {
-    return <img src={url} alt="Compared version" className="max-h-[380px] w-auto" />;
-  }
-  return <video src={url} controls className="max-h-[380px] w-auto" />;
+  return url ? <MediaPreview key={url} url={url} alt="Compared version" className="max-h-[380px]" /> : null;
 }
 
 /** Centre view 4: reference / previous version beside the current edit. */

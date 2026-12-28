@@ -46,7 +46,8 @@ describe("soft-deleted clients disappear from other modules", () => {
     expect(lead.status).toBeLessThan(300);
     const first = await api.post(`/api/leads/${lead.body.id}/convert`, { createDocument: "INVOICE", createProject: false });
     expect(first.status).toBe(200);
-    expect(first.body.document.number).toMatch(/^\d+$/);
+    // be-crm#2: the screen offers a proforma, so it is numbered from the proforma series.
+    expect(first.body.document.number).toMatch(/^PI-\d+$/);
     expect(first.body.document.total).toBe(11800);
     const again = await api.post(`/api/leads/${lead.body.id}/convert`, { createDocument: "INVOICE" });
     expect(again.status).toBe(409);

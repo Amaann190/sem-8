@@ -286,13 +286,13 @@ router.delete("/:id", requirePermission("expenses.manage"), asyncHandler(async (
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
 
-  // Soft delete. A reimbursed expense has been paid out, so it stays on the books.
+  // Soft delete. An expense that was paid out or charged to a client stays on the books.
   const [row] = await db
     .update(employeeExpensesTable)
     .set({ deletedAt: new Date(), deletedBy: (req as any).userId, updatedAt: new Date() })
-    .where(and(eq(employeeExpensesTable.id, id), isNull(employeeExpensesTable.deletedAt), sql`${employeeExpensesTable.status} <> 'REIMBURSED'`))
+    .where(and(eq(employeeExpensesTable.id, id), isNull(employeeExpensesTable.deletedAt), isNull(employeeExpensesTable.billedInvoiceId), sql`${employeeExpensesTable.status} <> 'REIMBURSED'`))
     .returning({ id: employeeExpensesTable.id });
-  if (!row) throw createError("Expense not found, or already reimbursed", 404);
+  if (!row) throw createError("Expense not found, or already reimbursed or billed to a client", 404);
   return res.status(204).send();
 }));
 

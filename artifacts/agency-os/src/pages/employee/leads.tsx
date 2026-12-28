@@ -5,6 +5,7 @@ import type { Lead, LeadInput } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
 import { toast } from "sonner";
+import { serverMessage } from "@/lib/server-error";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -65,7 +66,7 @@ export default function EmployeeLeadsPage() {
         qc.invalidateQueries({ queryKey: getListLeadsQueryKey() });
         setSelectedLead(null);
       },
-      onError: () => toast.error("Failed to update lead"),
+      onError: (err: unknown) => toast.error(serverMessage(err, "Failed to update lead")),
     },
   });
 
@@ -81,7 +82,8 @@ export default function EmployeeLeadsPage() {
     if (!selectedLead) return;
     const data: LeadInput & { nextCallDate: string | null; description: string; notes: string } = {
       title: selectedLead.title,
-      stage,
+      // An unchanged stage is not sent: the server would restart the "days in stage" clock for it.
+      ...(stage === selectedLead.stage ? {} : { stage }),
       nextCallDate: followUpDate || null,
       description,
       notes,
@@ -100,10 +102,10 @@ export default function EmployeeLeadsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
         <div>
           <h1 className="text-2xl font-bold font-heading tracking-tight flex items-center gap-2">
-            <TrendingUp className="h-6 w-6 text-primary" /> My Assigned Leads
+            <TrendingUp className="h-6 w-6 text-primary" /> Sales Leads
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Manage stages, follow-up timelines, and discussion notes for assigned sales leads
+            Manage stages, follow-up timelines, and discussion notes for your sales leads
           </p>
         </div>
         <div className="w-full sm:w-72">
@@ -129,9 +131,9 @@ export default function EmployeeLeadsPage() {
           <div className="inline-flex p-4 rounded-2xl bg-muted/60 mb-4">
             <TrendingUp className="h-10 w-10 text-muted-foreground" />
           </div>
-          <h3 className="text-lg font-semibold text-foreground">No assigned leads found</h3>
+          <h3 className="text-lg font-semibold text-foreground">No leads found</h3>
           <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
-            There are currently no sales leads assigned to your account.
+            There are no sales leads to show yet.
           </p>
         </div>
       ) : (
@@ -225,7 +227,7 @@ export default function EmployeeLeadsPage() {
               <div className="space-y-4 pt-2">
                 <div>
                   <Label className="text-xs font-semibold">Lead Stage</Label>
-                  <Select value={stage} onValueChange={setStage}>
+                  <Select value={stage} onValueChange={setStage} disabled={!!selectedLead.convertedClientId && selectedLead.stage === "WON"}>
                     <SelectTrigger aria-label="Lead Stage" className="mt-1 text-xs">
                       <SelectValue placeholder="Select stage" />
                     </SelectTrigger>

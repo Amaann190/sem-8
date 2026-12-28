@@ -129,12 +129,14 @@ import type {
   ForbiddenResponse,
   GenerateRetainersInput,
   GenerateRetainersResponse,
+  GetAiStatus200,
   GetClientMonthlyReportParams,
   GetContentShootSheetParams,
   GetDailyOpsLiveParams,
   GetDeliveryTruthDashboardParams,
   GetGstLedgerSummaryParams,
   GetGstSummaryParams,
+  GetIdeationAccess200,
   GetIdeationOverviewParams,
   GetLeaveBalanceParams,
   GetMonthlyPerformanceParams,
@@ -5873,6 +5875,84 @@ export const useCreateContentPost = <TError = ErrorType<BadRequestResponse | Una
       > => {
       return useMutation(getCreateContentPostMutationOptions(options));
     }
+
+export const getGetContentPostUrl = (id: string,) => {
+
+
+
+
+  return `/api/content-posts/${id}`
+}
+
+/**
+ * Also mounted at /content. Needs content.view.
+ * @summary One content post
+ */
+export const getContentPost = async (id: string, options?: RequestInit): Promise<ContentPost> => {
+
+  return customFetch<ContentPost>(getGetContentPostUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetContentPostQueryKey = (id: string,) => {
+    return [
+    `/api/content-posts/${id}`
+    ] as const;
+    }
+
+
+export const getGetContentPostQueryOptions = <TData = Awaited<ReturnType<typeof getContentPost>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getContentPost>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetContentPostQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getContentPost>>> = ({ signal }) => getContentPost(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getContentPost>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetContentPostQueryResult = NonNullable<Awaited<ReturnType<typeof getContentPost>>>
+export type GetContentPostQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+
+
+/**
+ * @summary One content post
+ */
+
+export function useGetContentPost<TData = Awaited<ReturnType<typeof getContentPost>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getContentPost>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetContentPostQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
 
 export const getUpdateContentPostUrl = (id: string,) => {
 
@@ -14350,6 +14430,79 @@ export const useHandoffContentPost = <TError = ErrorType<BadRequestResponse | Un
       return useMutation(getHandoffContentPostMutationOptions(options));
     }
 
+export const getDeleteContentCommentUrl = (id: string,
+    commentId: string,) => {
+
+
+
+
+  return `/api/content-posts/${id}/comments/${commentId}`
+}
+
+/**
+ * Also mounted at /content. Needs content.edit. Only its author or a manager may remove it; the client's comments stay on record (403).
+ * @summary Remove a team comment from a post
+ */
+export const deleteContentComment = async (id: string,
+    commentId: string, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeleteContentCommentUrl(id,commentId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getDeleteContentCommentMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteContentComment>>, TError,{id: string;commentId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteContentComment>>, TError,{id: string;commentId: string}, TContext> => {
+
+const mutationKey = ['deleteContentComment'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteContentComment>>, {id: string;commentId: string}> = (props) => {
+          const {id,commentId} = props ?? {};
+
+          return  deleteContentComment(id,commentId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteContentCommentMutationResult = NonNullable<Awaited<ReturnType<typeof deleteContentComment>>>
+
+    export type DeleteContentCommentMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+
+    /**
+ * @summary Remove a team comment from a post
+ */
+export const useDeleteContentComment = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteContentComment>>, TError,{id: string;commentId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteContentComment>>,
+        TError,
+        {id: string;commentId: string},
+        TContext
+      > => {
+      return useMutation(getDeleteContentCommentMutationOptions(options));
+    }
+
 export const getPinContentCommentUrl = (id: string,) => {
 
 
@@ -16210,6 +16363,84 @@ export const useAcceptPublicProposal = <TError = ErrorType<PublicErrorResponse>,
       > => {
       return useMutation(getAcceptPublicProposalMutationOptions(options));
     }
+
+export const getGetIdeationAccessUrl = () => {
+
+
+
+
+  return `/api/ideation/access`
+}
+
+/**
+ * Needs ideation.view.
+ * @summary What the signed-in user may do in Ideation
+ */
+export const getIdeationAccess = async ( options?: RequestInit): Promise<GetIdeationAccess200> => {
+
+  return customFetch<GetIdeationAccess200>(getGetIdeationAccessUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetIdeationAccessQueryKey = () => {
+    return [
+    `/api/ideation/access`
+    ] as const;
+    }
+
+
+export const getGetIdeationAccessQueryOptions = <TData = Awaited<ReturnType<typeof getIdeationAccess>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIdeationAccess>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetIdeationAccessQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getIdeationAccess>>> = ({ signal }) => getIdeationAccess({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIdeationAccess>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetIdeationAccessQueryResult = NonNullable<Awaited<ReturnType<typeof getIdeationAccess>>>
+export type GetIdeationAccessQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary What the signed-in user may do in Ideation
+ */
+
+export function useGetIdeationAccess<TData = Awaited<ReturnType<typeof getIdeationAccess>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getIdeationAccess>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetIdeationAccessQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
 
 export const getListIdeationPlansUrl = (params?: ListIdeationPlansParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -20683,6 +20914,84 @@ export function useDownloadInvoicePdf<TData = Awaited<ReturnType<typeof download
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getDownloadInvoicePdfQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getGetAiStatusUrl = () => {
+
+
+
+
+  return `/api/ai/status`
+}
+
+/**
+ * contexts lists the forms this user may ask AI to fill.
+ * @summary Whether AI writing help is set up
+ */
+export const getAiStatus = async ( options?: RequestInit): Promise<GetAiStatus200> => {
+
+  return customFetch<GetAiStatus200>(getGetAiStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAiStatusQueryKey = () => {
+    return [
+    `/api/ai/status`
+    ] as const;
+    }
+
+
+export const getGetAiStatusQueryOptions = <TData = Awaited<ReturnType<typeof getAiStatus>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAiStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAiStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAiStatus>>> = ({ signal }) => getAiStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAiStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAiStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getAiStatus>>>
+export type GetAiStatusQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary Whether AI writing help is set up
+ */
+
+export function useGetAiStatus<TData = Awaited<ReturnType<typeof getAiStatus>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAiStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAiStatusQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

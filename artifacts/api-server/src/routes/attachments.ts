@@ -138,6 +138,7 @@ async function assertEntityAccess(
       Boolean(req.userIsDelegatedAdmin);
     if (isPrivileged) return true;
 
+    // Same rule as opening the task itself: only its assignees (or the requester while pending).
     const [task] = await db
       .select({
         assigneeId: tasksTable.assigneeId,
@@ -150,16 +151,10 @@ async function assertEntityAccess(
 
     if (!task) throw createError("Task not found", 404);
 
-    const isApprovedOrModified =
-      task.approvalStatus === "APPROVED" ||
-      task.approvalStatus === "MODIFIED" ||
-      !task.approvalStatus;
-
-    // Active tasks are accessible to all team members for uploading/viewing work
-    if (!isApprovedOrModified && !canEmployeeAccessTask(task, req.userId)) {
+    if (!canEmployeeAccessTask(task, req.userId)) {
       throw createError("Forbidden: You do not have access to this task's attachments", 403);
     }
-    // Ordinary team members may view/add, but only manage (delete) what they uploaded themselves.
+    // Assignees may view/add, but only manage (delete) what they uploaded themselves.
     return false;
   }
 
@@ -323,6 +318,25 @@ router.delete("/:id", requirePermission("attachments.upload"), asyncHandler(asyn
   }
 
   await db.delete(fileAttachmentsTable).where(eq(fileAttachmentsTable.id, id));
+
+  // Work removed from a task also leaves the content post it was synced to.
+  if (normalizedType === "task" || normalizedType === "tasks") {
+    const [post] = await db
+      .select({ id: contentPostsTable.id, mediaUrls: contentPostsTable.mediaUrls, coverImageUrl: contentPostsTable.coverImageUrl })
+      .from(contentPostsTable)
+      .where(eq(contentPostsTable.linkedTaskId, attachment.entityId));
+    if (post) {
+      const media = (Array.isArray(post.mediaUrls) ? post.mediaUrls : []).filter((u) => u !== attachment.url);
+      await db
+        .update(contentPostsTable)
+        .set({
+          mediaUrls: media,
+          mediaFiles: media,
+          ...(post.coverImageUrl === attachment.url ? { coverImageUrl: media[0] ?? null } : {}),
+        })
+        .where(eq(contentPostsTable.id, post.id));
+    }
+  }
   return res.status(204).send();
 }));
 

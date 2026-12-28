@@ -14,6 +14,7 @@ import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { meetingLogger } from "../lib/logger";
 import { assertOneOf, assertTransition, type TransitionTable } from "../lib/stateMachine";
+import { IST } from "../lib/ist";
 
 // Two "shoot" models exist side by side and are deliberately NOT merged here (5.2-25):
 //  1. the `shoots` table (routes/shoots.ts): a dedicated production record with crew/FKs, used by the shoots module;
@@ -28,6 +29,19 @@ const MEETING_TRANSITIONS: TransitionTable<MeetingStatus> = {
   COMPLETED: ["SCHEDULED"],
   CANCELLED: ["SCHEDULED"],
 };
+
+/** Meeting times in notification text are India time, whatever timezone the server is in. */
+function formatMeetingTime(at: Date): string {
+  const text = at.toLocaleString("en-US", {
+    timeZone: IST.zone,
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${text} IST`;
+}
 
 const router = Router();
 const SHOOT_TITLE_PREFIX = "[SHOOT] ";
@@ -89,7 +103,10 @@ function parseStoredShootDetails(description: string | null) {
   }
 }
 
+// The Meetings section is needed for everything except opening ONE meeting: invited people and shoot crew must be
+// able to open the meeting their notification points at. `GET /:id` itself allows only the organizer and invitees.
 router.use((req, res, next): void => {
+  if (req.method === "GET" && isValidUUID(req.path.slice(1))) return next();
   if (!canManageMeetingWorkspace(
     (req as any).userSystemRole,
     (req as any).userConfiguredModules,
@@ -213,7 +230,7 @@ router.get("/", requirePermission("meetings.view"), asyncHandler(async (req, res
 }));
 
 // GET /meetings/:id - Get single meeting details
-router.get("/:id", requirePermission("meetings.view"), asyncHandler(async (req, res) => {
+router.get("/:id", asyncHandler(async (req, res) => {
   const id = String(req.params.id ?? "");
   const userId = (req as any).userId;
   const userRole = (req as any).userSystemRole;
@@ -435,13 +452,7 @@ router.post("/", requirePermission("meetings.create"), asyncHandler(async (req, 
   // Determine notify target user IDs (all invited except creator)
   const notifyUserIds = finalAttendeeIds.filter((id) => id !== userId);
 
-  const formattedTime = start.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const formattedTime = formatMeetingTime(start);
 
   const notifPayload = isShoot
     ? {
@@ -632,7 +643,13 @@ router.put("/:id", requirePermission("meetings.edit"), asyncHandler(async (req, 
     if (!canViewTeam) {
       throw createError("Forbidden: Enable Team to update meeting invitees", 403);
     }
-    const finalIds = Array.from(new Set(isShoot ? attendeeUserIds : [...attendeeUserIds, userId]));
+    const current = await db.select({ userId: meetingAttendees.userId, status: meetingAttendees.status })
+      .from(meetingAttendees)
+      .where(eq(meetingAttendees.meetingId, id));
+    const currentStatus = new Map(current.map((attendee) => [attendee.userId as string, attendee.status]));
+    // The organizer stays on their own meeting; whoever is editing it is not added.
+    const organizerId = existing.organizerId ?? userId;
+    const finalIds = Array.from(new Set(isShoot ? attendeeUserIds : [...attendeeUserIds, organizerId]));
     if (isShoot && finalIds.length === 0) {
       throw createError("Assign at least one team member to this shoot", 400);
     }
@@ -644,7 +661,8 @@ router.put("/:id", requirePermission("meetings.edit"), asyncHandler(async (req, 
       name: users.name,
       email: users.email,
     }).from(users).where(and(
-      eq(users.isActive, true),
+      // Someone deactivated after being invited must not make the meeting uneditable.
+      or(eq(users.isActive, true), inArray(users.id, [...current.flatMap((a) => a.userId ?? []), organizerId])),
       inArray(users.id, finalIds),
     ));
     if (activeUsers.length !== finalIds.length) {
@@ -658,7 +676,7 @@ router.put("/:id", requirePermission("meetings.edit"), asyncHandler(async (req, 
         userId: inviteeId,
         name: invitee.name,
         email: invitee.email,
-        status: !isShoot && inviteeId === userId ? "ORGANIZER" : "INVITED",
+        status: !isShoot && inviteeId === organizerId ? "ORGANIZER" : currentStatus.get(inviteeId) ?? "INVITED",
       };
     });
   }
@@ -720,13 +738,7 @@ router.put("/:id", requirePermission("meetings.edit"), asyncHandler(async (req, 
     const notifyUserIds = attendeesToInsert
       .map((attendee) => attendee.userId)
       .filter((attendeeId) => attendeeId !== userId);
-    const formattedTime = start.toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
+    const formattedTime = formatMeetingTime(start);
 
     if (notifyUserIds.length > 0) {
       await NotificationService.createNotificationsForUsers(notifyUserIds, {

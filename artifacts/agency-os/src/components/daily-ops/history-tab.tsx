@@ -45,6 +45,7 @@ export function DailyOpsHistoryTab({
             ))}
           </div>
           <div className="pt-3 border-t space-y-2">
+            <p className="text-xs text-muted-foreground">To correct a day: select its snapshot and give a reason.</p>
             <input aria-label="Correction reason"
               type="text"
               placeholder="Correction reason..."
@@ -54,10 +55,10 @@ export function DailyOpsHistoryTab({
             />
             <button
               onClick={onCorrection}
-              disabled={busy}
-              className="w-full py-1.5 rounded-lg border text-xs font-medium hover:bg-accent"
+              disabled={busy || !selectedReport || !correctionReason.trim()}
+              className="w-full py-1.5 rounded-lg border text-xs font-medium hover:bg-accent disabled:opacity-50"
             >
-              Create Corrected Version
+              {selectedReport ? `Correct ${selectedReport.reportingDate} (new version)` : "Create Corrected Version"}
             </button>
           </div>
         </div>

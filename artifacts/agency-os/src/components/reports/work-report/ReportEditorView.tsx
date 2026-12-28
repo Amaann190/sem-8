@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { toPayload } from "../report-form";
+import { useAuth } from "@/App";
+import { hasExplicitModuleAccess, isManagerOrAdminRole, isSuperAdminRole } from "@/lib/permissions";
+import { toFormData, toPayload } from "../report-form";
 import { validateDateRange } from "../report-period";
-import { isOwnerEditable } from "../report-status";
+import { isOwnerEditable, normalizeReportStatus, REPORT_STATUS } from "../report-status";
 import type { WorkReport } from "../report-types";
 import { useDeleteReport, useReportActions, useSystemProjects } from "../use-work-reports";
 import { downloadWorkReportPdf } from "./download-pdf";
@@ -31,9 +33,13 @@ export function ReportEditorView({
   currentUserId?: string;
 }) {
   const confirmAction = useConfirm();
-  const { data: systemProjects = [] } = useSystemProjects();
+  // The project list needs the Projects module (or a manager account); without it the picker stays empty.
+  const { user } = useAuth();
+  const { data: systemProjects = [] } = useSystemProjects(
+    isSuperAdminRole(user?.systemRole ?? "") || isManagerOrAdminRole(user) || hasExplicitModuleAccess(user?.allowedModules, "projects"),
+  );
   const { formData, setField, setPeriod, addProject, removeProject, updateProject, setFormData } = useReportForm(report);
-  const { autoFill, isAutoFilling } = useReportAutoFill(formData, setFormData);
+  const { autoFill, isAutoFilling } = useReportAutoFill(reportId, formData, setFormData);
 
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isAuditOpen, setIsAuditOpen] = useState(false);
@@ -57,7 +63,31 @@ export function ReportEditorView({
   const deleteDraft = useDeleteReport(onClose);
 
   const isOwner = report.userId === currentUserId;
-  const isEditable = isManagerOrAdmin || (isOwner && isOwnerEditable(report.status));
+  const status = normalizeReportStatus(report.status);
+  const locked = status === REPORT_STATUS.APPROVED || status === REPORT_STATUS.ARCHIVED;
+  const isEditable = !locked && (isOwner ? isOwnerEditable(report.status) : isManagerOrAdmin);
+
+  // Typed-but-unsaved changes are never dropped silently.
+  const isDirty = isEditable && JSON.stringify(toPayload(formData)) !== JSON.stringify(toPayload(toFormData(report)));
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
+
+  const handleClose = async () => {
+    if (isDirty && !(await confirmAction({ title: "Discard unsaved changes?", description: "Your edits to this report have not been saved.", confirmLabel: "Discard" }))) return;
+    onClose();
+  };
+  /** Review actions reload the report, which would replace unsaved edits. */
+  const afterSaving = (action: () => void) => () => {
+    if (isDirty) toast.error("Save your changes first (Save Draft).");
+    else action();
+  };
 
   /** Validated payload, or null after telling the user what is wrong. */
   const payloadOrWarn = () => {
@@ -96,7 +126,7 @@ export function ReportEditorView({
     <div className="w-full space-y-6 pb-20">
       <ReportEditorHeader
         report={report}
-        onClose={onClose}
+        onClose={handleClose}
         onOpenHistory={() => setIsHistoryOpen(true)}
         onOpenAudit={() => setIsAuditOpen(true)}
         onDownload={() => downloadWorkReportPdf(reportId, report.title)}
@@ -105,9 +135,10 @@ export function ReportEditorView({
       <ReportStatusBanners
         report={report}
         isManager={isManagerOrAdmin}
+        isOwner={isOwner}
         markingUnderReview={actions.markUnderReview.isPending}
         reviewingReopen={actions.reviewReopen.isPending}
-        onMarkUnderReview={() => actions.markUnderReview.mutate()}
+        onMarkUnderReview={afterSaving(() => actions.markUnderReview.mutate())}
         onReviewReopen={(action) => actions.reviewReopen.mutate(action)}
         onRequestReopen={() => setIsReopenOpen(true)}
       />
@@ -139,13 +170,13 @@ export function ReportEditorView({
           save: actions.saveDraft.isPending,
           submit: actions.submit.isPending,
         }}
-        onClose={onClose}
+        onClose={handleClose}
         onDelete={handleDelete}
         onRestore={() => actions.toggleArchive.mutate("restore")}
         onArchive={() => actions.toggleArchive.mutate("archive")}
         onDownload={() => downloadWorkReportPdf(reportId, report.title)}
-        onRequestChanges={() => setIsRequestChangesOpen(true)}
-        onApprove={() => actions.approve.mutate()}
+        onRequestChanges={afterSaving(() => setIsRequestChangesOpen(true))}
+        onApprove={afterSaving(() => actions.approve.mutate())}
         onSave={handleSave}
         onSubmit={handleSubmit}
       />

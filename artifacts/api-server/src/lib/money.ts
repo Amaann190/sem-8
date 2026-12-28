@@ -106,6 +106,15 @@ const STATE_CODE_BY_NAME: Record<string, string> = {
   "andaman & nicobar islands": "35", "telangana": "36", "ladakh": "38",
 };
 
+/** Names with spaces and punctuation removed, plus the abbreviations the web preview accepts. */
+const stateKey = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z]/g, "");
+const STATE_CODE_BY_KEY: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(STATE_CODE_BY_NAME).map(([name, code]) => [stateKey(name), code])),
+  jk: "01", uttaranchal: "05", nctofdelhi: "07", andamanandnicobar: "35", dnh: "26", mh: "27", ka: "29", tn: "33",
+  dl: "07", gj: "24", up: "09", wb: "19", hr: "06", rj: "08", ts: "36", ap: "37", kl: "32", pb: "03", mp: "23",
+  br: "10", od: "21",
+};
+
 /** GST state code ("27") for a state name, a two-digit code, or a GSTIN. null when unknown. */
 export function stateCodeOf(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -113,7 +122,10 @@ export function stateCodeOf(value: string | null | undefined): string | null {
   if (!v) return null;
   if (/^\d{2}$/.test(v)) return v;
   if (/^\d{2}[A-Z0-9]{13}$/i.test(v)) return v.slice(0, 2);
-  return STATE_CODE_BY_NAME[v.toLowerCase().replace(/\s+/g, " ")] ?? null;
+  // "27 - Maharashtra"
+  const lead = v.match(/^(\d{2})\b/);
+  if (lead) return lead[1];
+  return STATE_CODE_BY_KEY[stateKey(v)] ?? null;
 }
 
 export type GstType = "CGST_SGST" | "IGST" | "UTGST" | "NONE";
@@ -139,7 +151,7 @@ export interface GstTypeInput {
 export function resolveGstType(input: GstTypeInput): GstType {
   const requested = String(input.requested ?? "").toUpperCase();
   if (requested === "NONE") return "NONE";
-  const supplier = stateCodeOf(input.companyStateCode) ?? stateCodeOf(input.companyState) ?? stateCodeOf(input.companyGstin);
+  const supplier = stateCodeOf(input.companyStateCode) ?? stateCodeOf(input.companyGstin) ?? stateCodeOf(input.companyState);
   const recipient = stateCodeOf(input.placeOfSupply) ?? stateCodeOf(input.clientState) ?? stateCodeOf(input.clientGstin);
   if (supplier && recipient) return supplier === recipient ? "CGST_SGST" : "IGST";
   if (requested === "IGST" || requested === "UTGST") return requested as GstType;
@@ -157,7 +169,7 @@ export interface GstWarning {
  */
 export function gstTypeWarnings(input: GstTypeInput): GstWarning[] {
   if (String(input.requested ?? "").toUpperCase() === "NONE") return [];
-  const supplier = stateCodeOf(input.companyStateCode) ?? stateCodeOf(input.companyState) ?? stateCodeOf(input.companyGstin);
+  const supplier = stateCodeOf(input.companyStateCode) ?? stateCodeOf(input.companyGstin) ?? stateCodeOf(input.companyState);
   const recipient = stateCodeOf(input.placeOfSupply) ?? stateCodeOf(input.clientState) ?? stateCodeOf(input.clientGstin);
   if (!supplier) {
     return [{

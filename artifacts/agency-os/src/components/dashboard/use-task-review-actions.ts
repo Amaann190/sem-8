@@ -61,8 +61,6 @@ export function useTaskReviewActions(onChanged?: () => void) {
         taskId,
         {
           status: "IN_PROGRESS",
-          notes: rejectionReason || undefined,
-          assignmentNote: rejectionReason || undefined,
           rejectionReason: rejectionReason || undefined,
         },
         "Task sent back to In Progress for revisions.",

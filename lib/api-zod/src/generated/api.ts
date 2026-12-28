@@ -1733,6 +1733,7 @@ export const UpdateProjectRequestStatusResponse = zod.object({
  * @summary List tasks
  */
 export const ListTasksResponseItem = zod.object({
+  "coAssigneeNames": zod.array(zod.string()).optional().describe('On the task list only.'),
   "id": zod.string(),
   "title": zod.string(),
   "status": zod.string().nullish().describe('TODO, IN_PROGRESS, IN_REVIEW, DONE, BLOCKED or COMPLETED.'),
@@ -1831,6 +1832,7 @@ export const GetTaskParams = zod.object({
 })
 
 export const GetTaskResponse = zod.object({
+  "coAssigneeNames": zod.array(zod.string()).optional().describe('On the task list only.'),
   "id": zod.string(),
   "title": zod.string(),
   "status": zod.string().nullish().describe('TODO, IN_PROGRESS, IN_REVIEW, DONE, BLOCKED or COMPLETED.'),
@@ -1924,6 +1926,7 @@ export const UpdateTaskBody = zod.object({
 })
 
 export const UpdateTaskResponse = zod.object({
+  "coAssigneeNames": zod.array(zod.string()).optional().describe('On the task list only.'),
   "id": zod.string(),
   "title": zod.string(),
   "status": zod.string().nullish().describe('TODO, IN_PROGRESS, IN_REVIEW, DONE, BLOCKED or COMPLETED.'),
@@ -1992,6 +1995,7 @@ export const ListSubtasksParams = zod.object({
 })
 
 export const ListSubtasksResponseItem = zod.object({
+  "coAssigneeNames": zod.array(zod.string()).optional().describe('On the task list only.'),
   "id": zod.string(),
   "title": zod.string(),
   "status": zod.string().nullish().describe('TODO, IN_PROGRESS, IN_REVIEW, DONE, BLOCKED or COMPLETED.'),
@@ -2053,6 +2057,7 @@ export const NotifyDailyTaskSummaryResponse = zod.object({
   "totalToday": zod.number().optional(),
   "totalOverdue": zod.number().optional(),
   "todaysTasks": zod.array(zod.object({
+  "coAssigneeNames": zod.array(zod.string()).optional().describe('On the task list only.'),
   "id": zod.string(),
   "title": zod.string(),
   "status": zod.string().nullish().describe('TODO, IN_PROGRESS, IN_REVIEW, DONE, BLOCKED or COMPLETED.'),
@@ -2295,6 +2300,56 @@ export const CreateContentPostBody = zod.object({
   "description": zod.string().nullish(),
   "hashtags": zod.string().nullish()
 }).describe('Server-stamped fields (approval, publishing) are ignored.')
+
+
+/**
+ * Also mounted at /content. Needs content.view.
+ * @summary One content post
+ */
+export const GetContentPostParams = zod.object({
+  "id": zod.string()
+})
+
+export const GetContentPostResponse = zod.object({
+  "id": zod.string(),
+  "platform": zod.string().nullish().describe('INSTAGRAM, FACEBOOK, LINKEDIN, X, TIKTOK, YOUTUBE, PINTEREST or TWITTER.'),
+  "contentType": zod.string().nullish().describe('POST, REEL, STORY, CAROUSEL, VIDEO or SHORTS.'),
+  "status": zod.string().nullish().describe('IDEA, SCRIPTING, SHOOTING, DESIGNING, PRODUCTION, IN_REVIEW, ADMIN_APPROVED, SCHEDULED, PUBLISHED, SCHEDULING or POSTED.'),
+  "caption": zod.string().nullish(),
+  "scheduledAt": zod.string().nullish().describe('Date or ISO timestamp, stored as text.'),
+  "clientId": zod.string().nullish(),
+  "assigneeId": zod.string().nullish(),
+  "notes": zod.string().nullish(),
+  "script": zod.string().nullish(),
+  "ideation": zod.string().nullish(),
+  "referenceLinks": zod.array(zod.object({
+  "label": zod.string(),
+  "url": zod.string()
+})).nullish(),
+  "referenceUrl": zod.string().nullish(),
+  "description": zod.string().nullish(),
+  "title": zod.string().nullish(),
+  "shootDate": zod.string().nullish(),
+  "format": zod.string().nullish(),
+  "assetsLink": zod.string().nullish(),
+  "mediaUrls": zod.array(zod.string()).nullish(),
+  "mediaFiles": zod.array(zod.string()).nullish(),
+  "coverImageUrl": zod.string().nullish(),
+  "customProperties": zod.array(zod.object({
+  "key": zod.string().optional(),
+  "value": zod.string().optional()
+})).nullish(),
+  "comments": zod.array(zod.unknown()).nullish(),
+  "needsRevision": zod.union([zod.string(),zod.boolean(),zod.null()]).optional(),
+  "approvalStatus": zod.string().nullish(),
+  "rejectionNote": zod.string().nullish(),
+  "approvedBy": zod.string().nullish(),
+  "approvedAt": zod.string().nullish(),
+  "clientName": zod.string().nullish(),
+  "assigneeName": zod.string().nullish(),
+  "createdAt": zod.string().optional(),
+  "clientApprovalStatus": zod.number().optional()
+}).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 
 
 /**
@@ -2562,7 +2617,7 @@ export const GetFinancialSummaryResponse = zod.object({
   "totalBilled": zod.number().nullish(),
   "totalCollected": zod.number().nullish(),
   "totalRevenue": zod.number().nullish().describe('Same as totalCollected (kept for older readers).'),
-  "outstanding": zod.number().nullish(),
+  "outstanding": zod.number().nullish().describe('Every unpaid balance of an issued tax invoice. `overdue` is the part of it past its due date.'),
   "overdue": zod.number().nullish(),
   "paidCount": zod.number().nullish(),
   "invoiceCount": zod.number().nullish()
@@ -4050,6 +4105,7 @@ export const ListExpensesQueryParams = zod.object({
 })
 
 export const ListExpensesResponseItem = zod.object({
+  "billedInvoiceId": zod.string().nullish().describe('The client invoice this expense was charged on.'),
   "id": zod.string(),
   "userId": zod.string().optional(),
   "employeeName": zod.string().nullish(),
@@ -4126,6 +4182,7 @@ export const ListMyExpensesQueryParams = zod.object({
 })
 
 export const ListMyExpensesResponseItem = zod.object({
+  "billedInvoiceId": zod.string().nullish().describe('The client invoice this expense was charged on.'),
   "id": zod.string(),
   "userId": zod.string().optional(),
   "employeeName": zod.string().nullish(),
@@ -4187,6 +4244,7 @@ export const ApproveExpenseBody = zod.object({
 })
 
 export const ApproveExpenseResponse = zod.object({
+  "billedInvoiceId": zod.string().nullish().describe('The client invoice this expense was charged on.'),
   "id": zod.string(),
   "userId": zod.string().optional(),
   "employeeName": zod.string().nullish(),
@@ -4232,6 +4290,7 @@ export const RejectExpenseBody = zod.object({
 })
 
 export const RejectExpenseResponse = zod.object({
+  "billedInvoiceId": zod.string().nullish().describe('The client invoice this expense was charged on.'),
   "id": zod.string(),
   "userId": zod.string().optional(),
   "employeeName": zod.string().nullish(),
@@ -4273,6 +4332,7 @@ export const ReimburseExpenseParams = zod.object({
 })
 
 export const ReimburseExpenseResponse = zod.object({
+  "billedInvoiceId": zod.string().nullish().describe('The client invoice this expense was charged on.'),
   "id": zod.string(),
   "userId": zod.string().optional(),
   "employeeName": zod.string().nullish(),
@@ -4914,6 +4974,8 @@ export const CheckOutResponse = zod.object({
  * @summary Today's attendance of the signed-in user
  */
 export const GetTodayAttendanceResponse = zod.object({
+  "canViewAll": zod.boolean().optional(),
+  "canMarkAbsent": zod.boolean().optional(),
   "checkedIn": zod.boolean(),
   "status": zod.string().nullish(),
   "checkInAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
@@ -5200,6 +5262,7 @@ export const GetLeaveBalanceQueryParams = zod.object({
 })
 
 export const GetLeaveBalanceResponse = zod.object({
+  "canApprove": zod.boolean().optional(),
   "id": zod.string().optional(),
   "userId": zod.string(),
   "year": zod.number(),
@@ -5276,6 +5339,7 @@ export const GetPayrollSummaryQueryParams = zod.object({
 })
 
 export const GetPayrollSummaryResponse = zod.object({
+  "canManage": zod.boolean().optional(),
   "month": zod.string(),
   "finalized": zod.boolean(),
   "runStatus": zod.enum(['NONE', 'DRAFT', 'FINALIZED']).optional(),
@@ -5954,6 +6018,7 @@ export const ListApprovalsResponseItem = zod.object({
   "createdAt": zod.string().optional(),
   "updatedAt": zod.string().optional()
 }).and(zod.object({
+  "canDecide": zod.boolean().optional(),
   "requesterName": zod.string().optional(),
   "approverName": zod.string().optional(),
   "delegatedToName": zod.string().nullish(),
@@ -6368,6 +6433,16 @@ export const HandoffContentPostResponse = zod.object({
   "createdAt": zod.string().optional(),
   "clientApprovalStatus": zod.number().optional()
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
+})
+
+
+/**
+ * Also mounted at /content. Needs content.edit. Only its author or a manager may remove it; the client's comments stay on record (403).
+ * @summary Remove a team comment from a post
+ */
+export const DeleteContentCommentParams = zod.object({
+  "id": zod.string(),
+  "commentId": zod.string()
 })
 
 
@@ -7274,6 +7349,17 @@ export const AcceptPublicProposalResponse = zod.object({
 
 
 /**
+ * Needs ideation.view.
+ * @summary What the signed-in user may do in Ideation
+ */
+export const GetIdeationAccessResponse = zod.object({
+  "create": zod.boolean(),
+  "edit": zod.boolean(),
+  "approve": zod.boolean()
+})
+
+
+/**
  * Requires ideation.view. Newest month first. Each row carries the client's company name.
  * @summary List monthly content plans
  */
@@ -8157,7 +8243,8 @@ export const RunDailyOpsCronPostResponse = zod.object({
  */
 export const GetWorkReportAutoFillQueryParams = zod.object({
   "startDate": zod.coerce.string().optional().describe('YYYY-MM-DD. Defaults to 7 days before endDate. 400 INVALID_DATE for a bad date, 400 INVALID_DATE_RANGE when it is after endDate.'),
-  "endDate": zod.coerce.string().optional().describe('YYYY-MM-DD. Defaults to today (IST).')
+  "endDate": zod.coerce.string().optional().describe('YYYY-MM-DD. Defaults to today (IST).'),
+  "reportId": zod.coerce.string().optional().describe('Fill from this report\'s owner instead of the signed-in user. 403 unless it is your own or you hold reports.approve.')
 })
 
 export const GetWorkReportAutoFillResponse = zod.object({
@@ -9227,6 +9314,16 @@ export const DownloadInvoiceExcelParams = zod.object({
  */
 export const DownloadInvoicePdfParams = zod.object({
   "id": zod.string()
+})
+
+
+/**
+ * contexts lists the forms this user may ask AI to fill.
+ * @summary Whether AI writing help is set up
+ */
+export const GetAiStatusResponse = zod.object({
+  "configured": zod.boolean(),
+  "contexts": zod.array(zod.string())
 })
 
 
@@ -10846,6 +10943,7 @@ export const ReassignWorkloadTaskBody = zod.object({
 })
 
 export const ReassignWorkloadTaskResponse = zod.object({
+  "coAssigneeNames": zod.array(zod.string()).optional().describe('On the task list only.'),
   "id": zod.string(),
   "title": zod.string(),
   "status": zod.string().nullish().describe('TODO, IN_PROGRESS, IN_REVIEW, DONE, BLOCKED or COMPLETED.'),

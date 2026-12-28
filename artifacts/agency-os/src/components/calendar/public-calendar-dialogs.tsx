@@ -2,15 +2,16 @@ import { safeHttpUrl } from "@/lib/pdf-utils";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { MediaPreview, creativeUrlsOf } from "@/components/content/media-preview";
 import {
   Clock, CheckCircle2, XCircle, AlertTriangle, MessageSquare, Send,
-  Sparkles, ExternalLink, Tag, FileText, ImageIcon, Layers
+  Sparkles, ExternalLink, Tag, FileText, ImageIcon
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatScheduleLabel, type PublicPost } from "./public-calendar-utils";
@@ -124,41 +125,21 @@ export function PublicCalendarDialogs({
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 flex items-center gap-1.5">
                   <ImageIcon className="h-3.5 w-3.5" /> Creative Assets Preview
                 </p>
-                {viewPost.mediaUrls && viewPost.mediaUrls.length > 0 ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
-                    {viewPost.mediaUrls.map((url, idx) => (
-                      <div key={idx} className="rounded-xl overflow-hidden border border-border bg-slate-100 dark:bg-slate-800 relative group">
-                        <img src={url} alt={`Preview ${idx + 1}`} className="w-full h-48 object-cover" />
+                {creativeUrlsOf(viewPost).length > 0 ? (
+                  <div className={cn("grid grid-cols-1 gap-3 min-w-0", creativeUrlsOf(viewPost).length > 1 && "sm:grid-cols-2")}>
+                    {creativeUrlsOf(viewPost).map((url, idx) => (
+                      <div key={`${viewPost.id}-${url}`} className="rounded-xl overflow-hidden border border-border bg-slate-100 dark:bg-slate-800 min-w-0">
+                        <MediaPreview url={url} alt={`Preview ${idx + 1}`} className="max-h-[360px]" />
                         <a
                           href={safeHttpUrl(url) ?? undefined}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-medium gap-1"
+                          className="flex items-center justify-center gap-1 py-1.5 text-xs font-medium text-primary hover:underline"
                         >
-                          <ExternalLink className="h-4 w-4" /> View Fullscreen
+                          <ExternalLink className="h-3.5 w-3.5" /> Open in new tab
                         </a>
                       </div>
                     ))}
-                  </div>
-                ) : viewPost.assetsLink ? (
-                  <div className="bg-slate-50 dark:bg-slate-900 border border-border rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 min-w-0 w-full overflow-hidden">
-                    <div className="flex items-center gap-3 min-w-0 flex-1 w-full overflow-hidden">
-                      <div className="p-2 bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 rounded-lg shrink-0">
-                        <Layers className="h-5 w-5" />
-                      </div>
-                      <div className="min-w-0 flex-1 overflow-hidden">
-                        <p className="text-xs font-semibold">Shared Drive Assets</p>
-                        <p className="text-xs text-muted-foreground truncate select-all">{viewPost.assetsLink}</p>
-                      </div>
-                    </div>
-                    <a
-                      href={safeHttpUrl(viewPost.assetsLink) ?? undefined}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1 text-xs shrink-0 w-full sm:w-auto justify-center")}
-                    >
-                      Open Link <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
                   </div>
                 ) : (
                   <div className="bg-slate-50 dark:bg-slate-900/60 border border-dashed border-border rounded-xl p-5 text-center text-muted-foreground space-y-1 min-w-0">
@@ -229,6 +210,13 @@ export function PublicCalendarDialogs({
               )}
 
               {/* ─── Bottom Client Action Bar ───────────────────── */}
+              {!viewPost.canReview ? (
+                <p className="mt-6 pt-4 border-t border-border text-xs text-muted-foreground font-medium">
+                  {viewPost.approvalStatus === "APPROVED"
+                    ? "You approved this item."
+                    : "This item is not awaiting your review. Contact your account manager to request a change."}
+                </p>
+              ) : (
               <div className="mt-6 pt-4 border-t border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 min-w-0 w-full">
                 <p className="text-xs text-muted-foreground font-medium shrink-0">
                   Client Action
@@ -268,6 +256,7 @@ export function PublicCalendarDialogs({
                   </Button>
                 </div>
               </div>
+              )}
             </div>
           )}
         </DialogContent>

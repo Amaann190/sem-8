@@ -15,10 +15,12 @@ interface Props {
   setValue: UseFormSetValue<LeadFormValues>;
   errors: FieldErrors<LeadFormValues>;
   isEdit?: boolean;
+  /** A converted lead has its client already, so its stage stays Won. */
+  stageLocked?: boolean;
 }
 
 /** Shared by the create and edit lead dialogs. */
-export function LeadFormFields({ register, control, setValue, errors, isEdit = false }: Props) {
+export function LeadFormFields({ register, control, setValue, errors, isEdit = false, stageLocked = false }: Props) {
   return (
     <div className="space-y-4">
       {!isEdit && (
@@ -77,7 +79,7 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
         <div className="space-y-1.5">
           <Label>Stage</Label>
           <Controller control={control} name="stage" render={({ field }) => (
-            <Select value={field.value || "LEAD"} onValueChange={(v) => field.onChange(v ?? "LEAD")}>
+            <Select value={field.value || "LEAD"} onValueChange={(v) => field.onChange(v ?? "LEAD")} disabled={stageLocked}>
               <SelectTrigger aria-label="Stage"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {STAGES.map((s) => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}

@@ -14,7 +14,7 @@ import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { requirePermission, isManagerRole } from "../middleware/auth";
 import { createError } from "../middleware/errorHandler";
-import { addDays, istDate, monthIST, startOfDayIST } from "../lib/ist";
+import { addDays, istDate, monthIST, startOfDayIST, todayIST } from "../lib/ist";
 
 const router = Router();
 
@@ -302,6 +302,8 @@ router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (re
         userId: attendanceTable.userId,
         status: attendanceTable.status,
         isLate: attendanceTable.isLate,
+        overtimeStatus: attendanceTable.overtimeStatus,
+        overtimeApprovedMin: attendanceTable.overtimeApprovedMin,
         overtimeMin: attendanceTable.overtimeMin,
       }).from(attendanceTable).where(and(
         inArray(attendanceTable.userId, employeeIds),
@@ -353,7 +355,8 @@ router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (re
       const doneAt = completedAt.get(row.taskId);
       const isLate = Boolean(isDone && due && doneAt && istDate(doneAt) > istDate(due));
       const verified = Boolean(doneAt) || !due;
-      const isOverdue = Boolean(!isDone && due && due.getTime() < now.getTime());
+      // A task is overdue only after its due DAY has passed (IST), not from 05:30 on that day.
+      const isOverdue = Boolean(!isDone && due && istDate(due) < todayIST(now));
 
       if (isDone) {
         employee.completed++;
@@ -388,7 +391,10 @@ router.get("/monthly", requirePermission("reports.view"), asyncHandler(async (re
       else if (status === "ABSENT") employee.attendance.absentDays++;
       else if (status === "ON_LEAVE") employee.attendance.leaveDays++;
       if (row.isLate) employee.attendance.lateDays++;
-      employee.attendance.overtimeMinutes += Math.max(0, row.overtimeMin ?? 0);
+      // Only approved overtime counts, as in payroll.
+      if (row.overtimeStatus === "APPROVED") {
+        employee.attendance.overtimeMinutes += Math.max(0, row.overtimeApprovedMin ?? row.overtimeMin ?? 0);
+      }
     }
     for (const employee of byEmployee.values()) {
       const attendance = employee.attendance;

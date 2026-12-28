@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/App";
-import { canManageModule } from "@/lib/permissions";
+import { can } from "@/lib/finance-access";
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { useListClients, getListInvoicesQueryKey, getGetFinancialSummaryQueryKey, getListClientsQueryKey } from "@workspace/api-client-react";
 import type { Client } from "@workspace/api-client-react";
@@ -38,8 +38,8 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
   const { user } = useAuth();
   const qc = useQueryClient();
   const confirmAction = useConfirm();
-  const canViewClients = canManageModule(user, "clients") || canManageModule(user, "invoices") || canManageModule(user, "finance");
-  const canCreateClients = canManageModule(user, "clients") || user?.systemRole === "SUPER_ADMIN";
+  const canViewClients = can(user, "clients.view");
+  const canCreateClients = can(user, "clients.create");
   const { data: clients } = useListClients(undefined, {
     query: { enabled: canViewClients } as never,
   });
@@ -117,6 +117,10 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
   const companyStateLoaded = companyData !== undefined;
   // An issued invoice keeps its lines, discount and tax: the server refuses edits (409), so the form is read-only there.
   const linesLocked = Boolean(editData && String(editData.status ?? "DRAFT") !== "DRAFT");
+  const cancelled = editData?.status === "CANCELLED";
+  // A new invoice or a saved draft can still be issued from here.
+  const canIssue = !editData || !linesLocked;
+  const submitLabel = canIssue ? (editData ? "Issue Invoice" : "Create Invoice") : "Update Invoice";
   const currency = watched.currency ?? "INR";
   const s = currencySymbol(currency);
 
@@ -143,6 +147,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
     const activeClient = (clients ?? []).find(c => c.id === watched.clientId);
     return {
       number: watched.invoiceNumber || (editData?.number as string | undefined) || undefined,
+      status: (editData?.status as string | undefined) ?? "DRAFT",
       invoiceType,
       invoiceDate: watched.invoiceDate,
       dueDate: watched.dueDate,
@@ -194,7 +199,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
       toast.error(problems[0], { description: problems.length > 1 ? `${problems.length - 1} more to fix.` : undefined });
       return;
     }
-    if (intent === "issue" && !editData && !(await confirmAction({
+    if (intent === "issue" && canIssue && !(await confirmAction({
       title: "Issue this invoice?",
       description: "An issued invoice cannot be deleted or have its lines edited later; it can only be cancelled or credited. Use Save Draft to keep working on it.",
       confirmLabel: "Issue invoice",
@@ -202,26 +207,28 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
     }))) return;
 
     setSaving(true);
+    // A blank field is left out of a new invoice; on a saved one it is sent as null so the old value is removed.
+    const blank = editData ? null : undefined;
     // The server computes subtotal, tax and total from these items: no totals are sent.
     const payload: Record<string, unknown> = {
       number: data.invoiceNumber || undefined,
       invoiceType,
       clientId: data.clientId || undefined,
-      invoiceDate: data.invoiceDate, dueDate: data.dueDate || undefined,
+      invoiceDate: data.invoiceDate, dueDate: data.dueDate || blank,
       currency: data.currency, gstType: interState ? "IGST" : "CGST_SGST",
-      clientGstin: data.clientGstin || undefined, clientPhone: data.clientPhone || undefined,
-      clientEmail: data.clientEmail || undefined, clientPan: data.clientPan || undefined,
-      billingAddress: data.clientAddress || undefined, clientCity: data.clientCity || undefined,
-      clientPostalCode: data.clientPostalCode || undefined, clientState: data.clientState || undefined,
+      clientGstin: data.clientGstin || blank, clientPhone: data.clientPhone || blank,
+      clientEmail: data.clientEmail || blank, clientPan: data.clientPan || blank,
+      billingAddress: data.clientAddress || blank, clientCity: data.clientCity || blank,
+      clientPostalCode: data.clientPostalCode || blank, clientState: data.clientState || blank,
       discount: toNumber(data.discount), discountType: data.discountType,
       lineItems: data.lineItems.map(l => ({
         description: l.description.trim(), hsnSac: l.hsnSac || undefined,
         qty: toNumber(l.qty, 1), unitPrice: toNumber(l.unitPrice), taxPercent: toNumber(l.taxPercent),
       })),
-      notes: data.notes || undefined, termsAndConditions: data.termsAndConditions || undefined,
+      notes: data.notes || blank, termsAndConditions: data.termsAndConditions || blank,
     };
     if (intent === "draft") payload.status = "DRAFT";
-    else if (!editData) payload.status = "SENT";
+    else if (canIssue) payload.status = "SENT";
     try {
       const url = editData ? `/api/invoices/${encodeURIComponent(String(editData.id))}` : "/api/invoices";
       const method = editData ? "PATCH" : "POST";
@@ -230,7 +237,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
         toast.info(`Invoice number ${data.invoiceNumber} was already taken: saved as ${saved.number}.`);
       }
       toast.success(
-        intent === "draft" ? "Draft saved" : editData ? "Invoice updated!" : "Invoice issued!",
+        intent === "draft" ? "Draft saved" : canIssue ? "Invoice issued!" : "Invoice updated!",
       );
       // The server flags a GST type it could only guess (for example when the company state is not set).
       for (const w of Array.isArray(saved?.warnings) ? saved.warnings : []) {
@@ -330,8 +337,9 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
             title={linesLocked ? "An issued invoice cannot go back to draft" : undefined}>
             Save Draft
           </Button>
-          <Button size="sm" onClick={handleSubmit((d) => onSubmit(d, "issue"))} disabled={saving} className="gap-1.5">
-            <FileText className="h-3.5 w-3.5" /> {saving ? "Saving…" : editData ? "Update Invoice" : "Create Invoice"}
+          <Button size="sm" onClick={handleSubmit((d) => onSubmit(d, "issue"))} disabled={saving || cancelled} className="gap-1.5"
+            title={cancelled ? "A cancelled invoice cannot be edited" : undefined}>
+            <FileText className="h-3.5 w-3.5" /> {saving ? "Saving…" : submitLabel}
           </Button>
         </div>
       </div>
@@ -371,6 +379,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                   size="sm"
                   variant={invoiceType === "TAX_INVOICE" ? "default" : "outline"}
                   onClick={() => setInvoiceType("TAX_INVOICE")}
+                  disabled={linesLocked}
                   className="text-xs"
                 >
                   Tax Invoice
@@ -380,6 +389,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                   size="sm"
                   variant={invoiceType === "PROFORMA" ? "default" : "outline"}
                   onClick={() => setInvoiceType("PROFORMA")}
+                  disabled={linesLocked}
                   className="text-xs bg-purple-600 hover:bg-purple-700 text-white"
                 >
                   Proforma Invoice (PI)
@@ -390,14 +400,14 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <Label className="text-xs">Invoice No *</Label>
-                <Input aria-label="Invoice No" {...register("invoiceNumber")} placeholder="Auto-assigned if blank" />
+                <Input aria-label="Invoice No" {...register("invoiceNumber")} readOnly={linesLocked} placeholder="Auto-assigned if blank" />
                 <p className="text-xs text-muted-foreground">
                   Leave the suggested number. A typed number must be unused and in the same format (like 0005); it never moves the sequence.
                 </p>
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Invoice Date *</Label>
-                <Input aria-label="Invoice Date" {...register("invoiceDate")} type="date" />
+                <Input aria-label="Invoice Date" {...register("invoiceDate")} type="date" readOnly={linesLocked} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Due Date</Label>
@@ -408,7 +418,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
               <div className="space-y-1.5">
                 <Label className="text-xs">Currency</Label>
                 <Controller control={control} name="currency" render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={field.onChange} disabled={linesLocked}>
                     <SelectTrigger aria-label="Currency"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {CURRENCIES.map((c) => (
@@ -501,7 +511,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                   <>
                     <div className="flex items-center justify-between">
                       <Label className="text-xs font-semibold">Select Client *</Label>
-                      {canCreateClients && (
+                      {canCreateClients && !linesLocked && (
                         <Button
                           type="button"
                           variant="ghost"
@@ -526,6 +536,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                     )}
                     <Controller control={control} name="clientId" render={({ field }) => (
                       <Select
+                        disabled={linesLocked}
                         value={field.value ?? ""}
                         onValueChange={(val) => {
                           field.onChange(val);
@@ -560,6 +571,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                 <Label className="text-xs">State / Place of Supply</Label>
                 <Input aria-label="State / Place of Supply"
                   {...register("clientState")}
+                  readOnly={linesLocked}
                   placeholder="e.g. Karnataka"
                 />
               </div>
@@ -572,6 +584,7 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
                 <Label className="text-xs">Client GSTIN</Label>
                 <Input aria-label="Client GSTIN"
                   {...register("clientGstin")}
+                  readOnly={linesLocked}
                   placeholder="15-character GSTIN (if registered)"
                   className="font-mono text-xs"
                 />
@@ -641,8 +654,8 @@ export function InvoiceBuilder({ onBack, editData }: { onBack: () => void; editD
 
         <div className="flex justify-end gap-3 pb-6">
           <Button variant="outline" onClick={onBack}>Cancel</Button>
-          <Button onClick={handleSubmit((d) => onSubmit(d, "issue"))} disabled={saving} className="gap-1.5 min-w-32">
-            <FileText className="h-4 w-4" /> {saving ? "Saving…" : editData ? "Update Invoice" : "Create Invoice"}
+          <Button onClick={handleSubmit((d) => onSubmit(d, "issue"))} disabled={saving || cancelled} className="gap-1.5 min-w-32">
+            <FileText className="h-4 w-4" /> {saving ? "Saving…" : submitLabel}
           </Button>
         </div>
       </div>

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useDeepLinkId } from "@/components/projects/use-deep-link";
 import {
   useCreateProject, useUpdateProject, useDeleteProject,
   useListClientOptions, getListProjectsQueryKey,
@@ -180,6 +181,15 @@ export default function ProjectsPage() {
   };
 
   const list = projects ?? [];
+  // A notification link (?id=) opens that project.
+  const [linkedId, clearLink] = useDeepLinkId();
+  useEffect(() => {
+    if (!linkedId || isLoading) return;
+    if (projects.some((p) => p.id === linkedId)) setDetailId(linkedId);
+    else if (!projectsError) toast.error("That project is no longer available.");
+    clearLink();
+  }, [linkedId, isLoading, projects, projectsError, clearLink]);
+
   // Always the freshest copy from the list, so status changes made inside the modal show immediately.
   const detailProject = detailId ? list.find((p) => p.id === detailId) ?? null : null;
   const filtered = list
@@ -359,6 +369,7 @@ export default function ProjectsPage() {
 
       {/* Project Detail & Monitoring Modal */}
       <ProjectDetailModal
+        key={detailProject?.id ?? "none"}
         project={detailProject}
         open={!!detailProject}
         onOpenChange={(open) => !open && setDetailId(null)}

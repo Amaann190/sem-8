@@ -226,9 +226,7 @@ export function errorHandler(
   if (status >= 500) {
     logger.error(
       {
-        err,
-        cause: (err as any).cause,
-        stack: err.stack,
+        err, // with its cause and stack; lib/logSafeError keeps query values out
         method: req.method,
         url: req.url,
         userId,

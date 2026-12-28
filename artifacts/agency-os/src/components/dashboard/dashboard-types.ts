@@ -104,7 +104,7 @@ export interface AdminStats {
   };
   invoiceAnalytics?: { total?: number; paid?: number; sent?: number; overdue?: number; draft?: number };
   quotationAnalytics?: { total?: number; accepted?: number; sent?: number; draft?: number; rejected?: number };
-  purchaseOrderAnalytics?: { total?: number; completed?: number; approved?: number; ordered?: number; pending?: number };
+  purchaseOrderAnalytics?: { total?: number; completed?: number; approved?: number; pending?: number };
   projectHealth?: { onTrack?: number; atRisk?: number; delayed?: number; completed?: number };
   leadPipeline?: { stages?: PipelineStage[]; totalValue?: number };
   thisMonthOverview?: {

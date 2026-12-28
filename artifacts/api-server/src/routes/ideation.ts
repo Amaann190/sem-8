@@ -14,7 +14,7 @@ import {
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { requirePermission } from "../middleware/auth";
+import { hasPermission, requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { logger } from "../lib/logger";
@@ -94,6 +94,15 @@ async function cleanIdeaFields(b: Record<string, any>, opts: { partial: boolean 
   }
   return out;
 }
+
+// What this account may do here, so the page offers only actions the routes below accept.
+router.get("/access", requirePermission("ideation.view"), asyncHandler(async (req, res) => {
+  return res.json({
+    create: hasPermission(req, "ideation.create"),
+    edit: hasPermission(req, "ideation.edit"),
+    approve: hasPermission(req, "ideation.approve"),
+  });
+}));
 
 // ─── Monthly Content Plans ────────────────────────────────────────────────────
 

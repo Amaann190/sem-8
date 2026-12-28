@@ -45,12 +45,13 @@ export function SortableLeadCard({
       <div className="flex items-start justify-between gap-1">
         <p className="text-sm font-semibold line-clamp-2 flex-1 leading-snug">{lead.title}</p>
         {!isDragOverlay && (
-          <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity">
             <Button
               size="icon" variant="ghost"
               className="h-5 w-5 text-muted-foreground hover:text-foreground"
               aria-label={`Edit ${lead.title}`}
               onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
               onClick={(e) => { e.stopPropagation(); onEdit?.(lead); }}
             >
               <Edit2 className="h-3 w-3" />
@@ -60,6 +61,7 @@ export function SortableLeadCard({
               className="h-5 w-5 text-destructive hover:text-destructive"
               aria-label={`Delete ${lead.title}`}
               onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
               onClick={async (e) => {
                 e.stopPropagation();
                 if (await confirmAction({ title: `Delete lead "${lead.title}"?`, description: "This deletes the lead.", confirmLabel: "Delete" })) {

@@ -334,6 +334,10 @@ export const MANAGER_DEFAULT_PERMISSIONS: readonly Permission[] = [
   "content.create",
   "content.edit",
   "content.view",
+  // Same as the Content module bundle: the ideation page belongs to the content workspace.
+  "ideation.view",
+  "ideation.create",
+  "ideation.edit",
   "clients.create",
   "clients.edit",
   "clients.view",
@@ -430,8 +434,8 @@ export const SUPER_ADMIN_PERMISSIONS: readonly Permission[] = [
 ];
 
 /**
- * Which modules a legacy `systemRole` gets when no modules are configured on the account.
- * Roles are free text elsewhere; this table is only the fallback for the web app's sidebar.
+ * The modules that suit a `systemRole`. Manager-class roles use it as their sidebar when nothing is configured; for
+ * the other roles it is only what the Team form preselects. It never grants a permission by itself.
  */
 export const ROLE_MODULES: Readonly<Record<string, readonly string[]>> = {
   SUPER_ADMIN: [
@@ -541,12 +545,14 @@ export const CORE_EMPLOYEE_MODULES = ["tasks", "attendance", "leaves"] as const;
  *   - always plus the core employee modules (tasks, attendance, leaves), even when the account has explicit
  *     `allowedModules`.
  *
- * `role` is only for the web app's sidebar: when nothing is configured and the role has an entry in
- * ROLE_MODULES, that entry replaces the employee defaults. The server never passes a role.
+ * `role` is only for the web app's sidebar: when nothing is configured and a manager-class role has an entry in
+ * ROLE_MODULES, that entry replaces the employee defaults, because the server gives those roles
+ * MANAGER_DEFAULT_PERMISSIONS. For any other role the server grants only the employee defaults (it never passes a
+ * role here), so its ROLE_MODULES entry is just the suggestion the Team form fills in.
  */
 export function getEffectiveModules(value: unknown, role?: string): string[] {
   const configured = parseConfiguredModules(value);
-  const roleDefaults = role ? ROLE_MODULES[role] : undefined;
+  const roleDefaults = role && isManagerRole(role) ? ROLE_MODULES[role] : undefined;
   const base: readonly string[] =
     configured.length > 0 ? configured : roleDefaults ? roleDefaults : DEFAULT_EMPLOYEE_MODULES;
   return [...new Set<string>([...base, ...CORE_EMPLOYEE_MODULES])];
@@ -618,10 +624,7 @@ export function expandModuleAliases(configured: readonly string[]): string[] {
   const modules = new Set<string>(configured);
   const hasAny = (...names: string[]) => names.some((n) => modules.has(n));
 
-  // Finance and its sub-modules grant each other.
-  if (configured.some((m) => (FINANCE_SUBMODULES as readonly string[]).includes(normalizeModuleKey(m)))) {
-    modules.add("finance");
-  }
+  // Finance grants every sub-module. A sub-module grants only itself: the API answers the others with 403.
   if (configured.includes("finance")) {
     for (const sub of FINANCE_SUBMODULES) modules.add(sub);
   }

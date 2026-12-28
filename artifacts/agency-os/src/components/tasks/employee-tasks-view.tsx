@@ -1,4 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useDeepLinkId } from "@/components/projects/use-deep-link";
+import { TaskBrief } from "./task-brief";
 import { getListProjectsQueryKey, useListProjects } from "@workspace/api-client-react";
 import { usePagedList } from "@/hooks/use-paged-list";
 import { useAuth } from "@/App";
@@ -14,7 +18,7 @@ import { MediaLightbox } from "@/components/ui/media-lightbox";
 import { canManageModule } from "@/lib/permissions";
 import { todayIST } from "@/lib/ist";
 import { CheckCircle2, CheckSquare, Eye, EyeOff, FileText, Plus } from "lucide-react";
-import { isCompletedTask, sortTasksByDueDate } from "./task-constants";
+import { isCompletedTask, sortCompletedTasks, sortTasksByDueDate } from "./task-constants";
 import { formatTaskDay } from "./task-dates";
 import { approvedTasks, isTaskAssignedTo, matchesTaskFilters } from "./task-filters";
 import { TaskLoadError } from "./task-shared-ui";
@@ -43,6 +47,8 @@ export function EmployeeTasksView() {
   const [requestDialogOpen, setRequestDialogOpen] = useState(false);
   const [editRequestOpen, setEditRequestOpen] = useState(false);
   const [editApprovedOpen, setEditApprovedOpen] = useState(false);
+  // A finished or rejected task opened from a notification is shown read-only.
+  const [readOnlyTask, setReadOnlyTask] = useState<TaskRow | null>(null);
 
   // Sections and filters are computed in the browser, so every task is loaded (200 per request).
   const { items: tasks, isLoading, isError, error, refetch } = usePagedList<TaskRow>("/api/tasks", { all: true });
@@ -69,7 +75,7 @@ export function EmployeeTasksView() {
     // Completed work is rendered in its own section below.
     assignedTasks.filter((t) => !isCompletedTask(t.status) && matchesTaskFilters(t, filters, false)),
   );
-  const completedAssigned = sortTasksByDueDate(assignedTasks.filter((t) => isCompletedTask(t.status)));
+  const completedAssigned = sortCompletedTasks(assignedTasks.filter((t) => isCompletedTask(t.status)));
   const filteredRequests = sortTasksByDueDate(
     tasks.filter((t) => t.requestedBy === user?.id).filter((t) => matchesTaskFilters(t, filters, false)),
   );
@@ -82,6 +88,20 @@ export function EmployeeTasksView() {
     setSelectedTaskState(task);
     setEditRequestOpen(true);
   };
+
+  // A notification link (?id=) opens that task.
+  const [linkedId, clearLink] = useDeepLinkId();
+  useEffect(() => {
+    if (!linkedId || isLoading) return;
+    const task = tasks.find((t) => t.id === linkedId);
+    if (!task) {
+      if (!isError) toast.error("That task is no longer available.");
+    } else if (task.approvalStatus === "PENDING" && task.requestedBy === user?.id) openEditRequest(task);
+    else if (task.approvalStatus === "REJECTED" || isCompletedTask(task.status)) setReadOnlyTask(task);
+    else openEditApproved(task);
+    clearLink();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedId, isLoading, tasks, isError, user?.id, clearLink]);
 
   return (
     <div className="p-6 animated-fade-in space-y-8" id="employee-workspace-container">
@@ -249,6 +269,26 @@ export function EmployeeTasksView() {
         onSubmit={actions.saveProgress}
         onAttachmentsChanged={refresh}
       />
+
+      <Dialog open={!!readOnlyTask} onOpenChange={(open) => !open && setReadOnlyTask(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{readOnlyTask?.title}</DialogTitle>
+          </DialogHeader>
+          {readOnlyTask && (
+            <div className="space-y-2 text-sm">
+              <p className="font-semibold">
+                {readOnlyTask.approvalStatus === "REJECTED" ? "Request rejected" : "Completed"}
+              </p>
+              {readOnlyTask.approvalStatus === "REJECTED" && readOnlyTask.rejectionReason && (
+                <p className="text-xs">Reason: {readOnlyTask.rejectionReason}</p>
+              )}
+              {readOnlyTask.description && <p className="text-xs text-muted-foreground whitespace-pre-wrap">{readOnlyTask.description}</p>}
+              <TaskBrief task={readOnlyTask} />
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Deliverable Artwork Lightbox Preview */}
       <MediaLightbox

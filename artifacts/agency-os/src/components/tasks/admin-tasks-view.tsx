@@ -1,4 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { RevisionRemarksDialog } from "@/components/dashboard/revision-remarks-dialog";
+import { useDeepLinkId } from "@/components/projects/use-deep-link";
 import {
   getListUsersQueryKey, useListProjects, useListUsers,
 } from "@workspace/api-client-react";
@@ -15,7 +18,7 @@ import { canManageModule, isManagerOrAdminRole } from "@/lib/permissions";
 import { todayIST } from "@/lib/ist";
 import { cn } from "@/lib/utils";
 import { Eye, EyeOff, Plus, Users } from "lucide-react";
-import { COLUMNS, isCompletedTask, sortTasksByDueDate } from "./task-constants";
+import { COLUMNS, isCompletedTask, sortCompletedTasks, sortTasksByDueDate } from "./task-constants";
 import { TaskActionDialogs } from "./task-action-dialogs";
 import { AdminTaskBoard } from "./admin/admin-task-board";
 import { AdminApprovalQueue } from "./admin/admin-approval-queue";
@@ -54,6 +57,7 @@ export function AdminTasksView() {
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [rejectionReasonText, setRejectionReasonText] = useState("");
   const [modifyDialogOpen, setModifyDialogOpen] = useState(false);
+  const [revisionTask, setRevisionTask] = useState<{ id: string; title?: string | null } | null>(null);
   const [adminEditDialogOpen, setAdminEditDialogOpen] = useState(false);
 
   // The board, chips and workload tabs are computed in the browser, so every task is loaded (200 per request);
@@ -90,7 +94,7 @@ export function AdminTasksView() {
   const filteredActive = active.filter((t) => matchesTaskFilters(t, filters));
   const completedCount = filteredActive.filter((t) => isCompletedTask(t.status)).length;
   const tasksForColumn = (status: string): TaskRow[] => {
-    if (status === "DONE") return hideCompleted ? [] : sortTasksByDueDate(filteredActive.filter((t) => isCompletedTask(t.status)));
+    if (status === "DONE") return hideCompleted ? [] : sortCompletedTasks(filteredActive.filter((t) => isCompletedTask(t.status)));
     return sortTasksByDueDate(filteredActive.filter((t) => t.status === status));
   };
 
@@ -120,6 +124,18 @@ export function AdminTasksView() {
     setRejectionReasonText("");
     setRejectDialogOpen(true);
   };
+
+  // A notification link (?id=) opens that task; a request still waiting for approval opens its queue instead.
+  const [linkedId, clearLink] = useDeepLinkId();
+  useEffect(() => {
+    if (!linkedId || isLoading) return;
+    const task = tasks.find((t) => t.id === linkedId);
+    if (task && isPendingApproval(task)) setViewTab("pending");
+    else if (task) openEdit(task);
+    else if (!isError) toast.error("That task is no longer available.");
+    clearLink();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedId, isLoading, tasks, isError, clearLink]);
 
   const lightboxTask = lightboxState.task;
   const canReview = isManager && lightboxTask?.status === "IN_REVIEW";
@@ -215,7 +231,7 @@ export function AdminTasksView() {
               onEdit={openEdit}
               onDelete={(task) => void actions.deleteTask(task)}
               onApproveReview={actions.approveReview}
-              onRequestRevisions={actions.requestRevisions}
+              onRequestRevisions={setRevisionTask}
               onOpenLightbox={setLightboxState}
             />
           )}
@@ -250,6 +266,16 @@ export function AdminTasksView() {
         </>
       )}
 
+      <RevisionRemarksDialog
+        task={revisionTask}
+        requireReason
+        onCancel={() => setRevisionTask(null)}
+        onConfirm={(task, reason) => {
+          actions.requestRevisions(task, reason);
+          setRevisionTask(null);
+        }}
+      />
+
       <TaskActionDialogs
         projects={projects}
         users={assignableUsers}
@@ -283,7 +309,10 @@ export function AdminTasksView() {
         subtitle={lightboxState.subtitle}
         canApprove={canReview}
         onApprove={lightboxTask && canReview ? () => actions.approveReview(lightboxTask) : undefined}
-        onRequestRevisions={lightboxTask && canReview ? () => actions.requestRevisions(lightboxTask) : undefined}
+        onRequestRevisions={lightboxTask && canReview ? () => {
+          setLightboxState((prev) => ({ ...prev, open: false }));
+          setRevisionTask(lightboxTask);
+        } : undefined}
       />
     </div>
   );

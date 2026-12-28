@@ -10,7 +10,7 @@ import { requirePermission } from "../middleware/auth";
 import { getCompanySettings } from "../lib/companySettings";
 import { allocateDocumentNumber, isUniqueViolation } from "../lib/documentNumbers";
 import { childRows, cleanText, extractItems, normalizeGstin, pickFields, requireIsoDate, runTotals } from "../lib/financeDocs";
-import { financialYearOf, lineItemsJson, resolveGstType, round2, todayIST, toNumber, type DocumentTotals } from "../lib/money";
+import { financialYearOf, lineItemsJson, resolveGstType, round2, todayIST, toMoney, toNumber, type DocumentTotals } from "../lib/money";
 
 const router = Router();
 
@@ -58,13 +58,20 @@ function readFields(body: any): Record<string, any> {
 
 async function totalsFor(fields: Record<string, any>, items: any[]): Promise<DocumentTotals> {
   const company = await getCompanySettings();
-  // A purchase is intra-state when the vendor's GSTIN state matches the company state.
+  // A purchase is intra-state when the vendor's state matches the company state: the GSTIN on the order decides,
+  // else the state (or GSTIN) saved on the chosen vendor or client.
+  let party: { state: string | null; gstin: string | null } | undefined;
+  if (!fields.vendorGstin && fields.vendorId) {
+    [party] = await db.select({ state: vendorsTable.state, gstin: vendorsTable.gstin }).from(vendorsTable).where(eq(vendorsTable.id, fields.vendorId));
+  } else if (!fields.vendorGstin && fields.clientId) {
+    [party] = await db.select({ state: clientsTable.state, gstin: clientsTable.gstin }).from(clientsTable).where(eq(clientsTable.id, fields.clientId));
+  }
   const gstType = resolveGstType({
     companyState: company.state,
     companyStateCode: company.stateCode,
     companyGstin: company.gstin,
-    placeOfSupply: null,
-    clientGstin: fields.vendorGstin ?? null,
+    placeOfSupply: party?.state ?? null,
+    clientGstin: fields.vendorGstin || party?.gstin || null,
     requested: fields.gstType ?? null,
   });
   return runTotals({ items, discount: fields.discount ?? 0, discountType: fields.discountType, gstType });
@@ -229,11 +236,18 @@ router.patch("/:id", requirePermission("purchase_orders.edit"), asyncHandler(asy
     }
     const received = existing.status === "RECEIVED" || existing.status === "PARTIALLY_RECEIVED";
     if (received && incoming) throw createError("A received purchase order's line items cannot be edited", 409, "PO_RECEIVED", "lineItems");
-    if (received && (fields.discount !== undefined || fields.vendorGstin !== undefined)) {
-      throw createError("A received purchase order's amounts cannot be edited", 409, "PO_RECEIVED");
+    // Once received it is a purchase on record: it can be cancelled or annotated, nothing else (un-receiving it would
+    // move its input credit to another GST period).
+    if (received) {
+      const locked = Object.keys(fields).filter((k) => !["status", "notes", "termsAndConditions"].includes(k));
+      if (locked.length > 0 || (fields.status !== undefined && fields.status !== "CANCELLED")) {
+        throw createError("A received purchase order cannot be changed. It can only be cancelled.", 409, "PO_RECEIVED");
+      }
     }
 
     const merged: Record<string, any> = {
+      clientId: existing.clientId,
+      vendorId: existing.vendorId,
       discount: existing.discount,
       discountType: existing.discountType,
       vendorGstin: existing.vendorGstin,
@@ -296,9 +310,17 @@ router.patch("/:id/receipt", requirePermission("purchase_orders.edit"), asyncHan
     if (eligible === "true" && !effectiveGstin) {
       throw createError("ITC needs the vendor's GSTIN on the purchase order", 400, "VENDOR_GSTIN_REQUIRED", "vendorGstin");
     }
+    // A GSTIN added with the bill can move the tax between CGST + SGST and IGST (the total does not change).
+    let split = {};
+    const items = Array.isArray(po.lineItems) ? (po.lineItems as any[]) : [];
+    if (gstin && gstin !== po.vendorGstin && items.length > 0) {
+      const t = await totalsFor({ ...po, vendorGstin: gstin }, items);
+      if (t.total === toMoney(po.total)) split = { gstType: t.gstType, cgstAmount: t.cgst, sgstAmount: t.sgst, igstAmount: t.igst };
+    }
     const [updated] = await tx
       .update(purchaseOrdersTable)
       .set({
+        ...split,
         receiptNumber: cleanText(receiptNumber, 100),
         receiptUrl: cleanText(receiptUrl, 1000),
         receiptDate: receivedOn,

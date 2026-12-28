@@ -134,7 +134,7 @@ docs/                   Guides
 
 4. Open a pull request that says what changed and why.
 
-`npm test` won't run while `.env` sets `DATABASE_URL`, so comment that line out first. It starts its own temporary database. Use npm only: the repository has a single `package-lock.json`.
+`npm test` starts its own temporary database and never uses the one in your `.env`. Use npm only: the repository has a single `package-lock.json`.
 
 Found a security problem? Tell a maintainer privately instead of opening a public issue.
 

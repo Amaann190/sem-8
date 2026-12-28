@@ -6,7 +6,8 @@ services:
     runtime: node
     plan: starter
     region: singapore
-    buildCommand: npm ci && npm run build
+    # NODE_ENV is production during the build too, so the build tools (dev dependencies) must be asked for.
+    buildCommand: npm ci --include=dev && npm run build
     # The server applies the database migrations (dist/drizzle) before it listens; a failed migration exits 1 and the deploy fails.
     startCommand: node --enable-source-maps dist/index.mjs
     healthCheckPath: /api/health

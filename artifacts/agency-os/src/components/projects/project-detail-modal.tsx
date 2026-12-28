@@ -75,6 +75,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
 
   // Handle Start Project action
   const handleStartProject = () => {
+    if (currentStatus === "IN_PROGRESS") return;
     save(
       {
           status: "IN_PROGRESS",
@@ -218,7 +219,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
                     save({ status: "NOT_STARTED" });
                   }
                 }}
-                disabled={updateMutation.isPending}
+                disabled={updateMutation.isPending || currentStatus === "COMPLETED"}
                 className={cn(
                   "p-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all",
                   currentStatus === "NOT_STARTED"
@@ -232,7 +233,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
               <button
                 type="button"
                 onClick={handleStartProject}
-                disabled={updateMutation.isPending}
+                disabled={updateMutation.isPending || currentStatus === "COMPLETED"}
                 className={cn(
                   "p-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all",
                   currentStatus === "IN_PROGRESS"
@@ -250,7 +251,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
                     openCompleteModal();
                   }
                 }}
-                disabled={updateMutation.isPending}
+                disabled={updateMutation.isPending || currentStatus === "COMPLETED"}
                 className={cn(
                   "p-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all",
                   currentStatus === "COMPLETED"

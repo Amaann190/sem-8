@@ -6,7 +6,7 @@ import { useAuth } from "@/App";
 import { isManagerOrAdminRole } from "@/lib/permissions";
 import { FileText, Trash2, Send } from "lucide-react";
 import { WriteWithAI } from "@/components/common/WriteWithAI";
-import type { PanelState, PostDraft, PostRecord } from "./content-constants";
+import { PLATFORM_OPTIONS, type PanelState, type PostDraft, type PostRecord } from "./content-constants";
 import { DeliveryLifecyclePanel } from "./DeliveryLifecyclePanel";
 import { ClientFeedbackPanel } from "./drawer/client-feedback-panel";
 import { BasicInfoSection } from "./drawer/basic-info-section";
@@ -29,7 +29,10 @@ interface ContentPostDrawerProps {
   clientsLoading: boolean;
   users?: UserOption[] | undefined;
   isPending: boolean;
-  savePost: (overridePayload?: Partial<PostDraft>) => void;
+  /** Resolves true once the change is stored. */
+  savePost: (overridePayload?: Partial<PostDraft>) => Promise<boolean>;
+  /** Unsaved edits or a half-typed comment: closing asks first. */
+  isDirty?: boolean;
   /** Delete the post (the drawer asks for confirmation first). */
   onDelete: (id: string) => void;
   isDeleting?: boolean;
@@ -55,6 +58,7 @@ export function ContentPostDrawer({
   isDeleting,
   newComment,
   setNewComment,
+  isDirty,
   canManage: canManageProp,
 }: ContentPostDrawerProps) {
   const { user } = useAuth();
@@ -67,8 +71,21 @@ export function ContentPostDrawer({
 
   const closePanel = () => setPanel({ mode: "closed" });
 
+  const requestClose = async () => {
+    if (isDirty) {
+      const ok = await confirmAction({
+        title: "Discard unsaved changes?",
+        description: "Your edits to this post have not been saved.",
+        confirmLabel: "Discard",
+        cancelLabel: "Keep editing",
+      });
+      if (!ok) return;
+    }
+    closePanel();
+  };
+
   return (
-    <Sheet open={panel.mode !== "closed"} onOpenChange={(open) => { if (!open) closePanel(); }}>
+    <Sheet open={panel.mode !== "closed"} onOpenChange={(open) => { if (!open) void requestClose(); }}>
       <SheetContent className="w-full sm:max-w-2xl lg:max-w-3xl sm:w-[85vw] lg:w-[70vw] overflow-y-auto p-0" side="right">
         <div className="sticky top-0 z-10 bg-background/95 backdrop-blur-xs border-b border-border px-6 py-4 flex items-center justify-between">
           <SheetHeader className="text-left">
@@ -137,9 +154,11 @@ export function ContentPostDrawer({
               onFill={(fields) => {
                 if (fields.title) setField("title", fields.title);
                 if (fields.caption) setField("caption", fields.caption);
-                if (fields.platform) setField("platform", fields.platform);
-                if (fields.contentType) setField("contentType", fields.contentType);
-                if (fields.status) setField("status", fields.status);
+                // Only values the form offers; anything else would make the post unsaveable.
+                const platform = String(fields.platform ?? "").toUpperCase();
+                const contentType = String(fields.contentType ?? "").toUpperCase();
+                if (PLATFORM_OPTIONS.includes(platform)) setField("platform", platform);
+                if (["POST", "REEL", "STORY", "CAROUSEL", "VIDEO", "SHORTS"].includes(contentType)) setField("contentType", contentType);
               }}
             />
           )}
@@ -159,7 +178,15 @@ export function ContentPostDrawer({
             <DeliveryLifecyclePanel key={activePost.id} post={activePost} />
           )}
 
-          <CommentsSection draft={draft} setField={setField} newComment={newComment} setNewComment={setNewComment} />
+          <CommentsSection
+            postId={panel.mode === "edit" ? activePost?.id : undefined}
+            users={users}
+            canManage={canManage}
+            draft={draft}
+            setField={setField}
+            newComment={newComment}
+            setNewComment={setNewComment}
+          />
 
           <div className="h-4" />
         </div>

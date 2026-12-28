@@ -1,5 +1,6 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { ROLE_MODULES, normalizeModuleKey, normalizeRoleKey } from "@workspace/permissions";
 import {
   useListUsers, useCreateUser, useUpdateUser, useDeleteUser, useListRoles, useCreateRole,
   getListUsersQueryKey, getListRolesQueryKey,
@@ -62,6 +63,11 @@ export default function UsersPage() {
   const isAdmin = user?.systemRole === "SUPER_ADMIN";
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  // Your own role and modules cannot be changed by you; name, email, department and salary can.
+  const isSelfEdit = !!editId && editId === user?.id;
+  const [salary, setSalary] = useState("");
+  // Picking a role ticks its usual modules, but never over boxes ticked by hand or a member's saved modules.
+  const keepModules = useRef(false);
   const [failedEmail, setFailedEmail] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
@@ -235,7 +241,14 @@ export default function UsersPage() {
     toast.success("Temporary secure password generated");
   };
 
+  const suggestModules = (role: string) => {
+    if (keepModules.current) return;
+    const usual = new Set((ROLE_MODULES[normalizeRoleKey(role)] ?? []).map(normalizeModuleKey));
+    setValue("allowedModules", modules.filter((m) => usual.has(normalizeModuleKey(m.id))).map((m) => m.id));
+  };
+
   const openAdd = () => {
+    keepModules.current = false;
     setFailedEmail(null);
     reset({ name: "", email: "", password: "", systemRole: DEFAULT_NEW_USER_ROLE, allowedModules: [] });
     setShowPassword(false);
@@ -254,13 +267,25 @@ export default function UsersPage() {
       department: freshU.department ?? "",
       allowedModules: freshU.allowedModules ?? []
     });
+    keepModules.current = (freshU.allowedModules ?? []).length > 0;
+    setSalary(String((freshU as { monthlySalary?: number | null }).monthlySalary ?? ""));
     setDialogOpen(true);
   };
 
   const onSubmit = (data: UserInput) => {
     if (createMutation.isPending || updateMutation.isPending) return;
     if (editId) {
-      updateMutation.mutate({ id: editId, data });
+      const { password: _password, ...fields } = data;
+      const before = (users ?? []).find((x) => x.id === editId) as { monthlySalary?: number | null } | undefined;
+      const salaryChanged = salary.trim() !== "" && Number(salary) !== Number(before?.monthlySalary ?? 0);
+      updateMutation.mutate({
+        id: editId,
+        data: {
+          ...fields,
+          ...(isSelfEdit ? { systemRole: undefined, allowedModules: undefined } : {}),
+          ...(salaryChanged ? { monthlySalary: Number(salary) } : {}),
+        },
+      });
     } else {
       createMutation.mutate({ data });
     }
@@ -516,7 +541,7 @@ export default function UsersPage() {
                    )}
                  </div>
                 <Controller control={control} name="systemRole" render={({ field }) => (
-                  <Select value={field.value ?? DEFAULT_NEW_USER_ROLE} onValueChange={field.onChange}>
+                  <Select value={field.value ?? DEFAULT_NEW_USER_ROLE} onValueChange={(role) => { field.onChange(role); suggestModules(role); }} disabled={isSelfEdit}>
                     <SelectTrigger aria-label="System role"><SelectValue /></SelectTrigger>
                     <SelectContent>
                        {roleOptions.map((k) => (
@@ -532,15 +557,27 @@ export default function UsersPage() {
               </div>
             </div>
 
+            {editId && isAdmin && (
+              <div className="space-y-1.5">
+                <Label htmlFor="monthly-salary">Monthly salary (INR)</Label>
+                <Input id="monthly-salary" type="number" min="0" step="0.01" value={salary} onChange={(e) => setSalary(e.target.value)} placeholder="0" />
+              </div>
+            )}
+
             <div className="space-y-2 border-t pt-3 mt-3">
               <Label className="text-sm font-semibold">Access Permissions</Label>
-              <p className="text-xs text-muted-foreground">Select which modules this team member can access</p>
+              <p className="text-xs text-muted-foreground">
+                {isSelfEdit ? "You cannot change your own role or module access." : "The ticked boxes are what give access; the role only suggests them. Tasks, Attendance and Leaves are always included."}
+              </p>
               <Controller
                 control={control}
                 name="allowedModules"
                 render={({ field }) => {
                   const currentModules = field.value || [];
-                  const handleToggle = (moduleId: string) => field.onChange(toggleModule(currentModules, moduleId));
+                  const handleToggle = (moduleId: string) => {
+                    keepModules.current = true;
+                    field.onChange(toggleModule(currentModules, moduleId));
+                  };
 
                   return (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 pt-1 max-h-48 overflow-y-auto pr-1">
@@ -552,6 +589,7 @@ export default function UsersPage() {
                           <Switch
                             id={`permission-${m.id}`}
                             checked={hasSelectedModule(currentModules, m.id)}
+                            disabled={isSelfEdit}
                             onCheckedChange={() => handleToggle(m.id)}
                           />
                         </div>

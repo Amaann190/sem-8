@@ -1,10 +1,9 @@
 import { downloadBlob } from "@/lib/download";
 import { useState } from "react";
-import { useListAttendance, useListUsers, getListAttendanceQueryKey } from "@workspace/api-client-react";
+import { useListAttendance, useListUsers, useGetTodayAttendance, getListAttendanceQueryKey } from "@workspace/api-client-react";
 import type { Attendance, ListAttendanceParams } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
-import { isManagerOrAdminRole } from "@/lib/permissions";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,7 +41,10 @@ export default function AttendancePage() {
   const qc = useQueryClient();
   const confirmAction = useConfirm();
   const { user } = useAuth();
-  const isUserAdminOrManager = isManagerOrAdminRole(user);
+  // Asked of the server, so the page offers exactly what the list and "mark absent" routes will accept.
+  const { data: todayStatus } = useGetTodayAttendance();
+  const access = todayStatus as { canViewAll?: boolean; canMarkAbsent?: boolean } | undefined;
+  const isUserAdminOrManager = access?.canViewAll === true;
   const [selectedUserId, setSelectedUserId] = useState<string>("ALL");
   const [month, setMonth] = useState(currentMonthIST);
   const [markingAbsent, setMarkingAbsent] = useState(false);
@@ -118,7 +120,7 @@ export default function AttendancePage() {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {isUserAdminOrManager && (
+          {access?.canMarkAbsent && (
             <Button
               variant="outline"
               size="sm"

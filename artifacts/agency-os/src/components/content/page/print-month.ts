@@ -5,7 +5,8 @@ import { getStatusConfig, getPostDateKey, type PostRecord } from "../content-con
 
 export function printContentMonth(opts: {
   posts: PostRecord[];
-  month: Date;
+  /** Omitted when the list or grid (all months) is printed. */
+  month?: Date;
   activeClientId: string;
   activeClientName?: string;
 }) {
@@ -34,11 +35,12 @@ export function printContentMonth(opts: {
       </tr>`;
     })
     .join("");
+  const monthLabel = month ? format(month, "MMMM yyyy") : "All months";
   const columnCount = showClientColumn ? 6 : 5;
   const clientLabel = showClientColumn ? "All clients" : activeClientName || "Selected client";
   const html = `<div class="page-container" style="padding:32px">
     <h1 style="font-size:24px;color:#1e1b4b">Content Calendar</h1>
-    <p style="margin:8px 0 22px;color:#64748b">${esc(format(month, "MMMM yyyy"))} · ${esc(clientLabel)} · ${posts.length} post${posts.length === 1 ? "" : "s"}</p>
+    <p style="margin:8px 0 22px;color:#64748b">${esc(monthLabel)} · ${esc(clientLabel)} · ${posts.length} post${posts.length === 1 ? "" : "s"}</p>
     <table style="width:100%;border-collapse:collapse;font-size:11px">
       <thead><tr style="background:#f1f5f9;text-align:left">
         <th style="padding:9px;border:1px solid #cbd5e1">Date</th>
@@ -51,6 +53,6 @@ export function printContentMonth(opts: {
       <tbody>${rows || `<tr><td colspan="${columnCount}" style="padding:18px;border:1px solid #cbd5e1;text-align:center;color:#64748b">No posts match this month and filter.</td></tr>`}</tbody>
     </table>
   </div>`;
-  const opened = openPrintWindow(html, `Content Calendar - ${format(month, "MMMM yyyy")}`);
+  const opened = openPrintWindow(html, `Content Calendar - ${monthLabel}`);
   if (!opened) toast.error("Popup blocked. Please allow popups for this site.");
 }

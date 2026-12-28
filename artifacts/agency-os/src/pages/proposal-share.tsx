@@ -33,6 +33,9 @@ interface PublicProposal {
   value?: number | string | null;
   totalAmount?: number | string | null;
   status?: string | null;
+  validUntil?: string | null;
+  /** Past its "valid until" day and never signed: it can no longer be accepted. */
+  expired?: boolean;
   signedAt?: string | null;
   signatureName?: string | null;
   pricingTiers?: PricingTier[] | null;
@@ -308,6 +311,13 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
               </h3>
               <p className="text-xs text-emerald-700 dark:text-emerald-300">
                 Signed by: <strong>{proposal.signatureName || signerName}</strong>
+              </p>
+            </div>
+          ) : proposal.expired ? (
+            <div role="status" className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-center space-y-1">
+              <h3 className="font-bold text-base text-amber-900 dark:text-amber-100">This proposal has expired</h3>
+              <p className="text-xs text-amber-800 dark:text-amber-200">
+                It was valid until {proposal.validUntil?.slice(0, 10)}. Please ask the agency for an updated proposal.
               </p>
             </div>
           ) : (

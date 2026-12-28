@@ -10,7 +10,7 @@ import {
 import { and, eq, gte, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { getAiSettings } from "./aiProvider";
 import { logger } from "../../lib/logger";
-import { todayIST } from "../../lib/ist";
+import { istDate, todayIST } from "../../lib/ist";
 
 /** Smallest evidence before a score is shown: below this the profile says "insufficient data" (review 5.2-27). */
 const MIN_APPROVED_SAMPLES = 1;
@@ -99,7 +99,7 @@ export async function recomputeEmployeeIntelligenceProfiles(target?: string | st
     const myTasks = tasks.filter((t) => t.assigneeId === u.id && t.status !== "CANCELLED");
     const completedTasks = myTasks.filter((t) => ["DONE", "COMPLETED"].includes(String(t.status || "")));
     const tasksWithDue = completedTasks.filter((t) => t.dueDate && completedAt.has(t.id));
-    const onTimeTasks = tasksWithDue.filter((t) => completedAt.get(t.id)! <= new Date(t.dueDate!).getTime());
+    const onTimeTasks = tasksWithDue.filter((t) => istDate(new Date(completedAt.get(t.id)!)) <= istDate(t.dueDate!));
     const hasReliabilityData = tasksWithDue.length >= MIN_DEADLINE_SAMPLES;
     const deadlineReliabilityPct = hasReliabilityData ? Math.round((onTimeTasks.length / tasksWithDue.length) * 100) : 0;
 

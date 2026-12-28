@@ -246,6 +246,8 @@ export async function autoAssignMonthContentPosts(params: {
   actorId?: string;
 }): Promise<{
   assignedCount: number;
+  /** Posts that needed an assignee but had nobody of the right role to give them to. */
+  skippedCount: number;
   assignments: Array<{
     postId: string;
     title: string;
@@ -268,7 +270,7 @@ export async function autoAssignMonthContentPosts(params: {
     // Only candidate rows are read: not finished, scheduled in the month (or undated), and unassigned or a reel
     // that landed on a designer.
     const conditions = [
-      notInArray(sql`upper(coalesce(${contentPostsTable.status}, ''))`, DONE_POST_STATUSES),
+      notInArray(sql`upper(coalesce(${contentPostsTable.status}, ''))`, [...DONE_POST_STATUSES, "CANCELLED"]),
       or(
         isNull(contentPostsTable.assigneeId),
         eq(contentPostsTable.assigneeId, "UNASSIGNED"),
@@ -290,7 +292,7 @@ export async function autoAssignMonthContentPosts(params: {
       const mismatchedReelOnDesigner = !unassigned && designerSet.has(p.assigneeId as string) && isVideoPost(p);
       return unassigned || mismatchedReelOnDesigner;
     });
-    if (targets.length === 0) return { assignedCount: 0, assignments: [] };
+    if (targets.length === 0) return { assignedCount: 0, skippedCount: 0, assignments: [] };
 
     // Due dates first, so the shoot window can be loaded with one query.
     const dueByPost = new Map<string, string | null>();
@@ -414,6 +416,6 @@ export async function autoAssignMonthContentPosts(params: {
       });
     }
 
-    return { assignedCount: assignments.length, assignments };
+    return { assignedCount: assignments.length, skippedCount: targets.length - assignments.length, assignments };
   });
 }

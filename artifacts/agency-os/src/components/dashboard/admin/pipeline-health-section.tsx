@@ -62,7 +62,7 @@ export function PipelineAndHealthSection({ stats, navigate }: { stats: AdminStat
                 );
               })}
               <p className="text-xs text-muted-foreground pt-1.5 border-t border-border/40">
-                Total pipeline potential: <span className="font-bold text-foreground">{formatINR(stats.leadPipeline?.totalValue ?? 0, { decimals: 0 })}</span> across active leads
+                Total pipeline potential: <span className="font-bold text-foreground">{formatINR(stats.leadPipeline?.totalValue ?? 0, { decimals: 0 })}</span> across open leads
               </p>
             </div>
           )}

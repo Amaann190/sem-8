@@ -9,7 +9,6 @@ import {
   aiSettingsTable,
   auditLogsTable,
   clientsTable,
-  invoicesTable,
   projectsTable,
   shootsTable,
   taskEventsTable,
@@ -19,6 +18,7 @@ import {
 } from "@workspace/db/schema";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { callLocalAi, getAiSettings } from "./aiProvider";
+import { financeAccessFor, getMonthlyBilling } from "./aiBusinessIntelligence";
 import { rankEmployeesForDeliverable } from "./employeeIntelligenceService";
 import { isManagerRole } from "../../middleware/auth";
 import { calculateDailyOpsData } from "../../services/dailyOpsReportService";
@@ -253,12 +253,14 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
   } else if (parsed.intent === "QUERY_REVENUE") {
     if (!isHumanManager(input.userRole)) {
       replyText = "⛔ Finance metrics are restricted to authorized Management roles.";
+    } else if (!(await financeAccessFor(input.userId)).invoices) {
+      replyText = "⛔ You need invoice access to see billing figures.";
     } else {
-      const monthPrefix = monthIST();
-      const invs = await db.select().from(invoicesTable).where(isNull(invoicesTable.deletedAt));
-      const monthInvs = invs.filter((i) => String(i.invoiceDate || (i.createdAt ? istDate(i.createdAt) : "")).startsWith(monthPrefix));
-      const total = monthInvs.reduce((s, i) => s + (Number(i.total) || 0), 0);
-      replyText = `💰 Billing for ${monthPrefix}: ₹${total.toLocaleString("en-IN")} across ${monthInvs.length} invoice(s).`;
+      const billing = await getMonthlyBilling();
+      const totals = Object.entries(billing.byCurrency)
+        .map(([currency, total]) => `${currency === "INR" ? "₹" : `${currency} `}${total.toLocaleString("en-IN")}`)
+        .join(" + ") || "₹0";
+      replyText = `💰 Billing for ${billing.month}: ${totals} across ${billing.count} issued invoice(s).`;
     }
   } else if (parsed.intent === "SHOOT_TO_PRODUCTION") {
     if (!effectiveClient) {
@@ -274,12 +276,14 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
         .orderBy(desc(projectsTable.createdAt))
         .limit(1);
 
-      const [shoot] = await db
+      // The shoot being reported is the latest one that has happened: never a cancelled or a future one.
+      const today = todayIST();
+      const clientShoots = await db
         .select()
         .from(shootsTable)
         .where(eq(shootsTable.clientId, effectiveClient.id))
-        .orderBy(desc(shootsTable.shootDate))
-        .limit(1);
+        .orderBy(desc(shootsTable.shootDate));
+      const shoot = clientShoots.find((s) => s.status !== "CANCELLED" && s.shootDate.slice(0, 10) <= today);
 
       const reels = parsed.reelsCount || 0;
       const photos = parsed.photosCount || 0;
@@ -360,13 +364,6 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
           });
         }
 
-        if (shoot && shoot.status !== "COMPLETED" && !settings.shadowModeEnabled) {
-          await db
-            .update(shootsTable)
-            .set({ status: "COMPLETED", updatedAt: new Date() })
-            .where(eq(shootsTable.id, shoot.id));
-        }
-
         if (itemsToInsert.length > 0) {
           await db.insert(aiActionBatchItemsTable).values(itemsToInsert);
         }
@@ -387,6 +384,7 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
         replyText = [
           `🎬 **AI Production Proposal (${batch.batchCode})** — **${effectiveClient.companyName}**`,
           `• Deliverables: ${reels} Reel(s)${photos > 0 ? `, ${photos} Photo(s)` : ""}`,
+          ...(shoot ? [`• Shoot: ${shoot.title} (${shoot.shootDate})${shoot.status === "COMPLETED" ? "" : ", marked completed when approved"}`] : []),
           `• Status: ${settings.shadowModeEnabled ? "SHADOW MODE (Logged only, execution disabled)" : "Awaiting Manager Approval"}`,
           ``,
           `Proposed Assignments:`,
@@ -597,6 +595,16 @@ export async function approveAndExecuteBatch(params: {
       }
     }
 
+    // The shoot is completed only now, and its earlier status is kept so a rollback can restore it.
+    let completedShoot: { shootId: string; previousShootStatus: string } | null = null;
+    if (batch.shootId) {
+      const [shoot] = await tx.select({ status: shootsTable.status }).from(shootsTable).where(eq(shootsTable.id, batch.shootId)).for("update");
+      if (shoot && !["COMPLETED", "CANCELLED"].includes(shoot.status)) {
+        await tx.update(shootsTable).set({ status: "COMPLETED", updatedAt: new Date() }).where(eq(shootsTable.id, batch.shootId));
+        completedShoot = { shootId: batch.shootId, previousShootStatus: shoot.status };
+      }
+    }
+
     await tx
       .update(aiExecutionsTable)
       .set({
@@ -612,7 +620,7 @@ export async function approveAndExecuteBatch(params: {
         status: "EXECUTED",
         approvedByUserId: params.approverUserId,
         executedAt: new Date(),
-        executionSummary: { createdTaskCount: createdTaskIds.length, createdTaskIds },
+        executionSummary: { createdTaskCount: createdTaskIds.length, createdTaskIds, ...completedShoot },
         updatedAt: new Date(),
       })
       .where(eq(aiActionBatchesTable.id, batch.id));
@@ -714,6 +722,11 @@ export async function rollbackBatchExecution(batchId: string, actorId: string, r
         .update(aiActionBatchItemsTable)
         .set({ status: "ROLLED_BACK" })
         .where(eq(aiActionBatchItemsTable.id, it.id));
+    }
+
+    const done = (batch.executionSummary ?? {}) as { shootId?: string; previousShootStatus?: string };
+    if (done.shootId && done.previousShootStatus) {
+      await tx.update(shootsTable).set({ status: done.previousShootStatus, updatedAt: new Date() }).where(eq(shootsTable.id, done.shootId));
     }
 
     await tx

@@ -16,6 +16,12 @@ const PROTECTED_PROPOSAL_FIELDS = ["shareToken", "signatureName", "signedAt", "d
 
 const router = Router();
 
+/** A signed proposal is what the client agreed to: it is not changed or removed afterwards. */
+async function assertUnsigned(id: string) {
+  const [row] = await db.select({ signedAt: proposalsTable.signedAt }).from(proposalsTable).where(eq(proposalsTable.id, id));
+  if (row?.signedAt) throw createError("This proposal has been signed by the client and can no longer be changed", 409, "PROPOSAL_SIGNED");
+}
+
 /** With line items, the proposal value is their sum (the client's own `value` is ignored). */
 function applyItemsValue(sanitized: any, payload: any) {
   const items = Array.isArray(payload?.lineItems) ? payload.lineItems : Array.isArray(payload?.items) ? payload.items : null;
@@ -184,6 +190,7 @@ router.patch("/:id", requirePermission("proposals.edit"), asyncHandler(async (re
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeProposal(body, true);
   applyItemsValue(sanitized, req.body);
+  await assertUnsigned(req.params.id as string);
   const row = await syncParentUpdate(proposalSyncConfig, req.params.id as string, sanitized, req.body);
   if (!row) throw createError("Not found", 404);
   return res.json(row);
@@ -193,6 +200,7 @@ router.delete("/:id", requirePermission("proposals.delete"), asyncHandler(async 
   if (!isValidUUID(req.params.id as string)) {
     throw createError("Invalid proposal ID format", 400);
   }
+  await assertUnsigned(req.params.id as string);
   await db.delete(proposalsTable).where(eq(proposalsTable.id, (req.params.id as string)));
   return res.status(204).send();
 }));

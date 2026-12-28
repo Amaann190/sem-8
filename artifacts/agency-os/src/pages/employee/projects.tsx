@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useDeepLinkId } from "@/components/projects/use-deep-link";
+import { RejectAssignmentDialog } from "@/components/projects/project-request-dialogs";
+import { validateProjectDates } from "@/components/projects/project-logic";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
 import {
   useListProjects,
@@ -68,6 +71,7 @@ const STATUS_CONFIG: Record<string, { label: string; className: string }> = {
   UNDER_REVIEW: { label: "Under Review", className: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200" },
   COMPLETED: { label: "Completed", className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-200" },
   ON_HOLD: { label: "On Hold", className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300 border-orange-200" },
+  CANCELLED: { label: "Cancelled", className: "bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200" },
 };
 
 const PRIORITY_CONFIG: Record<string, { label: string; className: string }> = {
@@ -89,7 +93,12 @@ type ProjectRow = Project & {
 };
 
 /** The update endpoint accepts a partial body (and these two extra fields); the generated body type wants a full project. */
-type ProjectPatch = Partial<ProjectInput> & { completionPercentage?: number; completionNotes?: string };
+type ProjectPatch = Partial<ProjectInput> & {
+  completionPercentage?: number;
+  completionNotes?: string;
+  assignmentStatus?: string;
+  rejectionReason?: string;
+};
 const asProjectBody = (patch: ProjectPatch): ProjectInput => patch as ProjectInput;
 
 export default function EmployeeProjectsPage() {
@@ -97,7 +106,8 @@ export default function EmployeeProjectsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [viewFilter, setViewFilter] = useState<"all" | "assigned">("all");
-  const [selectedProject, setSelectedProject] = useState<ProjectRow | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<ProjectRow | null>(null);
 
   // Creation modal states
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -124,6 +134,18 @@ export default function EmployeeProjectsPage() {
     query: { queryKey: getListClientOptionsQueryKey(), enabled: createDialogOpen },
   });
   const users = useAssignableUsers({ enabled: createDialogOpen });
+
+  // Read from the list every time, so the open details show a status change at once.
+  const selectedProject = selectedId ? projects?.find((p) => p.id === selectedId) ?? null : null;
+
+  // A notification link (?id=) opens that project.
+  const [linkedId, clearLink] = useDeepLinkId();
+  useEffect(() => {
+    if (!linkedId || isLoading) return;
+    if (projects?.some((p) => p.id === linkedId)) setSelectedId(linkedId);
+    else if (!isError) toast.error("That project is no longer available.");
+    clearLink();
+  }, [linkedId, isLoading, projects, isError, clearLink]);
 
   // Permission check: managers, admins, or users granted access to projects module
   const canManageProjects = Boolean(
@@ -207,6 +229,12 @@ export default function EmployeeProjectsPage() {
     e.preventDefault();
     if (!newProjectData.name.trim()) {
       toast.error("Project name is required");
+      return;
+    }
+
+    const dateError = validateProjectDates(newProjectData.startDate, newProjectData.dueDate);
+    if (dateError) {
+      toast.error(dateError);
       return;
     }
 
@@ -431,7 +459,7 @@ export default function EmployeeProjectsPage() {
               <Card
                 key={p.id}
                 className="scale-hover border border-border/80 hover:border-primary/50 transition-all cursor-pointer group flex flex-col justify-between"
-                onClick={() => setSelectedProject(p)}
+                onClick={() => setSelectedId(p.id)}
               >
                 <CardContent className="p-5 space-y-4 flex-1 flex flex-col justify-between">
                   <div className="space-y-3">
@@ -491,6 +519,22 @@ export default function EmployeeProjectsPage() {
 
                   {/* Actions & Footer */}
                   <div className="space-y-2 pt-3 border-t border-border/50">
+                    {p.assignmentStatus === "PENDING" && p.assignedTo === user?.id && (
+                      <div className="flex items-center justify-between gap-2 p-2 rounded-lg border border-amber-200 dark:border-amber-900/40" onClick={(e) => e.stopPropagation()}>
+                        <span className="text-xs font-semibold text-amber-800 dark:text-amber-300">Assignment pending</span>
+                        <div className="flex gap-1.5">
+                          <Button size="sm" variant="outline" className="h-7 text-xs" disabled={updateProjectMutation.isPending}
+                            onClick={() => updateProjectMutation.mutate({ id: p.id, data: asProjectBody({ assignmentStatus: "ACCEPTED" }) })}>
+                            Accept
+                          </Button>
+                          <Button size="sm" variant="outline" className="h-7 text-xs" disabled={updateProjectMutation.isPending}
+                            onClick={() => setRejectTarget(p)}>
+                            Reject
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
                     {(statusKey === "NOT_STARTED" || statusKey === "PLANNING") && (
                       <Button
                         size="sm"
@@ -502,7 +546,7 @@ export default function EmployeeProjectsPage() {
                       </Button>
                     )}
 
-                    {(statusKey === "IN_PROGRESS" || (canManageProjects && statusKey !== "COMPLETED")) && (
+                    {(statusKey === "IN_PROGRESS" || (canManageProjects && statusKey !== "COMPLETED" && statusKey !== "CANCELLED")) && (
                       <Button
                         size="sm"
                         onClick={(e) => handleOpenCompleteModal(e, p)}
@@ -536,10 +580,24 @@ export default function EmployeeProjectsPage() {
       )}
 
       {/* Project Detail Modal */}
+      <RejectAssignmentDialog
+        open={Boolean(rejectTarget)}
+        onOpenChange={(open) => { if (!open) setRejectTarget(null); }}
+        busy={updateProjectMutation.isPending}
+        onConfirm={(reason) => {
+          if (!rejectTarget) return;
+          updateProjectMutation.mutate(
+            { id: rejectTarget.id, data: asProjectBody({ assignmentStatus: "REJECTED", rejectionReason: reason }) },
+            { onSuccess: () => setRejectTarget(null) },
+          );
+        }}
+      />
+
       <ProjectDetailModal
+        key={selectedProject?.id ?? "none"}
         project={selectedProject}
         open={!!selectedProject}
-        onOpenChange={(open) => !open && setSelectedProject(null)}
+        onOpenChange={(open) => !open && setSelectedId(null)}
         isAdmin={canManageProjects}
       />
 

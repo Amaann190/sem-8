@@ -118,7 +118,9 @@ export default function SalesPage() {
       if (shouldOfferConversion(previousStage, saved)) setConvertLead(saved);
     };
     if (leadId) {
-      updateMutation.mutate({ id: leadId, data: leadFormToPayload(values, "edit") }, { onSuccess });
+      // An unchanged stage is not sent: the server would restart the "days in stage" clock for it.
+      const { stage, ...rest } = leadFormToPayload(values, "edit");
+      updateMutation.mutate({ id: leadId, data: { ...rest, ...(stage === previousStage ? {} : { stage }) } as ReturnType<typeof leadFormToPayload> }, { onSuccess });
     } else {
       createMutation.mutate({ data: leadFormToPayload(values, "create") }, { onSuccess });
     }
@@ -137,6 +139,10 @@ export default function SalesPage() {
     const newStage = leads.find((l) => l.id === over.id)?.stage ?? String(over.id);
     const lead = leads.find((l) => l.id === leadId);
     if (!lead || lead.stage === newStage || !isStageKey(newStage)) return;
+    if (lead.stage === "WON" && lead.convertedClientId) {
+      toast.error("This lead is already a client, so it stays in Won.");
+      return;
+    }
     // A lead that already has its client is only moved back; converting it again would be refused.
     if (newStage === "WON" && !lead.convertedClientId) {
       setConvertLead(lead);
@@ -148,7 +154,8 @@ export default function SalesPage() {
     stageMutation.mutate({ id: leadId, data: { stage: newStage } });
   };
 
-  const pipelineTotal = pipeline.reduce((sum, s) => sum + (s?.totalValue ?? 0), 0);
+  // Won and lost deals are not open pipeline.
+  const pipelineTotal = pipeline.reduce((sum, s) => (s?.stage === "WON" || s?.stage === "LOST" ? sum : sum + (s?.totalValue ?? 0)), 0);
 
   const q = searchQuery.trim().toLowerCase();
   const filteredLeads = q
@@ -165,7 +172,7 @@ export default function SalesPage() {
         <div>
           <h1 className="text-2xl font-bold font-heading">Sales Funnel</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {filteredLeads.length} leads &nbsp;·&nbsp; Pipeline: {formatINR(pipelineTotal, { decimals: 0 })}
+            {filteredLeads.length} leads &nbsp;·&nbsp; Open pipeline: {formatINR(pipelineTotal, { decimals: 0 })}
           </p>
         </div>
         <div className="flex items-center gap-3">

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { isCompletedTask } from "../task-constants";
 import { dayInputValue } from "../task-dates";
 import { TaskDeliverablesUploader } from "../task-deliverables-uploader";
+import { TaskBrief } from "../task-brief";
 import type { TaskRow } from "../task-types";
 
 interface Props {
@@ -56,6 +57,7 @@ export function EditApprovedTaskDialog({ open, onOpenChange, task, canViewProjec
             <Label>Task Title (Locked)</Label>
             <Input aria-label="Task Title (Locked)" value={task?.title || ""} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
           </div>
+          {task && <TaskBrief task={task} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Priority (Locked)</Label>

@@ -152,6 +152,8 @@ export const employeeExpensesTable = pgTable("employee_expenses", {
   approvedBy: text("approved_by").references(() => usersTable.id, { onDelete: "set null" }),
   approvedAt: timestamp("approved_at", { withTimezone: true }),
   reimbursedAt: timestamp("reimbursed_at", { withTimezone: true }),
+  /** The client invoice this expense was charged on. Separate from `status`, which says whether the employee was paid. */
+  billedInvoiceId: text("billed_invoice_id").references(() => invoicesTable.id, { onDelete: "set null" }),
   notes: text("notes"),
   submittedAt: timestamp("submitted_at", { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -166,6 +168,7 @@ export const employeeExpensesTable = pgTable("employee_expenses", {
   index("employee_expenses_client_id_idx").on(table.clientId),
   index("employee_expenses_project_id_idx").on(table.projectId),
   index("employee_expenses_approved_by_idx").on(table.approvedBy),
+  index("employee_expenses_billed_invoice_id_idx").on(table.billedInvoiceId),
 ]);
 
 export const clientLifecycleEventsTable = pgTable("client_lifecycle_events", {

@@ -75,8 +75,10 @@ export function ShareLinkChips({
 }
 
 export function ClientMonthTabs({
-  currentMonth, onMonthChange, clients, activeClientId, onClientChange,
+  currentMonth, onMonthChange, showMonth, clients, activeClientId, onClientChange,
 }: {
+  /** Only the calendar is limited to one month; the list and grid show every post. */
+  showMonth: boolean;
   currentMonth: Date;
   onMonthChange: (month: Date) => void;
   clients: ClientChoice[];
@@ -86,7 +88,7 @@ export function ClientMonthTabs({
   return (
   <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none">
     {/* Month nav on the left */}
-    <div className="flex items-center gap-1 bg-muted/50 rounded-lg px-2 py-1.5 shrink-0 mr-2">
+    {showMonth && <div className="flex items-center gap-1 bg-muted/50 rounded-lg px-2 py-1.5 shrink-0 mr-2">
       <button aria-label="Previous month" onClick={() => onMonthChange(subMonths(currentMonth, 1))} className="p-0.5 hover:text-primary">
         <ChevronLeft className="h-4 w-4" />
       </button>
@@ -102,7 +104,7 @@ export function ClientMonthTabs({
       >
         Today
       </button>
-    </div>
+    </div>}
 
     <div className="flex items-center gap-1.5 flex-1 overflow-x-auto scrollbar-none">
       <button

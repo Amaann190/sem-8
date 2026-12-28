@@ -1334,6 +1334,8 @@ export interface TaskAttachment {
 }
 
 export interface Task {
+  /** On the task list only. */
+  coAssigneeNames?: string[];
   id: string;
   title: string;
   /**
@@ -2500,7 +2502,10 @@ export interface FinancialSummary {
      * @nullable
      */
   totalRevenue?: number | null;
-  /** @nullable */
+  /**
+     * Every unpaid balance of an issued tax invoice. `overdue` is the part of it past its due date.
+     * @nullable
+     */
   outstanding?: number | null;
   /** @nullable */
   overdue?: number | null;
@@ -3349,6 +3354,11 @@ export const ExpenseStatus = {
 } as const;
 
 export interface Expense {
+  /**
+     * The client invoice this expense was charged on.
+     * @nullable
+     */
+  billedInvoiceId?: string | null;
   id: string;
   userId?: string;
   /** @nullable */
@@ -3998,6 +4008,8 @@ export interface Attendance {
 }
 
 export interface TodayAttendance {
+  canViewAll?: boolean;
+  canMarkAbsent?: boolean;
   checkedIn: boolean;
   /** @nullable */
   status?: string | null;
@@ -4190,6 +4202,7 @@ export interface LeaveRejectInput {
 }
 
 export interface LeaveBalance {
+  canApprove?: boolean;
   id?: string;
   userId: string;
   year: number;
@@ -4272,6 +4285,7 @@ export const PayrollSummaryRunStatus = {
 } as const;
 
 export interface PayrollSummary {
+  canManage?: boolean;
   month: string;
   finalized: boolean;
   runStatus?: PayrollSummaryRunStatus;
@@ -4799,6 +4813,7 @@ export interface ApprovalRequest {
  * An approval request with the names resolved. Pending leave requests not yet mirrored appear as entityType LEAVE with metadata.legacyLeave.
  */
 export type ApprovalItem = ApprovalRequest & ({
+  canDecide?: boolean;
   requesterName?: string;
   approverName?: string;
   /** @nullable */
@@ -7998,6 +8013,12 @@ export type ListSocialAccountsParams = {
 clientId?: string;
 };
 
+export type GetIdeationAccess200 = {
+  create: boolean;
+  edit: boolean;
+  approve: boolean;
+};
+
 export type ListIdeationPlansParams = {
 /**
  * Only plans of this client (ignored when not a valid ID).
@@ -8092,6 +8113,10 @@ startDate?: string;
  * YYYY-MM-DD. Defaults to today (IST).
  */
 endDate?: string;
+/**
+ * Fill from this report's owner instead of the signed-in user. 403 unless it is your own or you hold reports.approve.
+ */
+reportId?: string;
 };
 
 export type ListWorkReportsParams = {
@@ -8142,6 +8167,11 @@ export type ListAllSubprojectsParams = {
  * A project id, or `all` / `none` for no filter. 400 for anything else that is not a valid id.
  */
 projectId?: string;
+};
+
+export type GetAiStatus200 = {
+  configured: boolean;
+  contexts: string[];
 };
 
 export type GetDailyOpsLiveParams = {

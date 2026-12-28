@@ -62,8 +62,8 @@ describe("work report statuses", () => {
     expect(isReportManager({ systemRole: "EMPLOYEE", role: "PROJECT_MANAGER" })).toBe(true);
     expect(isReportManager({ systemRole: "SUPER_ADMIN" })).toBe(true);
     expect(isReportManager({ systemRole: "EMPLOYEE", isDelegatedAdmin: true })).toBe(true);
-    // the "reports" module grant makes a report manager, as on the server
-    expect(isReportManager({ systemRole: "EMPLOYEE", allowedModules: ["tasks", "reports"] })).toBe(true);
+    // the "reports" module only lets an account see reports; editing or deleting others' needs reports.approve
+    expect(isReportManager({ systemRole: "EMPLOYEE", allowedModules: ["tasks", "reports"] })).toBe(false);
     expect(isReportManager({ systemRole: "EMPLOYEE", allowedModules: ["tasks"] })).toBe(false);
     // substring look-alikes are not managers
     expect(isReportManager({ systemRole: "SUPPORT_LEADER" })).toBe(false);

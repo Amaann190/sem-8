@@ -17,7 +17,7 @@ import {
 import { eq, desc, and, or, gte, lt, sql, isNull, isNotNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { requirePermission, isManagerRole } from "../middleware/auth";
+import { requirePermission, isManagerRole, hasPermission } from "../middleware/auth";
 import { parseConfiguredModules } from "../middleware/moduleAccess";
 import { sendSandboxedHtml, safeHttpUrl } from "../lib/htmlSafety";
 import { getCompanySettings } from "../lib/companySettings";
@@ -156,8 +156,8 @@ router.use(asyncHandler(async (req: any, _res, next) => {
   next();
 }));
 
-// Reports are company-wide only for root or accounts explicitly granted the
-// Reports module. Empty module selections keep the standard personal view.
+// Who may SEE everyone's reports: managers, delegated admins and holders of the Reports module. Changing or
+// deleting someone else's report needs reports.approve (see mayManage); the module alone only grants viewing.
 function isManagerOrAdmin(user: any): boolean {
   if (!user) return false;
   return isManagerRole(user.systemRole) ||
@@ -165,6 +165,16 @@ function isManagerOrAdmin(user: any): boolean {
     Boolean(user.isDelegatedAdmin) ||
     user.systemRole === "SUPER_ADMIN" ||
     parseConfiguredModules(user.allowedModules).includes("reports");
+}
+
+function mayManage(req: any): boolean {
+  return hasPermission(req, "reports.approve");
+}
+
+function assertOwnerOrReviewer(req: any, report: any): void {
+  if (report.userId !== req.user?.id && !mayManage(req)) {
+    throw createError("You can only change your own reports.", 403);
+  }
 }
 
 function assertReportAccess(report: any, user: any): void {
@@ -347,6 +357,19 @@ router.get(
     const from = startOfDayIST(startDate);
     const to = startOfDayIST(addDays(endDate, 1)); // exclusive
 
+    // ?reportId= fills that report from its OWNER's tasks and time, not the signed-in manager's.
+    let ownerId: string = user.id;
+    const reportId = typeof req.query.reportId === "string" ? req.query.reportId : "";
+    if (reportId) {
+      const [report] = await db
+        .select({ userId: workReportsTable.userId })
+        .from(workReportsTable)
+        .where(and(eq(workReportsTable.id, reportId), isNull(workReportsTable.deletedAt)));
+      if (!report) throw createError("Work report not found", 404);
+      assertOwnerOrReviewer(req, report);
+      ownerId = report.userId;
+    }
+
     const notDone = sql`coalesce(${tasksTable.status}, '') not in ('DONE', 'COMPLETED')`;
     const tasks = await db
       .select({
@@ -367,8 +390,8 @@ router.get(
           or(isNull(projectsTable.id), isNull(projectsTable.deletedAt)),
           or(isNull(clientsTable.id), isNull(clientsTable.deletedAt)),
           or(
-            eq(tasksTable.assigneeId, user.id),
-            sql`${tasksTable.coAssignees} @> ${JSON.stringify([user.id])}::jsonb`,
+            eq(tasksTable.assigneeId, ownerId),
+            sql`${tasksTable.coAssignees} @> ${JSON.stringify([ownerId])}::jsonb`,
           ),
           or(
             and(gte(tasksTable.updatedAt, from), lt(tasksTable.updatedAt, to)),
@@ -380,7 +403,7 @@ router.get(
       .limit(1000);
 
     const timeWhere = and(
-      eq(timeEntriesTable.userId, user.id),
+      eq(timeEntriesTable.userId, ownerId),
       isNull(timeEntriesTable.deletedAt),
       gte(timeEntriesTable.startedAt, from),
       lt(timeEntriesTable.startedAt, to),
@@ -600,8 +623,8 @@ router.post(
 
 /**
  * PUT /api/work-reports/:id
- * Edit report (Draft or Needs Changes).
- * SECURITY RULE: Non-managers CANNOT edit Submitted, Under Review, Approved, or Archived.
+ * Edit a report. Owners (managers included) only in Draft or Needs Changes; reviewers (reports.approve) may
+ * correct other people's reports. Nobody edits an Approved or Archived report: it is reopened first.
  */
 router.put(
   "/:id",
@@ -609,24 +632,22 @@ router.put(
     const { id } = req.params;
     const user = req.user;
     const body = req.body || {};
-    const isManager = isManagerOrAdmin(user);
 
     const updated = await db.transaction(async (tx) => {
       const existing = await lockReport(tx, id);
 
       // Security Permission Enforcement (on the freshly locked row)
-      if (!isManager) {
-        if (existing.userId !== user.id) {
-          throw createError("You do not have permission to edit this report.", 403);
-        }
-
-        const forbiddenStatuses = ["Submitted", "Resubmitted", "Under Review", "Approved", "Archived"];
-        if (forbiddenStatuses.includes(existing.status)) {
-          throw createError(
-            `Employees cannot edit reports in ${existing.status} status. Only Draft and Needs Changes reports are editable.`,
-            403
-          );
-        }
+      assertOwnerOrReviewer(req, existing);
+      const isOwner = existing.userId === user.id;
+      const isManager = !isOwner;
+      if (isOwner && ![STATUS.DRAFT, STATUS.NEEDS_CHANGES].includes(existing.status as never)) {
+        throw createError(
+          `You cannot edit your report in ${existing.status} status. Only Draft and Needs Changes reports are editable.`,
+          403
+        );
+      }
+      if (existing.status === STATUS.APPROVED || existing.status === STATUS.ARCHIVED) {
+        throw createError(`An ${existing.status} report cannot be edited. Reopen it first.`, 409, "REPORT_LOCKED");
       }
 
       // Compute changed fields for Audit Logging
@@ -706,14 +727,11 @@ router.post(
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
-    const isManager = isManagerOrAdmin(user);
 
     const { updated, isResubmission } = await db.transaction(async (tx) => {
       const existing = await lockReport(tx, id);
 
-      if (!isManager && existing.userId !== user.id) {
-        throw createError("You do not have permission to submit this report.", 403);
-      }
+      assertOwnerOrReviewer(req, existing);
 
       const isResubmission = existing.status === STATUS.NEEDS_CHANGES || existing.currentVersion > 1;
       const newStatus = isResubmission ? STATUS.RESUBMITTED : STATUS.SUBMITTED;
@@ -961,9 +979,7 @@ router.post(
     const updated = await db.transaction(async (tx) => {
       const existing = await lockReport(tx, id);
 
-      if (existing.userId !== user.id && !isManagerOrAdmin(user)) {
-        throw createError("You can only request reopening for your own reports.", 403);
-      }
+      assertOwnerOrReviewer(req, existing);
 
       if (existing.status !== STATUS.APPROVED) {
         throw createError("Only Approved reports can be requested for reopening.", 400);
@@ -1130,7 +1146,7 @@ router.post(
 
     const updated = await db.transaction(async (tx) => {
       const existing = await lockReport(tx, id);
-      assertReportAccess(existing, user);
+      assertOwnerOrReviewer(req, existing);
       applyTransition("archive", existing.status, STATUS.ARCHIVED);
 
       const [row] = await tx
@@ -1170,7 +1186,7 @@ router.post(
 
     const updated = await db.transaction(async (tx) => {
       const existing = await lockReport(tx, id);
-      assertReportAccess(existing, user);
+      assertOwnerOrReviewer(req, existing);
 
       const restoredStatus = await statusBeforeArchive(tx, existing);
       applyTransition("restore", existing.status, restoredStatus);
@@ -1202,7 +1218,7 @@ router.post(
 
 /**
  * DELETE /api/work-reports/:id
- * Delete a report (managers: any; owners: their own Draft). Soft delete: `deleted_at`/`deleted_by` are set,
+ * Delete a report (reviewers: anyone else's; owners: their own Draft). Soft delete: `deleted_at`/`deleted_by` are set,
  * the report disappears from every list and lookup, and its versions and audit rows are kept. An
  * `audit_logs` row with the full report is written in the same transaction.
  */
@@ -1211,12 +1227,11 @@ router.delete(
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
-    const isManager = isManagerOrAdmin(user);
 
     await db.transaction(async (tx) => {
       const existing = await lockReport(tx, id);
-      assertReportAccess(existing, user);
-      if (!isManager && existing.status !== STATUS.DRAFT) {
+      assertOwnerOrReviewer(req, existing);
+      if (existing.userId === user.id && existing.status !== STATUS.DRAFT) {
         throw createError("Only your own Draft reports can be deleted.", 400);
       }
 

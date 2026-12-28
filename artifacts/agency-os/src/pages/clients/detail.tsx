@@ -4,8 +4,8 @@ import { useState, useRef } from "react";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
 import {
-  useGetClient, useGetClientContracts, useUpdateClient,
-  getGetClientQueryKey, getGetClientContractsQueryKey,
+  useGetClient, useUpdateClient,
+  getGetClientQueryKey,
 } from "@workspace/api-client-react";
 import type { ClientUpdate, Invoice, Project } from "@workspace/api-client-react";
 import { useQueryClient, useMutation, useQuery } from "@tanstack/react-query";
@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { DeliverableQuotasCard } from "@/components/clients/deliverable-quotas-card";
 import { EditClientDialog } from "@/components/clients/edit-client-dialog";
+import { PortalLinkCard } from "@/components/clients/portal-link-card";
 import { clientCategoryLabel } from "@/components/clients/client-labels";
 import { summarizeQuotas, type QuotaPost } from "@/components/clients/deliverable-quotas";
 import { currentMonthIST } from "@/lib/ist";
@@ -33,6 +34,7 @@ import { toast } from "sonner";
 import { cn, formatDateOnly, extractClientFields } from "@/lib/utils";
 import { ENABLE_PROPOSALS } from "@/lib/constants";
 import { apiJson } from "@/lib/api-fetch";
+import { canOpenPath } from "@/lib/route-registry";
 import { serverMessage } from "@/lib/server-error";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
@@ -48,6 +50,8 @@ const STATUS_MAP: Record<string, string> = {
 const INV_STATUS_MAP: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
   DRAFT: { label: "Draft", variant: "secondary" },
   SENT: { label: "Sent", variant: "outline" },
+  VIEWED: { label: "Viewed", variant: "outline" },
+  CANCELLED: { label: "Cancelled", variant: "secondary" },
   PAID: { label: "Paid", variant: "default" },
   OVERDUE: { label: "Overdue", variant: "destructive" },
 };
@@ -92,7 +96,9 @@ export default function ClientDetailPage({ id }: { id: string }) {
   const { user } = useAuth();
   const isAdmin = canManageModule(user, "clients");
   const canViewProjects = canManageModule(user, "projects");
-  const canViewFinance = canManageModule(user, "finance");
+  // Invoices are the only finance data on this page, so only the right to open them counts.
+  const canViewInvoices = canOpenPath(user, "/invoices");
+  const canViewContent = canManageModule(user, "content");
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [activityDialogOpen, setActivityDialogOpen] = useState(false);
@@ -103,9 +109,6 @@ export default function ClientDetailPage({ id }: { id: string }) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
 
   const { data: client, isLoading, isError: clientError, error: clientErr, refetch: refetchClient } = useGetClient(id);
-  const { data: contracts } = useGetClientContracts(id, {
-    query: { enabled: canViewFinance, queryKey: getGetClientContractsQueryKey(id) },
-  });
   // This client's projects and invoices only: the server filters by `clientId`, so the whole company is not downloaded.
   const { data: projects = [] } = useQuery<Project[]>({
     queryKey: ["/api/projects", { clientId: id }],
@@ -115,7 +118,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
   const { data: clientInvoices = [] } = useQuery<Invoice[]>({
     queryKey: ["/api/invoices", { clientId: id }],
     queryFn: () => apiJson<Invoice[]>(`/api/invoices?clientId=${encodeURIComponent(id)}`),
-    enabled: canViewFinance,
+    enabled: canViewInvoices,
   });
 
   const { data: activityLogs, refetch: refetchActivity } = useQuery<ActivityLog[]>({
@@ -126,6 +129,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
   const { data: contentPosts = [] } = useQuery<QuotaPost[]>({
     queryKey: ["client-content-posts", id],
     queryFn: () => apiJson<QuotaPost[]>(`/api/content-posts?clientId=${encodeURIComponent(id)}`),
+    enabled: canViewContent,
   });
 
   // Targets come from the quotas configured on the client; nothing is assumed when none are set.
@@ -222,22 +226,6 @@ export default function ClientDetailPage({ id }: { id: string }) {
         <Link href="/clients" className="link-hit text-primary text-sm mt-2 inline-block">Back to Clients</Link>
       </div>
     );
-  }
-
-  if (!isAdmin && client.assignedTo !== user?.id) {
-    const isAssignedToProject = projects.some(p => p.assignedTo === user?.id);
-    if (!isAssignedToProject) {
-      return (
-        <div className="p-12 text-center">
-          <AlertCircle className="h-10 w-10 text-destructive mx-auto mb-3" />
-          <h2 className="text-xl font-bold">Access Denied</h2>
-          <p className="text-muted-foreground mt-1">You are not assigned to this client or any of its projects.</p>
-          <Link href="/clients" className="mt-4 inline-block">
-            <Button variant="outline" size="sm">Back to Clients</Button>
-          </Link>
-        </div>
-      );
-    }
   }
 
   const healthInfo = HEALTH_MAP[client.health ?? "GREEN"] ?? HEALTH_MAP.GREEN;
@@ -369,6 +357,23 @@ export default function ClientDetailPage({ id }: { id: string }) {
                       </div>
                     </div>
 
+                    {(isAdmin || canViewInvoices) && <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">GSTIN</span>
+                        <span className="font-semibold text-foreground break-all">{client.gstin || "—"}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">Monthly Retainer</span>
+                        <span className="font-semibold text-foreground">{client.monthlyRetainer ? formatINR(client.monthlyRetainer) : "—"}</span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-muted-foreground block text-xs uppercase font-bold">Billing Address</span>
+                        <span className="font-semibold text-foreground">
+                          {[client.billingAddress, client.city, client.state, client.postalCode].filter(Boolean).join(", ") || "—"}
+                        </span>
+                      </div>
+                    </div>}
+
                     {client.websiteUrl && (
                       <div className="flex items-center gap-2 text-muted-foreground text-xs pt-1">
                         <Globe className="h-4 w-4 shrink-0" />
@@ -407,6 +412,8 @@ export default function ClientDetailPage({ id }: { id: string }) {
               })()}
             </CardContent>
           </Card>
+
+          {isAdmin && <PortalLinkCard client={client} />}
 
           {/* Activity Timeline */}
           <Card>
@@ -462,27 +469,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
 
         {/* Right: Projects + invoices + contracts */}
         <div className="lg:col-span-2 space-y-5">
-          <DeliverableQuotasCard summary={quotaSummary} />
-          {canViewFinance && contracts && contracts.length > 0 && (
-            <Card>
-              <CardHeader><CardTitle className="text-base">Content Contracts</CardTitle></CardHeader>
-              <CardContent>
-                <div className="divide-y divide-border">
-                  {contracts.map((c) => (
-                    <div key={c.id} className="py-2.5 flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-medium">{c.title}</p>
-                        <p className="text-xs text-muted-foreground">
-                          Status: {c.status} | Period: {c.startDate ? format(new Date(c.startDate), "PP") : "—"} to {c.endDate ? format(new Date(c.endDate), "PP") : "—"}
-                        </p>
-                      </div>
-                      <p className="text-sm font-semibold">{formatINR(c.value)}</p>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+          {canViewContent && <DeliverableQuotasCard summary={quotaSummary} />}
 
           {canViewProjects && (
             <Card>
@@ -493,7 +480,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                 ) : (
                   <div className="divide-y divide-border">
                     {projects.map((p) => (
-                      <div key={p.id} className="py-2.5 flex items-center justify-between">
+                      <Link key={p.id} href="/projects" className="py-2.5 flex items-center justify-between hover:bg-muted/40 rounded-md">
                         <div>
                           <p className="text-sm font-medium">{p.name}</p>
                           <p className="text-xs text-muted-foreground">{STATUS_MAP[p.status ?? "NOT_STARTED"]}</p>
@@ -501,7 +488,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                         <Badge variant="outline" className="text-xs">
                           Due: {p.dueDate ? format(new Date(p.dueDate), "PP") : "—"}
                         </Badge>
-                      </div>
+                      </Link>
                     ))}
                   </div>
                 )}
@@ -509,7 +496,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
             </Card>
           )}
 
-          {canViewFinance && (
+          {canViewInvoices && (
             <Card>
               <CardHeader><CardTitle className="text-base">Recent Invoices</CardTitle></CardHeader>
               <CardContent>
@@ -520,7 +507,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                     {invoices.slice(0, 5).map((inv) => {
                       const s = INV_STATUS_MAP[inv.status ?? "DRAFT"] ?? { label: inv.status, variant: "secondary" as const };
                       return (
-                        <div key={inv.id} className="py-2.5 flex items-center justify-between">
+                        <Link key={inv.id} href="/invoices" className="py-2.5 flex items-center justify-between hover:bg-muted/40 rounded-md">
                           <div>
                             <p className="text-sm font-medium">{inv.number}</p>
                             <p className="text-xs text-muted-foreground">
@@ -531,7 +518,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
                             <Badge variant={s.variant} className="text-xs">{s.label}</Badge>
                             <p className="text-sm font-semibold">{formatINR(inv.total)}</p>
                           </div>
-                        </div>
+                        </Link>
                       );
                     })}
                   </div>

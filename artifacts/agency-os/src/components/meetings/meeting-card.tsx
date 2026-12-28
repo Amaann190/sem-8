@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import {
-  Clock, Video, MapPin, Trash2, ExternalLink, FolderKanban, MoreVertical, Edit3, Copy, CheckCircle, XCircle, Eye, Clapperboard,
+  Clock, Video, MapPin, Trash2, ExternalLink, FolderKanban, MoreVertical, Edit3, Copy, CheckCircle, XCircle, Eye, Clapperboard, RotateCcw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -22,7 +22,10 @@ import {
   parseMeetingDescription,
 } from "./meeting-helpers";
 
-export function MeetingStatusBadge({ status }: { status: string }) {
+export function MeetingStatusBadge({ status, endTime }: { status: string; endTime?: string }) {
+  if (status === "SCHEDULED" && endTime && new Date(endTime).getTime() < Date.now()) {
+    return <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20 hover:bg-amber-500/20 font-semibold text-xs">Needs closing</Badge>;
+  }
   switch (status) {
     case "SCHEDULED":
       return <Badge className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20 hover:bg-blue-500/20 font-semibold text-xs">Upcoming</Badge>;
@@ -61,7 +64,7 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
         <CardHeader className="pb-2">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-              {<MeetingStatusBadge status={m.status} />}
+              {<MeetingStatusBadge status={m.status} endTime={m.endTime} />}
               {isShoot && (
                 <Badge className="text-xs bg-violet-600 hover:bg-violet-700 text-white border-violet-500 font-bold gap-1 shadow-2xs">
                   <Clapperboard className="h-3 w-3" />
@@ -104,15 +107,21 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
                       <Edit3 className="h-4 w-4 mr-2 text-amber-700 dark:text-amber-400" /> {isShoot ? "Edit Shoot Specs" : "Edit Meeting"}
                     </DropdownMenuItem>
 
-                    {m.status !== "COMPLETED" && (
+                    {m.status === "SCHEDULED" && (
                       <DropdownMenuItem disabled={statusPending} onClick={() => onStatus(m, "COMPLETED")}>
                         <CheckCircle className="h-4 w-4 mr-2 text-emerald-700 dark:text-emerald-400" /> Mark as Completed
                       </DropdownMenuItem>
                     )}
 
-                    {m.status !== "CANCELLED" && (
+                    {m.status === "SCHEDULED" && (
                       <DropdownMenuItem disabled={statusPending} onClick={() => onStatus(m, "CANCELLED")}>
                         <XCircle className="h-4 w-4 mr-2 text-orange-700 dark:text-orange-400" /> Cancel {isShoot ? "Shoot" : "Meeting"}
+                      </DropdownMenuItem>
+                    )}
+
+                    {m.status !== "SCHEDULED" && (
+                      <DropdownMenuItem disabled={statusPending} onClick={() => onStatus(m, "SCHEDULED")}>
+                        <RotateCcw className="h-4 w-4 mr-2 text-blue-600 dark:text-blue-400" /> Reopen {isShoot ? "Shoot" : "Meeting"}
                       </DropdownMenuItem>
                     )}
 

@@ -13,6 +13,7 @@ import {
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { getListLeaveRequestsQueryKey } from "@workspace/api-client-react";
 
 interface ApprovalItem {
   id: string;
@@ -32,21 +33,13 @@ interface ApprovalItem {
   dueDate?: string | null;
   version: number;
   createdAt: string;
+  /** Server's answer to "may this user decide it": same rules as the decision routes. */
+  canDecide?: boolean;
   metadata?: { legacyLeave?: boolean } & Record<string, unknown>;
 }
 
-const ENTITY_TYPES = [
-  "ALL",
-  "IDEATION",
-  "CREATIVE",
-  "CLIENT_CONTENT",
-  "LEAVE",
-  "ATTENDANCE",
-  "EXPENSE",
-  "PURCHASE_ORDER",
-  "DOCUMENT",
-  "TASK",
-];
+// Only these ever reach the Approval Centre; other items are approved on their own pages.
+const ENTITY_TYPES = ["ALL", "IDEATION", "TASK", "LEAVE"];
 
 type Decision = "APPROVED" | "REJECTED" | "CHANGES_REQUESTED";
 
@@ -91,7 +84,7 @@ export default function ApprovalsPage() {
     try {
       if (item.metadata?.legacyLeave) {
         const endpoint = decision === "APPROVED" ? "approve" : "reject";
-        await apiJson(`/api/leaves/${encodeURIComponent(item.entityId)}/${endpoint}`, { method: "POST", body: { comment } });
+        await apiJson(`/api/leaves/${encodeURIComponent(item.entityId)}/${endpoint}`, { method: "POST", body: endpoint === "reject" && comment ? { reason: comment } : {} });
       } else {
         await apiJson(`/api/approvals/${encodeURIComponent(item.id)}/decide`, {
           method: "POST",
@@ -109,6 +102,10 @@ export default function ApprovalsPage() {
         return rest;
       });
       qc.invalidateQueries({ queryKey: ["/api/approvals"] });
+      // The decision also changed the leave, task or idea itself.
+      qc.invalidateQueries({ queryKey: getListLeaveRequestsQueryKey() });
+      qc.invalidateQueries({ queryKey: ["leave-balance"] });
+      qc.invalidateQueries({ queryKey: ["/api/tasks"] });
     } catch (err) {
       toast.error(errorMessage(err, "Failed to submit decision"));
       // The item may have been decided by someone else (version mismatch): reload the list.
@@ -120,14 +117,14 @@ export default function ApprovalsPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
             <ShieldCheck className="h-6 w-6 text-primary" /> Approval Centre
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Centralized decisions for ideation, creative, client approvals, leaves, expenses, and documents.
+            Decisions on leave requests, ideas and tasks in one place.
           </p>
         </div>
 
@@ -234,7 +231,7 @@ export default function ApprovalsPage() {
                 <CardContent className="pt-0 space-y-3">
                   {item.decisionComment && (
                     <div className="text-xs bg-muted/40 border border-border rounded-lg p-2.5">
-                      <span className="font-semibold">Note / Reason: </span>
+                      <span className="font-semibold">{item.metadata?.legacyLeave ? "Employee's reason: " : "Note / Reason: "}</span>
                       {item.decisionComment}
                     </div>
                   )}
@@ -245,13 +242,15 @@ export default function ApprovalsPage() {
                         <AlertCircle className="h-4 w-4 shrink-0" />
                         Self-approval is disabled. Another authorized manager must review this request.
                       </div>
+                    ) : !item.canDecide ? (
+                      <p className="text-xs text-muted-foreground">Waiting for {item.delegatedToName || item.approverName || "a manager"} to decide.</p>
                     ) : (
                       <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end">
                         <div className="flex-1">
                           <Textarea aria-label="Optional decision comment or revision reason"
                             value={comments[item.id] ?? ""}
                             onChange={(e) => setComments((p) => ({ ...p, [item.id]: e.target.value }))}
-                            placeholder="Optional decision comment or revision reason..."
+                            placeholder={item.metadata?.legacyLeave ? "Optional reason, sent to the employee if you reject" : "Optional decision comment or revision reason..."}
                             className="text-xs h-16 resize-none"
                           />
                         </div>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Sparkles, Loader2, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -77,6 +78,14 @@ export function WriteWithAI({ context, onFill }: WriteWithAIProps) {
 
   const config = CONTEXT_CONFIG[context];
 
+  // Offered only when an AI key is set up and this account may fill this kind of form (otherwise it can only fail).
+  const { data: status } = useQuery({
+    queryKey: ["/api/ai/status"],
+    queryFn: ({ signal }) => apiJson<{ configured: boolean; contexts: string[] }>("/api/ai/status", { signal }),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
   const generate = async () => {
     if (!prompt.trim()) {
       toast.error("Please describe what you want to create");
@@ -100,6 +109,8 @@ export function WriteWithAI({ context, onFill }: WriteWithAIProps) {
       setLoading(false);
     }
   };
+
+  if (!status?.configured || !status.contexts.includes(context)) return null;
 
   return (
     <>

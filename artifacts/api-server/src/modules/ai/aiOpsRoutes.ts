@@ -25,7 +25,7 @@ import {
 } from "./aiOrchestrator";
 import { profileEvidence, recomputeEmployeeIntelligenceProfiles } from "./employeeIntelligenceService";
 import { searchAgencyMemory } from "./aiMemoryService";
-import { getAiBusinessInsights } from "./aiBusinessIntelligence";
+import { financeAccessFor, getAiBusinessInsights } from "./aiBusinessIntelligence";
 import { evaluateActiveWorkflowRules } from "./aiWorkflowEvaluator";
 
 const router = Router();
@@ -296,7 +296,7 @@ router.get(
   "/insights",
   asyncHandler(async (req: any, res) => {
     assertAiManager(req);
-    const insights = await getAiBusinessInsights();
+    const insights = await getAiBusinessInsights(await financeAccessFor(req.userId));
     res.json(insights);
   })
 );

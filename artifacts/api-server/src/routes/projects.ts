@@ -179,7 +179,7 @@ router.post("/", requirePermission("projects.create"), asyncHandler(async (req, 
           referenceType: "PROJECT",
           createdBy: requesterId,
           action: "PROJECT_ASSIGNED",
-          actionUrl: `/projects/${row.id}`,
+          actionUrl: `/projects?id=${row.id}`,
         });
       }
 
@@ -193,7 +193,7 @@ router.post("/", requirePermission("projects.create"), asyncHandler(async (req, 
         referenceType: "PROJECT",
         createdBy: requesterId,
         action: "PROJECT_CREATED",
-        actionUrl: `/projects/${row.id}`,
+        actionUrl: `/projects?id=${row.id}`,
       });
     } catch (e) {
       logger.warn({ err: e }, "Failed to create project creation notification");
@@ -411,9 +411,28 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
     });
   }
 
+  // A completed project is reopened by a manager, never by an assignee changing its status.
+  const isReopen = project.status === "COMPLETED" && Boolean(sanitized.status) && sanitized.status !== "COMPLETED";
+  if (isReopen && !isPrivileged) {
+    throw createError("Forbidden: Only a manager can reopen a completed project", 403);
+  }
+
   // Handle status transitions & updates
   if (sanitized.status && sanitized.status !== project.status) {
-    if (sanitized.status === "IN_PROGRESS") {
+    if (isReopen) {
+      sanitized.completedAt = null;
+      if (sanitized.completionPercentage === undefined || sanitized.completionPercentage === 100) {
+        sanitized.completionPercentage = sanitized.status === "NOT_STARTED" || sanitized.status === "PLANNING" ? 0 : 25;
+      }
+      timeline.push({
+        id: crypto.randomUUID(),
+        type: "REOPENED",
+        actorId: requesterId,
+        actorName: updaterName,
+        message: `${updaterName} reopened project`,
+        timestamp: new Date().toISOString(),
+      });
+    } else if (sanitized.status === "IN_PROGRESS") {
       if (!sanitized.startedAt && !project.startedAt) {
         sanitized.startedAt = new Date();
       }
@@ -441,19 +460,6 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
         actorName: updaterName,
         message: `${updaterName} marked project as COMPLETED`,
         notes: sanitized.completionNotes || project.completionNotes || "",
-        timestamp: new Date().toISOString(),
-      });
-    } else if (project.status === "COMPLETED" && (sanitized.status === "IN_PROGRESS" || sanitized.status === "PLANNING" || sanitized.status === "NOT_STARTED")) {
-      sanitized.completedAt = null;
-      if (sanitized.completionPercentage === undefined) {
-        sanitized.completionPercentage = 25;
-      }
-      timeline.push({
-        id: crypto.randomUUID(),
-        type: "REOPENED",
-        actorId: requesterId,
-        actorName: updaterName,
-        message: `${updaterName} reopened project`,
         timestamp: new Date().toISOString(),
       });
     } else {
@@ -540,7 +546,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
           referenceType: "PROJECT",
           createdBy: requesterId,
           action: "PROJECT_ASSIGNED",
-          actionUrl: `/projects/${row.id}`,
+          actionUrl: `/projects?id=${row.id}`,
         });
       }
 
@@ -560,7 +566,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
         referenceType: "PROJECT",
         createdBy: requesterId,
         action: "PROJECT_ASSIGNED",
-        actionUrl: `/projects/${row.id}`,
+        actionUrl: `/projects?id=${row.id}`,
       });
     }
 
@@ -581,7 +587,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
         referenceType: "PROJECT",
         createdBy: requesterId,
         action: isAccepted ? "PROJECT_APPROVED" : "PROJECT_REJECTED",
-        actionUrl: `/projects/${row.id}`,
+        actionUrl: `/projects?id=${row.id}`,
       });
 
       if (project.createdBy && project.createdBy !== requesterId) {
@@ -595,7 +601,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
           referenceType: "PROJECT",
           createdBy: requesterId,
           action: isAccepted ? "PROJECT_APPROVED" : "PROJECT_REJECTED",
-          actionUrl: `/projects/${row.id}`,
+          actionUrl: `/projects?id=${row.id}`,
         });
       }
     }
@@ -646,7 +652,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
         referenceType: "PROJECT",
         createdBy: requesterId,
         action: statusAction,
-        actionUrl: `/projects/${row.id}`,
+        actionUrl: `/projects?id=${row.id}`,
       });
 
       const extraNotify = new Set<string>();
@@ -665,7 +671,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
           referenceType: "PROJECT",
           createdBy: requesterId,
           action: statusAction,
-          actionUrl: `/projects/${row.id}`,
+          actionUrl: `/projects?id=${row.id}`,
         });
       }
     }
@@ -681,7 +687,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
         referenceType: "PROJECT",
         createdBy: requesterId,
         action: "PROJECT_STATUS_CHANGED",
-        actionUrl: `/projects/${row.id}`,
+        actionUrl: `/projects?id=${row.id}`,
       });
     } else if (
       (requesterRole === "EMPLOYEE" || (sanitized.dueDate && sanitized.dueDate !== project.dueDate)) &&
@@ -703,7 +709,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
         referenceType: "PROJECT",
         createdBy: requesterId,
         action: "PROJECT_UPDATED",
-        actionUrl: `/projects/${row.id}`,
+        actionUrl: `/projects?id=${row.id}`,
       });
 
       if (row.assignedTo && row.assignedTo !== requesterId) {
@@ -717,7 +723,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
           referenceType: "PROJECT",
           createdBy: requesterId,
           action: "PROJECT_UPDATED",
-          actionUrl: `/projects/${row.id}`,
+          actionUrl: `/projects?id=${row.id}`,
         });
       }
     }
@@ -786,7 +792,7 @@ router.post("/:id/complete", requirePermission("projects.edit"), asyncHandler(as
       referenceType: "PROJECT",
       createdBy: requesterId,
       action: "PROJECT_COMPLETED",
-      actionUrl: `/projects/${row.id}`,
+      actionUrl: `/projects?id=${row.id}`,
     });
   } catch (e) {
     logger.warn({ err: e }, "Error sending project completed notification");

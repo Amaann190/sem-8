@@ -184,8 +184,7 @@ export function MeetingFormDialog({
       setEquipmentNotes(parsedEquip.notes);
       setCustomEquipInput("");
       setSelectedUserIds((meetingToEdit.attendees ?? [])
-        .map((attendee) => attendee.userId ?? attendee.id)
-        .filter((id) => !isShoot || id !== meetingToEdit.organizerId));
+        .map((attendee) => attendee.userId ?? attendee.id));
     } else if (modalMode === "CREATE") {
       setTitle("");
       setDescription("");

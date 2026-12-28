@@ -1,4 +1,3 @@
-import { withBase } from "@/lib/api-fetch";
 import { safeHttpUrl } from "@/lib/pdf-utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -41,9 +40,6 @@ export function MeetingDetailsDialog({
       onOpenChange={(open) => {
         if (!open) {
           onClose();
-          if (window.location.search.includes("id=")) {
-            window.history.replaceState({}, "", withBase("/meetings"));
-          }
         }
       }}
     >
@@ -230,12 +226,7 @@ export function MeetingDetailsDialog({
               )}
               <Button
                 variant="secondary"
-                onClick={() => {
-                  onClose();
-                  if (window.location.search.includes("id=")) {
-                    window.history.replaceState({}, "", withBase("/meetings"));
-                  }
-                }}
+                onClick={onClose}
                 className="text-xs"
               >
                 Close

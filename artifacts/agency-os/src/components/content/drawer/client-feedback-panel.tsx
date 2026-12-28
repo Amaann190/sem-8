@@ -4,11 +4,11 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { errorMessage } from "@/lib/api-fetch";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
 import {
   CheckCircle2, XCircle, AlertTriangle, RotateCcw, Paperclip, Clock,
 } from "lucide-react";
-import { parseClientRevision, isNeedsRevision, formatDateSafe, type PostDraft, type PostRecord } from "../content-constants";
+import { parseClientRevision, isNeedsRevision, formatDateSafe, getStatusConfig, type PostDraft, type PostRecord } from "../content-constants";
 import { useClientApprove } from "../use-content-api";
 import type { DraftSetField } from "./types";
 
@@ -18,7 +18,7 @@ interface ClientFeedbackPanelProps {
   draft: PostDraft;
   setField: DraftSetField;
   canManage: boolean;
-  savePost: (overridePayload?: Partial<PostDraft>) => void;
+  savePost: (overridePayload?: Partial<PostDraft>) => Promise<boolean>;
   closePanel: () => void;
 }
 
@@ -33,7 +33,8 @@ export function ClientFeedbackPanel({
   const revision = parseClientRevision(draft.comments, activePost.rejectionNote);
   const isApproved = approvalStatus === "APPROVED";
   const isRejected = !isApproved && approvalStatus === "REJECTED";
-  const isNeedsChanges = !isApproved && !isRejected && (isNeedsRevision(draft.needsRevision) || approvalStatus === "NEEDS_CHANGES" || !!revision);
+  const isNeedsChanges = !isApproved && !isRejected && (isNeedsRevision(draft.needsRevision) || approvalStatus === "NEEDS_CHANGES");
+  const rejectedInternally = activePost.internalApprovalStatus === "REJECTED";
 
   if (isApproved) {
     return (
@@ -81,14 +82,14 @@ export function ClientFeedbackPanel({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-xs font-extrabold text-red-950 dark:text-red-100 uppercase tracking-wider">
-                  ✕ Rejected by Client
+                  {rejectedInternally ? "✕ Rejected in Internal Review" : "✕ Rejected by Client"}
                 </h3>
                 <Badge variant="destructive" className="text-xs uppercase font-bold px-2 py-0.5">
                   REJECTED
                 </Badge>
               </div>
               <p className="text-xs text-red-800/80 dark:text-red-300/80 mt-0.5">
-                Submitted by <span className="font-semibold">{activeClient?.companyName || "Client"}</span>
+                Submitted by <span className="font-semibold">{rejectedInternally ? "the agency team" : activeClient?.companyName || "Client"}</span>
               </p>
             </div>
           </div>
@@ -105,7 +106,7 @@ export function ClientFeedbackPanel({
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <p className="text-xs text-red-800 dark:text-red-300 font-medium">
-            Update content to resolve client concerns or reset status.
+            Update the content to resolve the concerns, then save.
           </p>
           <Button
             size="sm"
@@ -186,30 +187,28 @@ export function ClientFeedbackPanel({
           <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">
             Review changes and mark resolved when completed.
           </p>
-          <Button
-            size="sm"
-            className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs gap-1.5 shadow-xs shrink-0 btn-micro-anim"
-            onClick={() => {
-              const resolvedComment = {
-                id: crypto.randomUUID(),
-                text: `[REVISION RESOLVED] Client revision marked as resolved by agency team.`,
-                createdAt: new Date().toISOString(),
-              };
-              const updatedComments = [...(draft.comments || []), resolvedComment];
-              setField("needsRevision", false);
-              setField("approvalStatus", "PENDING");
-              setField("comments", updatedComments);
-              toast.success("Client revision marked as resolved!");
-              savePost({
-                needsRevision: false,
-                approvalStatus: "PENDING",
-                comments: updatedComments,
-              });
-            }}
-          >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            Mark Revision Resolved
-          </Button>
+          {canManage && (
+            <Button
+              size="sm"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs gap-1.5 shadow-xs shrink-0 btn-micro-anim"
+              onClick={async () => {
+                if (!(await savePost({ needsRevision: false, approvalStatus: "PENDING" }))) return;
+                try {
+                  await apiJson(`/api/content/${encodeURIComponent(activePost.id)}/comments/pin`, {
+                    method: "POST",
+                    body: { comment: "[REVISION RESOLVED] Client revision marked as resolved by agency team." },
+                  });
+                } catch (err) {
+                  toast.error(errorMessage(err, "Resolved, but the note could not be added"));
+                  return;
+                }
+                toast.success("Client revision marked as resolved!");
+              }}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Mark Revision Resolved
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -220,17 +219,21 @@ export function ClientFeedbackPanel({
       <div className="flex items-center gap-2.5">
         <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
         <div>
-          <p className="font-bold text-blue-950 dark:text-blue-200">Client Approval Status: Pending Review</p>
+          <p className="font-bold text-blue-950 dark:text-blue-200">
+            {draft.status === "IN_REVIEW" ? "Client Approval Status: Pending Review" : "Not yet with the client"}
+          </p>
           <p className="text-xs text-blue-800/80 dark:text-blue-300/80">
-            Visible on client shared portal for {activeClient?.companyName || "Client"}.
+            {draft.status === "IN_REVIEW"
+              ? `Waiting for ${activeClient?.companyName || "Client"} to review it.`
+              : "The client can review it once it is In Review."}
           </p>
         </div>
       </div>
       <div className="flex items-center gap-2">
         <Badge variant="outline" className="border-blue-300 text-blue-700 dark:text-blue-300 bg-blue-100/50 shrink-0 text-xs">
-          IN REVIEW
+          {getStatusConfig(draft.status).label.toUpperCase()}
         </Badge>
-        {canManage && (
+        {canManage && draft.status === "IN_REVIEW" && (
           <Button
             size="sm"
             className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs gap-1.5 shadow-xs shrink-0"
@@ -246,7 +249,6 @@ export function ClientFeedbackPanel({
                       try {
                         await clientApprove.mutateAsync({ id: activePost.id });
                         toast.success("Client approval confirmed by manager!");
-                        savePost({ status: "ADMIN_APPROVED", approvalStatus: "APPROVED", needsRevision: false });
                         closePanel();
                       } catch (err) {
                         toast.error(errorMessage(err, "Failed to confirm client approval"));

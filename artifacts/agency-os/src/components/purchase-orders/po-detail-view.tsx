@@ -66,7 +66,7 @@ export function PoDetailView({
             {downloading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Download className="h-3.5 w-3.5 mr-1.5" />}
             Download PDF
           </Button>
-          {!cancelled && (
+          {!cancelled && !received && (
             <Button variant="outline" size="sm" onClick={onEdit}>
               <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
             </Button>

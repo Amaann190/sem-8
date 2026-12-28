@@ -191,6 +191,7 @@ router.get("/summary", requirePermission(PAYROLL_BASE_PERMISSION), asyncHandler(
 
   return res.json({
     month,
+    canManage: manager,
     finalized: run?.status === "FINALIZED",
     runStatus: run?.status ?? "NONE",
     finalizedAt: run?.finalizedAt?.toISOString() ?? null,

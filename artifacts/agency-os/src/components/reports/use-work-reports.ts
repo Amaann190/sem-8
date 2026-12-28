@@ -22,8 +22,9 @@ export function useWorkReport(reportId: string | null) {
 }
 
 /** Projects for the editor's project picker. A failure just leaves the picker empty. */
-export function useSystemProjects() {
+export function useSystemProjects(enabled: boolean) {
   return useQuery<SystemProject[]>({
+    enabled,
     queryKey: ["/api/projects", "report-picker"],
     queryFn: async () => {
       try {

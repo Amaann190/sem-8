@@ -1,6 +1,6 @@
 import { useForm, useFieldArray, Controller } from "react-hook-form";
 import { useAuth } from "@/App";
-import { canManageModule } from "@/lib/permissions";
+import { can } from "@/lib/finance-access";
 import {
   useCreateQuotation, useUpdateQuotation,
   useListClients, getListQuotationsQueryKey,
@@ -62,7 +62,7 @@ export function QuotationEditor({
   const { user } = useAuth();
   const qc = useQueryClient();
   const { data: clients } = useListClients(undefined, {
-    query: { enabled: canManageModule(user, "clients") } as never,
+    query: { enabled: can(user, "clients.view") } as never,
   });
 
   const createMutation = useCreateQuotation({
@@ -89,6 +89,8 @@ export function QuotationEditor({
 
   const { data: companyData } = useCompanySettings();
   const company = companyData ?? EMPTY_COMPANY;
+  // An invoiced quotation is the record of what was billed: the server refuses changes to it.
+  const converted = Boolean(existing?.convertedInvoiceId);
 
   const defaults: QuotationFormValues = {
     number: (existing?.number as string) ?? "",
@@ -219,11 +221,17 @@ export function QuotationEditor({
         <h1 className="text-xl font-bold font-heading">
           {existing?.id ? "Edit Quotation" : "New Quotation"}
         </h1>
-        <Button size="sm" className="gap-1.5" onClick={handleSubmit(onSubmit)} disabled={isPending}>
+        <Button size="sm" className="gap-1.5" onClick={handleSubmit(onSubmit)} disabled={isPending || converted}>
           <Save className="h-4 w-4" />
           {isPending ? "Saving…" : "Save & Continue"}
         </Button>
       </div>
+
+      {converted && (
+        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30">
+          This quotation has been converted to an invoice, so it can no longer be changed.
+        </p>
+      )}
 
       <WriteWithAI
         context="quotation"
@@ -278,13 +286,14 @@ export function QuotationEditor({
                       field.onChange(val);
                       const c = clients?.find((cl) => cl.id === val);
                       if (c) {
-                        if (c.phone) setValue("clientPhone", c.phone);
-                        if (c.email) setValue("clientEmail", c.email);
-                        if (c.gstin) setValue("clientGstin", c.gstin);
-                        if (c.billingAddress) setValue("clientAddress", c.billingAddress);
-                        if (c.city) setValue("clientCity", c.city);
-                        if (c.state) setValue("clientState", c.state);
-                        if (c.postalCode) setValue("clientPostalCode", c.postalCode);
+                        // Every field is replaced, so nothing of the previous client stays behind.
+                        setValue("clientPhone", c.phone ?? "");
+                        setValue("clientEmail", c.email ?? "");
+                        setValue("clientGstin", c.gstin ?? "");
+                        setValue("clientAddress", c.billingAddress ?? "");
+                        setValue("clientCity", c.city ?? "");
+                        setValue("clientState", c.state ?? "");
+                        setValue("clientPostalCode", c.postalCode ?? "");
                       }
                     }}
                   >
@@ -548,7 +557,7 @@ export function QuotationEditor({
         </SectionCard>
 
         <div className="flex justify-end pb-8">
-          <Button size="lg" className="gap-2 px-8" onClick={handleSubmit(onSubmit)} disabled={isPending}>
+          <Button size="lg" className="gap-2 px-8" onClick={handleSubmit(onSubmit)} disabled={isPending || converted}>
             <Save className="h-4 w-4" />
             {isPending ? "Saving…" : "Save & Continue"}
           </Button>

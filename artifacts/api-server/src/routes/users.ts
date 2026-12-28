@@ -8,9 +8,10 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requireAnyPermission, requirePermission } from "../middleware/auth";
+import { normalizeModuleKey, parseConfiguredModules } from "@workspace/permissions";
 import { syncUserEmployeeAndRole } from "../services/userService";
 import { parsePagination, setTotalCount, MAX_PAGE_SIZE } from "../lib/pagination";
-import { isRootUser, countOtherActiveRoots, normalizeRoleName, ROLE_NAME_PATTERN, isElevatedRoleName } from "../lib/userGuards";
+import { isRootUser, countOtherActiveRoots, normalizeRoleName, ROLE_NAME_PATTERN, isElevatedRoleName, isProtectedAccount } from "../lib/userGuards";
 import { validateBody } from "../middleware/validate";
 import { CreateUserBody, UpdateUserBody } from "@workspace/api-zod";
 
@@ -84,7 +85,11 @@ router.get("/audit-logs", requirePermission("users.view"), asyncHandler(async (r
 }));
 
 router.get("/", requirePermission("users.view"), asyncHandler(async (req, res) => {
-  const rows = await db.select(USER_SAFE_COLS).from(usersTable).where(isNull(usersTable.deletedAt));
+  // Salary is included only for a Super Admin, the only one the Team form lets set it.
+  const columns = (req as any).userSystemRole === "SUPER_ADMIN"
+    ? { ...USER_SAFE_COLS, monthlySalary: usersTable.monthlySalary }
+    : USER_SAFE_COLS;
+  const rows = await db.select(columns).from(usersTable).where(isNull(usersTable.deletedAt));
   return res.json(rows.map(parseModules));
 }));
 
@@ -230,13 +235,8 @@ router.patch("/:id", requirePermission("users.manage"), validateBody(UpdateUserB
     throw createError("Forbidden: Only a Super Admin can change module, delegated access or pay rates.", 403);
   }
 
-  if (targetId === currentUserId) {
-    if (body.isActive === false) {
-      throw createError("You cannot deactivate your own account.", 400);
-    }
-    if (body.isDelegatedAdmin !== undefined || body.portalMode !== undefined || body.viewAllClients !== undefined) {
-      throw createError("Forbidden: You cannot modify your own delegated administrative permissions.", 403);
-    }
+  if (targetId === currentUserId && body.isActive === false) {
+    throw createError("You cannot deactivate your own account.", 400);
   }
 
   // Retrieve old user for audit logging
@@ -262,6 +262,9 @@ router.patch("/:id", requirePermission("users.manage"), validateBody(UpdateUserB
     }
   }
 
+  if (typeof body.monthlySalary === "number" && body.monthlySalary < 0) {
+    throw createError("Monthly salary cannot be negative", 400, undefined, "monthlySalary");
+  }
   if (body.name !== undefined && (typeof body.name !== "string" || !body.name.trim())) {
     throw createError("Name cannot be empty", 400, undefined, "name");
   }
@@ -304,13 +307,26 @@ router.patch("/:id", requirePermission("users.manage"), validateBody(UpdateUserB
   if (body.portalMode !== undefined) updateData.portalMode = body.portalMode;
   if (body.viewAllClients !== undefined) updateData.viewAllClients = Boolean(body.viewAllClients);
 
-  const accessChanged =
-    body.isActive !== undefined ||
-    body.systemRole !== undefined ||
-    body.isDelegatedAdmin !== undefined ||
-    body.portalMode !== undefined ||
-    body.viewAllClients !== undefined ||
-    body.allowedModules !== undefined;
+  // The edit form re-sends every field, so only a value that really differs counts as an access change
+  // (which signs the member out, is audited, and is never allowed on your own account).
+  const moduleSet = (value: unknown) => [...new Set(parseConfiguredModules(value).map(normalizeModuleKey))].sort().join(",");
+  const changed: Record<string, boolean> = {
+    isActive: typeof updateData.isActive === "boolean" && updateData.isActive !== oldUser.isActive,
+    systemRole: Boolean(sanitized.systemRole) && sanitized.systemRole !== normalizeRoleName(oldUser.systemRole),
+    isDelegatedAdmin: updateData.isDelegatedAdmin !== undefined && updateData.isDelegatedAdmin !== Boolean(oldUser.isDelegatedAdmin),
+    portalMode: Boolean(updateData.portalMode) && updateData.portalMode !== (oldUser.portalMode || "MODE_1"),
+    viewAllClients: updateData.viewAllClients !== undefined && updateData.viewAllClients !== Boolean(oldUser.viewAllClients),
+    allowedModules: updateData.allowedModules !== undefined && moduleSet(updateData.allowedModules) !== moduleSet(oldUser.allowedModules),
+  };
+  const accessChanged = Object.values(changed).some(Boolean);
+  for (const key of Object.keys(changed)) if (!changed[key]) delete updateData[key];
+  if (!changed.systemRole) delete updateData.role;
+
+  // A users.manage holder may not demote, deactivate or re-address an administrator account (and then reset it).
+  const emailChanged = sanitized.email !== undefined && sanitized.email !== String(oldUser.email).toLowerCase();
+  if (!isRootAdmin && targetId !== currentUserId && isProtectedAccount(oldUser) && (changed.systemRole || changed.isActive || emailChanged)) {
+    throw createError("Forbidden: Only a Super Admin can change the role, email or status of an administrator account.", 403);
+  }
 
   if (accessChanged && targetId === currentUserId) {
     throw createError("Forbidden: Users cannot modify their own roles or permissions", 403);
@@ -351,9 +367,7 @@ router.patch("/:id", requirePermission("users.manage"), validateBody(UpdateUserB
       permissionsRemoved: removedMods,
       reason: auditReason || (isRevocation ? "Delegated administrative access revoked" : "Delegated access & module permissions updated"),
       details: JSON.stringify({
-        changedFields: Object.keys(body).filter((key) =>
-          ["isActive", "systemRole", "isDelegatedAdmin", "portalMode", "viewAllClients", "allowedModules"].includes(key)
-        ),
+        changedFields: Object.keys(changed).filter((key) => changed[key]),
         before: {
           role: oldUser.systemRole,
           allowedModules: oldMods,
@@ -397,10 +411,14 @@ router.delete("/:id", requirePermission("users.manage"), asyncHandler(async (req
       systemRole: usersTable.systemRole,
       role: usersTable.role,
       allowedModules: usersTable.allowedModules,
+      isDelegatedAdmin: usersTable.isDelegatedAdmin,
     })
     .from(usersTable)
     .where(and(eq(usersTable.id, targetId), isNull(usersTable.deletedAt)));
   if (!target) throw createError("User not found", 404);
+  if (!isRootAdmin && isProtectedAccount(target)) {
+    throw createError("Forbidden: Only a Super Admin can delete an administrator account.", 403);
+  }
 
   if (isRootUser(target)) {
     if (!isRootAdmin) {
@@ -476,7 +494,7 @@ router.post("/:id/reset-password", requirePermission("users.manage"), asyncHandl
     .where(and(eq(usersTable.id, targetId), isNull(usersTable.deletedAt)));
   if (!target) throw createError("User not found", 404);
 
-  if (!isRootAdmin && (isRootUser(target) || target.isDelegatedAdmin || isElevatedRoleName(target.systemRole) || isElevatedRoleName(target.role))) {
+  if (!isRootAdmin && isProtectedAccount(target)) {
     throw createError("Forbidden: Only a Super Admin can reset the password of an administrator account.", 403);
   }
 

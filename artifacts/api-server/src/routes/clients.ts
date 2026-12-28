@@ -22,7 +22,8 @@ import { canManageModuleSection, hasConfiguredModule } from "../middleware/modul
 import { accessibleClientIds, assertClientAccess } from "../lib/clientAccess";
 import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
 import { round2, toMoney } from "../lib/money";
-import { todayIST } from "../lib/ist";
+import { monthIST, todayIST } from "../lib/ist";
+import { daysUntilDue, isInvoiceOverdue } from "../services/dashboardService";
 import { parseOptInPage, setTotalCount, countWhere, selectListFields } from "../lib/pagination";
 import { validateBody } from "../middleware/validate";
 import { CreateClientBody, UpdateClientBody } from "@workspace/api-zod";
@@ -55,27 +56,19 @@ function sanitizeClient(body: any, isUpdate = false) {
   });
 }
 
-function calcHealthScore(invoices: { status: string | null; dueDate: string | null }[]): string {
-  const now = new Date();
-  const overdueInvs = invoices.filter(inv => inv.status === "OVERDUE");
-  const sentWithPastDue = invoices.filter(inv => {
-    if (inv.status !== "SENT" || !inv.dueDate) return false;
-    return new Date(inv.dueDate) < now;
-  });
-  const allProblematic = [...overdueInvs, ...sentWithPastDue];
+type HealthInvoice = { status: string | null; invoiceType: string | null; dueDate: string | null; total: unknown; paid: unknown };
 
-  if (allProblematic.length === 0) return "GREEN";
+// Only issued tax invoices with money still unpaid after their due day count against a client.
+function calcHealthScore(invoices: HealthInvoice[], today: string = todayIST()): string {
+  const issued = invoices.filter((i) => i.invoiceType !== "PROFORMA" && i.status !== "DRAFT" && i.status !== "CANCELLED");
+  const overdue = issued.filter((i) => isInvoiceOverdue(i, toMoney(i.paid), today));
+  if (overdue.length === 0) return "GREEN";
 
-  const maxDaysOverdue = Math.max(
-    ...allProblematic.map(inv => {
-      if (!inv.dueDate) return 0;
-      return Math.floor((now.getTime() - new Date(inv.dueDate).getTime()) / (1000 * 60 * 60 * 24));
-    }),
-  );
+  const maxDaysOverdue = Math.max(...overdue.map((i) => (i.dueDate ? -daysUntilDue(i.dueDate, today) : 0)));
+  const overdueRatio = overdue.length / issued.length;
 
-  const overdueRatio = allProblematic.length / Math.max(invoices.length, 1);
-
-  if (maxDaysOverdue > 60 || overdueRatio > 0.5) return "RED";
+  // A high share of overdue invoices is only critical once they are more than a fortnight late.
+  if (maxDaysOverdue > 60 || (overdueRatio > 0.5 && maxDaysOverdue > 15)) return "RED";
   if (maxDaysOverdue > 15 || overdueRatio > 0.2) return "YELLOW";
   return "GREEN";
 }
@@ -277,7 +270,14 @@ router.post("/:id/recalculate-health", requirePermission("clients.edit"), asyncH
   if (!client) throw createError("Not found", 404);
 
   const invoices = await db
-    .select({ status: invoicesTable.status, dueDate: invoicesTable.dueDate })
+    .select({
+      status: invoicesTable.status,
+      invoiceType: invoicesTable.invoiceType,
+      dueDate: invoicesTable.dueDate,
+      total: invoicesTable.total,
+      // Table names are written out: in a single-table select drizzle drops them from interpolated columns.
+      paid: sql<string>`COALESCE((SELECT SUM(p.amount + COALESCE(p.tds_amount, 0)) FROM payments p WHERE p.invoice_id = "invoices"."id" AND p.deleted_at IS NULL AND p.status = 'SUCCESS'), 0)`,
+    })
     .from(invoicesTable)
     .where(and(eq(invoicesTable.clientId, clientId), isNull(invoicesTable.deletedAt)));
 
@@ -528,14 +528,15 @@ router.get("/:id/monthly-report-pdf", requirePermission("clients.view"), asyncHa
 
   // Fetch content posts for this client in month
   const { like } = await import("drizzle-orm");
-  const posts = await db
+  const scheduled = await db
     .select()
     .from(contentPostsTable)
     .where(and(eq(contentPostsTable.clientId, clientId), like(contentPostsTable.scheduledAt, `${targetMonth}%`)))
     .orderBy(asc(contentPostsTable.scheduledAt));
+  const posts = scheduled.filter((p) => p.status === "PUBLISHED" || p.status === "POSTED");
 
   // Fetch client projects & completed tasks
-  const projects = await db.select().from(projectsTable).where(eq(projectsTable.clientId, clientId));
+  const projects = await db.select().from(projectsTable).where(and(eq(projectsTable.clientId, clientId), isNull(projectsTable.deletedAt)));
   const projectIds = projects.map(p => p.id);
 
   let tasks: any[] = [];
@@ -559,8 +560,10 @@ router.get("/:id/monthly-report-pdf", requirePermission("clients.view"), asyncHa
     return { ...q, delivered, target, percentage: pct };
   });
 
-  const completedTasksCount = tasks.filter(t => ["COMPLETED", "DONE"].includes(t.status)).length;
-  const completedMilestones = milestones.filter(m => m.status === "COMPLETED");
+  const inMonth = (at: Date | null) => Boolean(at) && monthIST(at as Date) === targetMonth;
+  const completedTasksCount = tasks.filter(t => ["COMPLETED", "DONE"].includes(t.status) && inMonth(t.updatedAt)).length;
+  const completedMilestones = milestones.filter(m => m.status === "COMPLETED" && inMonth(m.completedAt));
+  const healthLabel = ({ YELLOW: "At Risk", RED: "Critical" } as Record<string, string>)[client.health ?? ""] ?? "Healthy";
 
   const esc = escapeHtml;
 
@@ -602,13 +605,13 @@ router.get("/:id/monthly-report-pdf", requirePermission("clients.view"), asyncHa
     </div>
     <div style="text-align: right;">
       <div style="font-size: 12px; color: #64748b;">Account Health</div>
-      <div style="font-size: 14px; font-weight: 700; color: #16a34a;">🟢 Excellent Engagement</div>
+      <div style="font-size: 14px; font-weight: 700;">${healthLabel}</div>
     </div>
   </div>
 
   <div class="grid-metrics">
     <div class="card-metric"><label>Content Published</label><div class="val">${posts.length}</div></div>
-    <div class="card-metric"><label>Tasks Completed</label><div class="val">${completedTasksCount} / ${tasks.length}</div></div>
+    <div class="card-metric"><label>Tasks Completed</label><div class="val">${completedTasksCount}</div></div>
     <div class="card-metric"><label>Milestones Hit</label><div class="val">${completedMilestones.length}</div></div>
     <div class="card-metric"><label>Active Projects</label><div class="val">${projects.length}</div></div>
   </div>
@@ -652,7 +655,7 @@ router.get("/:id/monthly-report-pdf", requirePermission("clients.view"), asyncHa
         <tr>
           <td><strong>Milestone</strong></td>
           <td>${esc(m.title)}</td>
-          <td>${m.completedAt ? new Date(m.completedAt).toLocaleDateString() : "This Cycle"}</td>
+          <td>${new Date(m.completedAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}</td>
           <td><span style="color: #16a34a; font-weight: 600;">✅ Achieved</span></td>
         </tr>
       `).join("") : '<tr><td colspan="4" style="text-align: center; color: #94a3b8;">Milestones tracked in project management pipeline</td></tr>'}

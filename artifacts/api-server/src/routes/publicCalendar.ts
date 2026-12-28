@@ -13,7 +13,7 @@ import {
   projectsTable,
   projectMilestonesTable,
 } from "@workspace/db/schema";
-import { eq, and, desc, asc, inArray, isNull } from "drizzle-orm";
+import { eq, and, desc, asc, inArray, notInArray, isNull, sql } from "drizzle-orm";
 import { NotificationService } from "../services/notificationService";
 import { logger, notificationLogger } from "../lib/logger";
 import { safeHttpUrl } from "../lib/htmlSafety";
@@ -21,6 +21,8 @@ import { getCompanySettings } from "../lib/companySettings";
 import { allocateDocumentNumber } from "../lib/documentNumbers";
 import { childRows, runTotals } from "../lib/financeDocs";
 import { lineItemsJson, resolveGstType, round2, todayIST, toNumber } from "../lib/money";
+import { setLinkedTaskStatus } from "../lib/contentTaskStatus";
+import { appendComment } from "../lib/contentComments";
 import { priceProposalSelection, ProposalSelectionError, type PricedProposal } from "../lib/proposalPricing";
 
 const router = Router();
@@ -74,10 +76,24 @@ async function getValidShare(rawToken: string, _queryToken?: string) {
   return { share };
 }
 
-// Internal production stages the client must not see on a shared calendar.
-const INTERNAL_ONLY_STATUSES = ["SCRIPTING", "SHOOTING", "DESIGNING", "PRODUCTION"];
+// Never shown on a shared calendar: internal production stages and cancelled posts.
+const INTERNAL_ONLY_STATUSES = ["SCRIPTING", "SHOOTING", "DESIGNING", "PRODUCTION", "CANCELLED"];
 const CLIENT_PLATFORMS = ["INSTAGRAM", "FACEBOOK", "LINKEDIN", "X", "TIKTOK", "YOUTUBE", "PINTEREST", "TWITTER"];
 const CLIENT_CONTENT_TYPES = ["POST", "REEL", "STORY", "CAROUSEL", "VIDEO", "SHORTS"];
+
+/**
+ * A client may decide only on a post that is IN_REVIEW and already passed the manager's approval. Anything
+ * earlier is not ready, and anything later (approved, scheduled, published) is never pulled back by the link.
+ */
+function canClientReview(p: { status?: string | null; internalApprovalStatus?: string | null }) {
+  return p.status === "IN_REVIEW" && p.internalApprovalStatus === "APPROVED";
+}
+
+/** The same rule inside the UPDATE, so a post that moved on between the read and the write is not overwritten. */
+const reviewableWhere = (postId: string) =>
+  and(eq(contentPostsTable.id, postId), eq(contentPostsTable.status, "IN_REVIEW"), eq(contentPostsTable.internalApprovalStatus, "APPROVED"));
+
+const NOT_REVIEWABLE = "This item is not ready for client review";
 
 function clip(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -102,9 +118,23 @@ function publicPost(p: any) {
     coverImageUrl: p.coverImageUrl,
     ideation: p.ideation,
     script: p.script,
-    rejectionNote: p.rejectionNote,
+    // The same column holds the manager's private note to the team; only the client's own feedback is returned.
+    rejectionNote:
+      p.internalApprovalStatus === "APPROVED" && ["REJECTED", "NEEDS_CHANGES"].includes(p.approvalStatus)
+        ? p.rejectionNote
+        : null,
     needsRevision: p.needsRevision,
+    canReview: canClientReview(p),
   };
+}
+
+async function reopenLinkedTask(taskId: string, note: string) {
+  try {
+    // No signed-in actor: the client asked for the rework through the share link.
+    await setLinkedTaskStatus(taskId, "IN_PROGRESS", null, { priority: "URGENT", assignmentNote: note });
+  } catch (tErr) {
+    logger.warn({ tErr }, "Failed to reopen linked task for revision");
+  }
 }
 
 // ─── GET Client Shared Calendar ──────────────────────────────
@@ -175,8 +205,8 @@ router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/appr
       return res.status(404).json({ error: "Content item not found" });
     }
 
-    if (INTERNAL_ONLY_STATUSES.includes(String(post.status || "").toUpperCase())) {
-      return res.status(409).json({ error: "This item is not ready for client review" });
+    if (!canClientReview(post)) {
+      return res.status(409).json({ error: NOT_REVIEWABLE });
     }
 
     const [updatedPost] = await db
@@ -188,8 +218,9 @@ router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/appr
         rejectionNote: null,
         needsRevision: "false",
       })
-      .where(eq(contentPostsTable.id, postId))
+      .where(reviewableWhere(postId))
       .returning();
+    if (!updatedPost) return res.status(409).json({ error: NOT_REVIEWABLE });
 
     // Notify agency team
     const [client] = await db.select({ companyName: clientsTable.companyName }).from(clientsTable).where(eq(clientsTable.id, share.clientId));
@@ -238,8 +269,8 @@ router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/rejec
       return res.status(404).json({ error: "Content item not found" });
     }
 
-    if (INTERNAL_ONLY_STATUSES.includes(String(post.status || "").toUpperCase())) {
-      return res.status(409).json({ error: "This item is not ready for client review" });
+    if (!canClientReview(post)) {
+      return res.status(409).json({ error: NOT_REVIEWABLE });
     }
     const rejectionNote = clip(reason, 1000) || "Rejected by client";
 
@@ -250,8 +281,25 @@ router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/rejec
         rejectionNote,
         needsRevision: "true",
       })
-      .where(eq(contentPostsTable.id, postId))
+      .where(reviewableWhere(postId))
       .returning();
+    if (!updatedPost) return res.status(409).json({ error: NOT_REVIEWABLE });
+
+    if (post.linkedTaskId) {
+      await reopenLinkedTask(post.linkedTaskId, `[Client Rejection]: ${rejectionNote}`);
+    }
+    if (post.assigneeId) {
+      NotificationService.createNotification({
+        userId: post.assigneeId,
+        title: `Client Rejected: ${post.title || "Content Post"}`,
+        message: rejectionNote,
+        type: "CONTENT",
+        priority: "URGENT",
+        actionUrl: `/content?postId=${postId}`,
+        referenceId: postId,
+        referenceType: "CONTENT",
+      }).catch(() => {});
+    }
 
     // Notify agency team
     const [client] = await db.select({ companyName: clientsTable.companyName }).from(clientsTable).where(eq(clientsTable.id, share.clientId));
@@ -312,8 +360,8 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
       return res.status(404).json({ error: "Content item not found" });
     }
 
-    if (INTERNAL_ONLY_STATUSES.includes(String(post.status || "").toUpperCase())) {
-      return res.status(409).json({ error: "This item is not ready for client review" });
+    if (!canClientReview(post)) {
+      return res.status(409).json({ error: NOT_REVIEWABLE });
     }
     const subject = clip(rawSubject, 200);
     const description = clip(rawDescription, 2000);
@@ -326,7 +374,6 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
 
     const commentText = `[CLIENT REVISION REQUEST - ${category ? category.toUpperCase() : "GENERAL"} - ${priority || "NORMAL"}]\nSubject: ${subject || "Revision Requested"}\nDescription: ${description || "No details provided"}${attachmentUrl ? `\nAttachment: ${attachmentUrl}` : ""}`;
 
-    const existingComments = Array.isArray(post.comments) ? post.comments : [];
     const newComment = {
       id: crypto.randomUUID(),
       userId: null,
@@ -334,30 +381,21 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
       createdAt: new Date().toISOString(),
     };
 
-    const updatedComments = [...existingComments, newComment];
-
     const [updatedPost] = await db
       .update(contentPostsTable)
       .set({
         approvalStatus: "NEEDS_CHANGES",
         needsRevision: "true",
         rejectionNote: `${subject || "Revision"}: ${description || ""}`,
-        comments: updatedComments,
+        comments: appendComment(newComment) as any,
       })
-      .where(eq(contentPostsTable.id, postId))
+      .where(reviewableWhere(postId))
       .returning();
+    if (!updatedPost) return res.status(409).json({ error: NOT_REVIEWABLE });
 
     // Reopen linked task in Task Board with URGENT priority
     if (post.linkedTaskId) {
-      try {
-        await db.update(tasksTable).set({
-          status: "IN_PROGRESS",
-          priority: "URGENT",
-          assignmentNote: `[Client Revision Request]: ${subject || "Revision"}: ${description || ""}`,
-        }).where(eq(tasksTable.id, post.linkedTaskId));
-      } catch (tErr) {
-        logger.warn({ tErr }, "Failed to reopen linked task for revision");
-      }
+      await reopenLinkedTask(post.linkedTaskId, `[Client Revision Request]: ${subject || "Revision"}: ${description || ""}`);
     }
 
     // Notify agency team
@@ -484,7 +522,6 @@ router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:share
       return res.status(404).json({ error: "Content item not found" });
     }
 
-    const existingComments = Array.isArray(post.comments) ? [...(post.comments as any[])] : [];
     const newComment = {
       id: crypto.randomUUID(),
       userId: null,
@@ -496,13 +533,10 @@ router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:share
       createdAt: new Date().toISOString(),
     };
 
-    existingComments.push(newComment);
-
-    const [updated] = await db
+    await db
       .update(contentPostsTable)
-      .set({ comments: existingComments })
-      .where(eq(contentPostsTable.id, postId))
-      .returning();
+      .set({ comments: appendComment(newComment) as any })
+      .where(eq(contentPostsTable.id, postId));
 
     return res.status(201).json({ success: true, comment: newComment });
   } catch (err) {
@@ -544,7 +578,7 @@ router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
     const projectRows = await db
       .select()
       .from(projectsTable)
-      .where(eq(projectsTable.clientId, client.id))
+      .where(and(eq(projectsTable.clientId, client.id), isNull(projectsTable.deletedAt)))
       .orderBy(desc(projectsTable.createdAt));
     const projects = projectRows.map((p) => ({
       id: p.id,
@@ -579,7 +613,11 @@ router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
     const proposalRows = await db
       .select()
       .from(proposalsTable)
-      .where(eq(proposalsTable.clientId, client.id))
+      .where(and(
+        eq(proposalsTable.clientId, client.id),
+        isNull(proposalsTable.deletedAt),
+        notInArray(proposalsTable.status, ["DRAFT", "REVOKED"]),
+      ))
       .orderBy(desc(proposalsTable.createdAt));
     const proposals = proposalRows.map((p) => ({
       id: p.id,
@@ -605,9 +643,16 @@ router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
         taxAmount: invoicesTable.taxAmount,
         total: invoicesTable.total,
         currency: invoicesTable.currency,
+        // Table names are written out: in a single-table select drizzle drops them from interpolated columns.
+        paidAmount: sql<string>`COALESCE((SELECT SUM(p.amount + COALESCE(p.tds_amount, 0)) FROM payments p WHERE p.invoice_id = "invoices"."id" AND p.deleted_at IS NULL AND p.status = 'SUCCESS'), 0)`,
       })
       .from(invoicesTable)
-      .where(eq(invoicesTable.clientId, client.id))
+      // Only issued invoices: drafts, cancelled and deleted ones are internal.
+      .where(and(
+        eq(invoicesTable.clientId, client.id),
+        isNull(invoicesTable.deletedAt),
+        notInArray(invoicesTable.status, ["DRAFT", "CANCELLED"]),
+      ))
       .orderBy(desc(invoicesTable.createdAt));
 
     res.setHeader("Referrer-Policy", "no-referrer");
@@ -628,7 +673,10 @@ router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
       projects,
       milestones,
       proposals,
-      invoices,
+      invoices: invoices.map((inv) => {
+        const paidAmount = toNumber(inv.paidAmount, 0);
+        return { ...inv, paidAmount, balanceDue: round2(Math.max(0, toNumber(inv.total, 0) - paidAmount)) };
+      }),
     });
   } catch (err) {
     logger.error({ err }, "[publicPortal] Error retrieving client portal data");
@@ -649,6 +697,10 @@ async function findProposalByShareToken(rawToken: unknown) {
     .where(and(eq(proposalsTable.shareToken, token), isNull(proposalsTable.deletedAt)));
   return proposal || null;
 }
+
+/** A proposal is good through the whole of its "valid until" day (IST). */
+const isProposalExpired = (validUntil: string | null) => Boolean(validUntil) && validUntil!.slice(0, 10) < todayIST();
+const EXPIRED_PROPOSAL = "This proposal has expired. Please ask the agency for an updated one.";
 
 router.get(["/proposals/:token", "/proposal/:token"], async (req, res) => {
   try {
@@ -676,6 +728,7 @@ router.get(["/proposals/:token", "/proposal/:token"], async (req, res) => {
       template: proposal.template,
       value: proposal.value,
       validUntil: proposal.validUntil,
+      expired: !proposal.signedAt && isProposalExpired(proposal.validUntil),
       scope: proposal.scope,
       deliverables: proposal.deliverables,
       timeline: proposal.timeline,
@@ -711,6 +764,10 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
       return res.status(409).json({ error: "This proposal has already been signed or is no longer open for signature" });
     }
 
+    if (isProposalExpired(proposal.validUntil)) {
+      return res.status(409).json({ error: EXPIRED_PROPOSAL });
+    }
+
     // The chosen tier and add-ons must exist on this proposal, and the accepted price comes from the proposal's
     // own tiers and add-ons (tier price + add-ons, or the proposal value when it has no tiers), never from the request.
     let priced: PricedProposal;
@@ -740,7 +797,12 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
           value: totalAmount > 0 ? totalAmount : proposal.value,
           updatedAt: now,
         })
-        .where(and(eq(proposalsTable.id, proposal.id), isNull(proposalsTable.signedAt), inArray(proposalsTable.status, SIGNABLE_PROPOSAL_STATUSES)))
+        .where(and(
+          eq(proposalsTable.id, proposal.id),
+          isNull(proposalsTable.signedAt),
+          inArray(proposalsTable.status, SIGNABLE_PROPOSAL_STATUSES),
+          sql`(coalesce(${proposalsTable.validUntil}, '') = '' OR left(${proposalsTable.validUntil}, 10) >= ${todayIST()})`,
+        ))
         .returning();
       if (!signed) return null;
 

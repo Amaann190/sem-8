@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Bell, Check, Trash2, Calendar, CheckCheck, Clock, CheckSquare, FolderKanban, Megaphone, ExternalLink, Palmtree } from "lucide-react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
+import { useAuth } from "@/App";
+import { canOpenPath, isAdminPortalUser, notificationTarget } from "@/lib/route-registry";
 import { apiFetch, errorFromResponse, errorMessage } from "@/lib/api-fetch";
 
 interface NotificationItem {
@@ -16,6 +18,7 @@ interface NotificationItem {
   message: string;
   referenceId?: string | null;
   referenceType?: string | null;
+  actionUrl?: string | null;
   isRead: boolean;
   readAt: string | null;
   createdAt: string;
@@ -26,6 +29,10 @@ export function NotificationsPopover() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [, setLocation] = useLocation();
+  const { user } = useAuth();
+  const allPath = isAdminPortalUser(user) ? "/notifications" : "/employee/notifications";
+  // Newest item seen so far: only something created after it is news (deleting one must not re-announce an old one).
+  const newestSeenRef = useRef("");
 
   const knownIdsRef = useRef<Set<string>>(new Set());
   const isInitialFetchRef = useRef<boolean>(true);
@@ -46,20 +53,14 @@ export function NotificationsPopover() {
     }
     setOpen(false);
 
-    const refType = (item.referenceType || item.type || "").toUpperCase();
-    if (refType.includes("TASK")) {
-      setLocation(item.referenceId ? `/tasks?id=${item.referenceId}` : "/tasks");
-    } else if (refType.includes("PROJECT")) {
-      setLocation(item.referenceId ? `/projects/${item.referenceId}` : "/projects");
-    } else if (refType.includes("MEETING")) {
-      setLocation(item.referenceId ? `/meetings?id=${item.referenceId}` : "/meetings");
-      window.dispatchEvent(new CustomEvent("agency_meetings_updated"));
-    } else if (refType.includes("LEAVE")) {
-      setLocation(item.referenceId ? `/leaves?id=${item.referenceId}` : "/leaves");
-    } else if (refType.includes("CONTENT")) {
-      setLocation(item.referenceId ? `/content?postId=${item.referenceId}` : "/content");
+    const target = notificationTarget(item, user);
+    if (!target) {
+      setLocation(allPath);
+    } else if (!canOpenPath(user, target)) {
+      toast.info("You do not have access to that section. Ask an administrator to enable it.");
     } else {
-      setLocation("/notifications");
+      setLocation(target);
+      if (target.includes("meetings")) window.dispatchEvent(new CustomEvent("agency_meetings_updated"));
     }
   };
 
@@ -87,7 +88,7 @@ export function NotificationsPopover() {
           if (!knownIdsRef.current.has(item.id)) {
             knownIdsRef.current.add(item.id);
 
-            if (isUnread) {
+            if (isUnread && item.createdAt > newestSeenRef.current) {
               const actionLabel = getActionLabel(item);
               toast(item.title, {
                 description: item.message,
@@ -102,6 +103,9 @@ export function NotificationsPopover() {
         });
       }
 
+      for (const item of newItems) {
+        if (item.createdAt > newestSeenRef.current) newestSeenRef.current = item.createdAt;
+      }
       setNotifications(newItems);
       setUnreadCount(newUnreadCount);
 
@@ -299,7 +303,7 @@ export function NotificationsPopover() {
             className="w-full text-xs text-primary font-medium flex items-center justify-center gap-1 h-10 sm:h-8"
             onClick={() => {
               setOpen(false);
-              setLocation("/notifications");
+              setLocation(allPath);
             }}
           >
             <span>View All Notifications</span>

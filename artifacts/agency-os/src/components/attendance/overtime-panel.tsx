@@ -18,6 +18,8 @@ interface OvertimeRow {
   userId: string;
   userName: string;
   date: string;
+  checkInAt?: string | null;
+  checkOutAt?: string | null;
   overtimeCheckInAt: string | null;
   overtimeCheckOutAt: string | null;
   overtimeHours: number;
@@ -48,13 +50,19 @@ const hoursLabel = (h: number) => `${(Math.round(h * 100) / 100).toFixed(2)} h`;
 export function OvertimePanel({
   currentUserId,
   title = "Overtime",
+  month: controlledMonth,
+  onMonthChange,
 }: {
   currentUserId?: string;
   title?: string;
+  /** Payroll passes its selected month so both tabs show the same one. */
+  month?: string;
+  onMonthChange?: (month: string) => void;
 }) {
   const qc = useQueryClient();
   const promptText = usePromptText();
-  const [month, setMonth] = useState(currentMonthIST);
+  const [ownMonth, setOwnMonth] = useState(currentMonthIST);
+  const month = controlledMonth ?? ownMonth;
   const access = useQuery<{ canApprove: boolean }>({
     queryKey: ["attendance-overtime-access"],
     queryFn: () => apiJson<{ canApprove: boolean }>("/api/attendance/overtime/access"),
@@ -123,7 +131,10 @@ export function OvertimePanel({
             type="month"
             aria-label="Overtime month"
             value={month}
-            onChange={(e) => setMonth(e.target.value)}
+            onChange={(e) => {
+              if (!onMonthChange) setOwnMonth(e.target.value);
+              else if (MONTH_RE.test(e.target.value)) onMonthChange(e.target.value);
+            }}
             className="h-8 rounded-md border border-border bg-background px-2 text-xs font-semibold"
           />
           <Select value={status} onValueChange={(v) => setStatus(v ?? "ALL")}>
@@ -176,7 +187,9 @@ export function OvertimePanel({
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                       {r.overtimeCheckInAt
                         ? `${format(new Date(r.overtimeCheckInAt), "HH:mm")} - ${r.overtimeCheckOutAt ? format(new Date(r.overtimeCheckOutAt), "HH:mm") : "working"}`
-                        : "After regular check-out"}
+                        : r.checkInAt && r.checkOutAt
+                          ? `Shift ${format(new Date(r.checkInAt), "HH:mm")} - ${format(new Date(r.checkOutAt), "HH:mm")}`
+                          : "After regular check-out"}
                     </TableCell>
                     <TableCell className="text-right font-mono text-xs">{hoursLabel(r.overtimeHours)}</TableCell>
                     <TableCell className="text-right font-mono text-xs">{hoursLabel(payable)}</TableCell>

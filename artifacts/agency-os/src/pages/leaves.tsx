@@ -1,6 +1,7 @@
 import { usePromptText } from "@/components/common/confirm-dialog";
 import { serverMessage } from "@/lib/server-error";
-import { useState } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { useSearch } from "wouter";
 import {
   useListLeaveRequests,
   useCreateLeaveRequest,
@@ -9,9 +10,9 @@ import {
   getListLeaveRequestsQueryKey,
 } from "@workspace/api-client-react";
 import type { LeaveRequestInput } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
-import { canManageModule } from "@/lib/permissions";
+import { apiJson } from "@/lib/api-fetch";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +39,16 @@ import { LoadErrorState } from "@/components/dashboard/load-error-state";
 /** The API rejects ranges longer than this (routes/leaves.ts MAX_LEAVE_RANGE_DAYS). */
 const MAX_LEAVE_RANGE_DAYS = 60;
 
+interface LeaveBalance {
+  canApprove: boolean;
+  casualTotal: number;
+  casualUsed: number;
+  sickTotal: number;
+  sickUsed: number;
+  earnedTotal: number;
+  earnedUsed: number;
+}
+
 /** "YYYY-MM-DD" as a local calendar day (no UTC shift when formatting). */
 function parseDay(value: string): Date {
   const [y, m, d] = String(value).slice(0, 10).split("-").map(Number);
@@ -63,7 +74,17 @@ export default function LeavesPage() {
   const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  const isUserAdminOrManager = canManageModule(user, "leaves") || canManageModule(user, "leave");
+  // Own balance, plus whether this account may approve leave (the server's answer, so no button ends in a 403).
+  const { data: balance } = useQuery<LeaveBalance>({
+    queryKey: ["leave-balance", user?.id],
+    enabled: !!user?.id,
+    queryFn: ({ signal }) => apiJson<LeaveBalance>(`/api/leaves/balance?userId=${user?.id}`, { signal }),
+  });
+  const canApprove = balance?.canApprove === true;
+  const refreshLeaves = () => {
+    qc.invalidateQueries({ queryKey: getListLeaveRequestsQueryKey() });
+    qc.invalidateQueries({ queryKey: ["leave-balance"] });
+  };
 
   // List of current user's leave requests
   const { data: myLeaves, isLoading: myLeavesLoading, isError: myLeavesError, error: myLeavesErr, refetch: refetchMyLeaves } = useListLeaveRequests(
@@ -77,21 +98,37 @@ export default function LeavesPage() {
   );
 
   // List of all leave requests (for approvals tab)
-  const { data: allLeaves, isLoading: allLeavesLoading, isError: allLeavesError, error: allLeavesErr, refetch: refetchAllLeaves } = useListLeaveRequests(
+  const { data: pendingLeaves, isLoading: allLeavesLoading, isError: allLeavesError, error: allLeavesErr, refetch: refetchAllLeaves } = useListLeaveRequests(
     { status: "PENDING" },
     {
       query: {
         queryKey: getListLeaveRequestsQueryKey({ status: "PENDING" }),
-        enabled: isUserAdminOrManager,
+        enabled: canApprove,
       },
     }
   );
+
+  // Your own request is decided by someone else.
+  const allLeaves = pendingLeaves?.filter((l) => l.userId !== user?.id);
+
+  // A notification link (?id=) opens the tab holding that request, scrolls to it and highlights it.
+  const linkedId = new URLSearchParams(useSearch()).get("id");
+  const [tab, setTab] = useState("my-leaves");
+  const isMine = !!linkedId && !!myLeaves?.some((l) => l.id === linkedId);
+  const isWaiting = !!linkedId && !!allLeaves?.some((l) => l.id === linkedId);
+  useEffect(() => {
+    if (isMine) setTab("my-leaves");
+    else if (isWaiting) setTab("approvals");
+  }, [linkedId, isMine, isWaiting]);
+  const showRow = useCallback((row: HTMLTableRowElement | null) => row?.scrollIntoView?.({ block: "center" }), []);
+  const linkedRow = (id: string) =>
+    id === linkedId ? { ref: showRow, "aria-current": true, className: "bg-primary/10 ring-2 ring-inset ring-primary" } : {};
 
   const createMutation = useCreateLeaveRequest({
     mutation: {
       onSuccess: () => {
         toast.success("Leave request submitted");
-        qc.invalidateQueries({ queryKey: getListLeaveRequestsQueryKey() });
+        refreshLeaves();
         setDialogOpen(false);
         reset();
       },
@@ -105,7 +142,7 @@ export default function LeavesPage() {
     mutation: {
       onSuccess: () => {
         toast.success("Leave request approved");
-        qc.invalidateQueries({ queryKey: getListLeaveRequestsQueryKey() });
+        refreshLeaves();
       },
       onError: (err: unknown) => {
         toast.error(serverMessage(err, "Failed to approve request"));
@@ -117,7 +154,7 @@ export default function LeavesPage() {
     mutation: {
       onSuccess: () => {
         toast.success("Leave request rejected");
-        qc.invalidateQueries({ queryKey: getListLeaveRequestsQueryKey() });
+        refreshLeaves();
       },
       onError: (err: unknown) => {
         toast.error(serverMessage(err, "Failed to reject request"));
@@ -188,10 +225,27 @@ export default function LeavesPage() {
         </Button>
       </div>
 
-      <Tabs defaultValue="my-leaves" className="space-y-4">
+      {balance && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {([
+            ["Casual Leave", balance.casualTotal, balance.casualUsed],
+            ["Sick Leave", balance.sickTotal, balance.sickUsed],
+            ["Earned Leave", balance.earnedTotal, balance.earnedUsed],
+          ] as const).map(([label, total, used]) => (
+            <Card key={label} className="shadow-sm border border-border">
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className="text-xl font-bold">{Math.max(0, total - used)} <span className="text-sm font-normal text-muted-foreground">of {total} days left</span></p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Tabs value={tab} onValueChange={setTab} className="space-y-4">
         <TabsList>
           <TabsTrigger value="my-leaves">My Requests</TabsTrigger>
-          {isUserAdminOrManager && (
+          {canApprove && (
             <TabsTrigger value="approvals" data-testid="approvals-tab">
               Pending Approvals ({allLeaves?.length ?? 0})
             </TabsTrigger>
@@ -231,9 +285,11 @@ export default function LeavesPage() {
                   <TableBody>
                     {(myLeaves ?? []).map((l) => {
                       const statusInfo = LEAVE_STATUS_MAP[l.status ?? "PENDING"] ?? { label: l.status, className: "bg-slate-100 text-slate-800 dark:bg-slate-500/15 dark:text-slate-300" };
-                      const days = calculateDays(l.startDate, l.endDate);
+                      // Once approved, show the working days actually charged to the balance.
+                      const { daysCharged, rejectReason } = l as { daysCharged?: number | null; rejectReason?: string | null };
+                      const days = l.status === "APPROVED" && daysCharged != null ? daysCharged : calculateDays(l.startDate, l.endDate);
                       return (
-                        <TableRow key={l.id}>
+                        <TableRow key={l.id} {...linkedRow(l.id)}>
                           <TableCell className="font-medium">
                             {LEAVE_TYPE_MAP[l.type] ?? l.type}
                           </TableCell>
@@ -248,6 +304,9 @@ export default function LeavesPage() {
                             <Badge variant="outline" className={statusInfo.className}>
                               {statusInfo.label}
                             </Badge>
+                            {l.status === "REJECTED" && rejectReason && (
+                              <p className="text-xs text-muted-foreground mt-1">{rejectReason}</p>
+                            )}
                           </TableCell>
                         </TableRow>
                       );
@@ -259,7 +318,7 @@ export default function LeavesPage() {
           </Card>
         </TabsContent>
 
-        {isUserAdminOrManager && (
+        {canApprove && (
           <TabsContent value="approvals">
             <Card className="shadow-sm border border-border">
               <CardHeader className="pb-3">
@@ -293,7 +352,7 @@ export default function LeavesPage() {
                       {(allLeaves ?? []).map((l) => {
                         const days = calculateDays(l.startDate, l.endDate);
                         return (
-                          <TableRow key={l.id}>
+                          <TableRow key={l.id} {...linkedRow(l.id)}>
                             <TableCell className="font-semibold flex items-center gap-2">
                               <User className="h-4 w-4 text-muted-foreground shrink-0" />
                               <span>{l.userName ?? "Unknown"}</span>

@@ -6,7 +6,7 @@ export default defineConfig({
     globals: true,
     environment: "node",
     testTimeout: 90000,
-    hookTimeout: 30000,
+    hookTimeout: 90000, // some hooks create and drop whole databases, which is slow on a busy machine
     fileParallelism: false,
     globalSetup: ["./tests/setup/global-setup.ts"],
     setupFiles: ["./tests/setup/setup-env.ts"],

@@ -45,3 +45,11 @@ export function isElevatedRoleName(value: unknown): boolean {
   const normalized = normalizeRoleName(value);
   return isManagerRole(normalized) || ELEVATED_ROLE_TOKENS.test(normalized);
 }
+
+/**
+ * An account only a Super Admin may administer: root, a delegated admin or a manager-class role. Without this a
+ * users.manage holder could demote such an account and then reset its password.
+ */
+export function isProtectedAccount(user: { systemRole?: string | null; role?: string | null; isDelegatedAdmin?: boolean | null }): boolean {
+  return isRootUser(user) || Boolean(user.isDelegatedAdmin) || isElevatedRoleName(user.systemRole) || isElevatedRoleName(user.role);
+}

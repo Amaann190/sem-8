@@ -37,6 +37,10 @@ type IdeaRow = IdeationExportItem & {
   complexity?: string | null;
   assignedIdeatorId?: string | null;
   reviewerId?: string | null;
+  createdBy?: string | null;
+  reviewerComments?: string | null;
+  rejectionReason?: string | null;
+  reopenReason?: string | null;
 };
 
 interface PlanRow { id: string; clientId: string; month: string; targets: Record<string, number> }
@@ -70,7 +74,7 @@ const REVIEW_LABEL: Record<string, string> = {
   APPROVED: "Approve this idea and send it to production?",
   REJECTED: "Reject this idea?",
   CHANGES_REQUESTED: "Send this idea back for changes?",
-  REOPEN: "Reopen this approved idea?",
+  REOPEN: "Reopen this idea?",
 };
 
 export default function IdeationPage() {
@@ -94,12 +98,20 @@ export default function IdeationPage() {
   const [form, setForm] = useState<IdeaForm>({ ...EMPTY_FORM, month: currentMonth });
 
   const [newRef, setNewRef] = useState({ type: "INSTAGRAM", title: "", url: "", notes: "" });
+  const [savedForm, setSavedForm] = useState<IdeaForm>({ ...EMPTY_FORM, month: currentMonth });
   const [reviewComment, setReviewComment] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false); // blocks a second click before React re-renders the disabled state
 
   const { data: clients = [] } = useListClients();
   const users = useAssignableUsers() ?? [];
+  const { data: access } = useQuery({
+    queryKey: ["/api/ideation/access"],
+    queryFn: ({ signal }) => apiJson<{ create: boolean; edit: boolean; approve: boolean }>("/api/ideation/access", { signal }),
+  });
+  const canCreate = access?.create === true;
+  const canEdit = access?.edit === true;
+  const canApprove = access?.approve === true;
 
   const { data: overview, isError: overviewFailed, error: overviewError } = useQuery<IdeationExportOverview>({
     queryKey: ["/api/ideation/overview", clientId, month],
@@ -169,19 +181,21 @@ export default function IdeationPage() {
 
   function openNewIdea() {
     setActiveIdea(null);
-    setForm({
+    const blank: IdeaForm = {
       ...EMPTY_FORM,
       clientId: clientId !== "ALL" ? clientId : (clients[0]?.id || ""),
       month: month || currentMonth,
       assignedIdeatorId: user?.id || "",
-    });
+    };
+    setForm(blank);
+    setSavedForm(blank);
     setReviewComment("");
     setIdeaDialogOpen(true);
   }
 
   function openEditIdea(idea: IdeaRow) {
     setActiveIdea(idea);
-    setForm({
+    const opened: IdeaForm = {
       clientId: idea.clientId || "",
       campaignName: idea.campaignName || "",
       month: idea.month || currentMonth,
@@ -201,31 +215,61 @@ export default function IdeationPage() {
       complexity: idea.complexity || "MEDIUM",
       assignedIdeatorId: idea.assignedIdeatorId || "",
       reviewerId: idea.reviewerId || "",
-    });
+    };
+    setForm(opened);
+    setSavedForm(opened);
     setReviewComment("");
     setIdeaDialogOpen(true);
   }
 
-  async function saveIdea() {
+  // Only changed fields are saved: the server refuses brief fields on a submitted idea even when they are unchanged.
+  const changes = Object.fromEntries(
+    Object.entries(form).filter(([key, value]) => value !== savedForm[key as keyof IdeaForm]),
+  );
+  const isDirty = Object.keys(changes).length > 0;
+  /** The brief can change only while the idea is a draft or was sent back. */
+  const briefLocked = Boolean(activeIdea) && (!canEdit || !["DRAFT", "CHANGES_REQUESTED"].includes(activeIdea!.status));
+  const isOwnIdea = Boolean(activeIdea && user?.id && (activeIdea.assignedIdeatorId === user.id || activeIdea.createdBy === user.id));
+
+  async function closeIdeaDialog() {
+    if (isDirty && !(await confirmAction({
+      title: "Discard unsaved changes?",
+      description: "Your edits to this idea have not been saved.",
+      confirmLabel: "Discard",
+      cancelLabel: "Keep editing",
+    }))) return;
+    setIdeaDialogOpen(false);
+  }
+
+  /** Resolves true once the server has stored the form. */
+  async function saveIdea(): Promise<boolean> {
     if (!form.clientId || !form.title.trim()) {
       toast.error("Client and Idea Title are required");
-      return;
+      return false;
     }
-    await runBusy(async () => {
+    if (activeIdea && !isDirty) {
+      toast.info("No changes to save");
+      return false;
+    }
+    const stored = await runBusy(async () => {
       try {
         const saved = await apiJson<IdeaRow>(
           activeIdea ? `/api/ideation/ideas/${encodeURIComponent(activeIdea.id)}` : "/api/ideation/ideas",
-          { method: activeIdea ? "PATCH" : "POST", body: form },
+          { method: activeIdea ? "PATCH" : "POST", body: activeIdea ? changes : form },
         );
+        setSavedForm(form);
         toast.success(activeIdea ? "Idea updated" : "Idea created — add references before submitting");
         refreshAll();
-        if (!activeIdea) {
-          setActiveIdea({ ...saved, references: saved.references ?? [], clientName: saved.clientName ?? "", ideatorName: saved.ideatorName ?? "", reviewerName: saved.reviewerName ?? "" });
-        }
+        setActiveIdea((prev) => prev
+          ? { ...prev, ...saved, references: prev.references }
+          : { ...saved, references: saved.references ?? [], clientName: saved.clientName ?? "", ideatorName: saved.ideatorName ?? "", reviewerName: saved.reviewerName ?? "" });
+        return true;
       } catch (err) {
         toast.error(errorMessage(err, "Failed to save idea"));
+        return false;
       }
     });
+    return stored === true;
   }
 
   async function addReference() {
@@ -270,6 +314,8 @@ export default function IdeationPage() {
 
   async function submitForReview() {
     if (!activeIdea) return;
+    // Submit what is on screen, not the last saved version.
+    if (isDirty && !(await saveIdea())) return;
     await runBusy(async () => {
       try {
         await apiJson(`/api/ideation/ideas/${encodeURIComponent(activeIdea.id)}/submit`, { method: "POST" });
@@ -344,7 +390,7 @@ export default function IdeationPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
@@ -375,9 +421,17 @@ export default function IdeationPage() {
           >
             <FileText className="h-3.5 w-3.5" /> Export PDF
           </Button>
-          <Button size="sm" className="gap-1.5 text-xs" onClick={openNewIdea}>
-            <Plus className="h-3.5 w-3.5" /> New Idea
-          </Button>
+          {canCreate && (
+            <Button
+              size="sm"
+              className="gap-1.5 text-xs"
+              onClick={openNewIdea}
+              disabled={clients.length === 0}
+              title={clients.length === 0 ? "No client is available to this account, so an idea cannot be saved" : undefined}
+            >
+              <Plus className="h-3.5 w-3.5" /> New Idea
+            </Button>
+          )}
         </div>
       </div>
 
@@ -563,23 +617,35 @@ export default function IdeationPage() {
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" size="sm" onClick={() => setPlanOpen(false)}>Cancel</Button>
-              <Button size="sm" disabled={busy} onClick={savePlan}>Save Targets</Button>
+              <Button size="sm" disabled={busy || !canCreate} onClick={savePlan}>Save Targets</Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
 
       {/* Idea Detail / Create Dialog */}
-      <Dialog open={ideaDialogOpen} onOpenChange={setIdeaDialogOpen}>
+      <Dialog open={ideaDialogOpen} onOpenChange={(open) => { if (!open) void closeIdeaDialog(); }}>
         <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{activeIdea ? `Idea: ${activeIdea.title}` : "Create New Content Idea"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {activeIdea && (activeIdea.reviewerComments || activeIdea.rejectionReason || activeIdea.reopenReason) && (
+              <div className="rounded-md border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs space-y-1 whitespace-pre-wrap">
+                {activeIdea.reviewerComments && <p><strong>Reviewer comment:</strong> {activeIdea.reviewerComments}</p>}
+                {activeIdea.rejectionReason && activeIdea.rejectionReason !== activeIdea.reviewerComments && (
+                  <p><strong>Rejection reason:</strong> {activeIdea.rejectionReason}</p>
+                )}
+                {activeIdea.reopenReason && activeIdea.reopenReason !== activeIdea.reviewerComments && (
+                  <p><strong>Reopened because:</strong> {activeIdea.reopenReason}</p>
+                )}
+              </div>
+            )}
+            <fieldset disabled={briefLocked} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <Label className="text-xs">Client *</Label>
                 <select aria-label="Client"
+                  disabled={Boolean(activeIdea)}
                   value={form.clientId}
                   onChange={(e) => setForm((p) => ({ ...p, clientId: e.target.value }))}
                   className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -600,7 +666,7 @@ export default function IdeationPage() {
               </div>
               <div>
                 <Label className="text-xs">Proposed Date</Label>
-                <Input aria-label="Proposed Date" type="date" value={form.proposedDate} onChange={(e) => setForm((p) => ({ ...p, proposedDate: e.target.value }))} className="h-8 text-xs mt-1" />
+                <Input aria-label="Proposed Date" type="date" value={form.proposedDate} onChange={(e) => setForm((p) => ({ ...p, proposedDate: e.target.value, month: e.target.value.slice(0, 7) || p.month }))} className="h-8 text-xs mt-1" />
               </div>
               <div className="sm:col-span-2">
                 <Label className="text-xs">Topic / Idea Title *</Label>
@@ -610,36 +676,51 @@ export default function IdeationPage() {
                 <Label className="text-xs">Campaign / Pillar</Label>
                 <Input aria-label="Campaign / Pillar" value={form.campaignName} onChange={(e) => setForm((p) => ({ ...p, campaignName: e.target.value }))} placeholder="Campaign / Content pillar" className="h-8 text-xs mt-1" />
               </div>
-            </div>
+              <div>
+                <Label className="text-xs">Month</Label>
+                <Input aria-label="Idea Month" type="month" value={form.month} onChange={(e) => setForm((p) => ({ ...p, month: e.target.value }))} className="h-8 text-xs mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs">Complexity</Label>
+                <select aria-label="Complexity"
+                  value={form.complexity}
+                  onChange={(e) => setForm((p) => ({ ...p, complexity: e.target.value }))}
+                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
+                >
+                  {["LOW", "MEDIUM", "HIGH"].map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+            </fieldset>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">Main Concept *</Label>
-                <Textarea aria-label="Main Concept" value={form.mainConcept} onChange={(e) => setForm((p) => ({ ...p, mainConcept: e.target.value }))} className="text-xs h-16 mt-1" />
+                <Textarea disabled={briefLocked} aria-label="Main Concept" value={form.mainConcept} onChange={(e) => setForm((p) => ({ ...p, mainConcept: e.target.value }))} className="text-xs h-16 mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Creative Direction</Label>
-                <Textarea aria-label="Creative Direction" value={form.creativeDirection} onChange={(e) => setForm((p) => ({ ...p, creativeDirection: e.target.value }))} className="text-xs h-16 mt-1" />
+                <Textarea disabled={briefLocked} aria-label="Creative Direction" value={form.creativeDirection} onChange={(e) => setForm((p) => ({ ...p, creativeDirection: e.target.value }))} className="text-xs h-16 mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Hook / Opening Line</Label>
-                <Input aria-label="Hook / Opening Line" value={form.hook} onChange={(e) => setForm((p) => ({ ...p, hook: e.target.value }))} className="h-8 text-xs mt-1" />
+                <Input disabled={briefLocked} aria-label="Hook / Opening Line" value={form.hook} onChange={(e) => setForm((p) => ({ ...p, hook: e.target.value }))} className="h-8 text-xs mt-1" />
               </div>
               <div>
                 <Label className="text-xs">CTA</Label>
-                <Input aria-label="CTA" value={form.cta} onChange={(e) => setForm((p) => ({ ...p, cta: e.target.value }))} className="h-8 text-xs mt-1" />
+                <Input disabled={briefLocked} aria-label="CTA" value={form.cta} onChange={(e) => setForm((p) => ({ ...p, cta: e.target.value }))} className="h-8 text-xs mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Content Outline</Label>
-                <Textarea aria-label="Content Outline" value={form.outline} onChange={(e) => setForm((p) => ({ ...p, outline: e.target.value }))} className="text-xs h-14 mt-1" />
+                <Textarea disabled={briefLocked} aria-label="Content Outline" value={form.outline} onChange={(e) => setForm((p) => ({ ...p, outline: e.target.value }))} className="text-xs h-14 mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Caption Direction & Assets</Label>
-                <Textarea aria-label="Caption Direction & Assets" value={form.captionDirection} onChange={(e) => setForm((p) => ({ ...p, captionDirection: e.target.value }))} className="text-xs h-14 mt-1" />
+                <Textarea disabled={briefLocked} aria-label="Caption Direction & Assets" value={form.captionDirection} onChange={(e) => setForm((p) => ({ ...p, captionDirection: e.target.value }))} className="text-xs h-14 mt-1" />
               </div>
               <div>
                 <Label className="text-xs">Assigned Ideator</Label>
                 <select aria-label="Assigned Ideator"
+                  disabled={Boolean(activeIdea) && !canEdit}
                   value={form.assignedIdeatorId}
                   onChange={(e) => setForm((p) => ({ ...p, assignedIdeatorId: e.target.value }))}
                   className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -651,6 +732,7 @@ export default function IdeationPage() {
               <div>
                 <Label className="text-xs">Reviewer</Label>
                 <select aria-label="Reviewer"
+                  disabled={Boolean(activeIdea) && !canEdit}
                   value={form.reviewerId}
                   onChange={(e) => setForm((p) => ({ ...p, reviewerId: e.target.value }))}
                   className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -661,11 +743,13 @@ export default function IdeationPage() {
               </div>
             </div>
 
-            <div className="flex justify-end">
-              <Button size="sm" disabled={busy} onClick={saveIdea}>
-                {activeIdea ? "Save Changes" : "Create Draft Idea"}
-              </Button>
-            </div>
+            {(activeIdea ? canEdit : canCreate) && (
+              <div className="flex justify-end">
+                <Button size="sm" disabled={busy} onClick={() => void saveIdea()}>
+                  {activeIdea ? "Save Changes" : "Create Draft Idea"}
+                </Button>
+              </div>
+            )}
 
             {/* Dedicated Idea Reference Pack */}
             {activeIdea && (
@@ -690,14 +774,14 @@ export default function IdeationPage() {
                           <span>{ref.title || ref.notes}</span>
                         )}
                       </div>
-                      <button aria-label="Remove reference" type="button" onClick={async () => { if (await confirmAction({ title: "Remove this reference?", confirmLabel: "Remove" })) deleteReference(ref.id); }} className="text-muted-foreground hover:text-destructive">
+                      <button aria-label="Remove reference" type="button" hidden={briefLocked} onClick={async () => { if (await confirmAction({ title: "Remove this reference?", confirmLabel: "Remove" })) deleteReference(ref.id); }} className="text-muted-foreground hover:text-destructive">
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   ))}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <div hidden={briefLocked} className={briefLocked ? "hidden" : "grid grid-cols-1 sm:grid-cols-4 gap-2"}>
                   <select aria-label="Reference type"
                     value={newRef.type}
                     onChange={(e) => setNewRef((p) => ({ ...p, type: e.target.value }))}
@@ -714,7 +798,7 @@ export default function IdeationPage() {
 
                 {/* Workflow Actions */}
                 <div className="border-t pt-3 space-y-2.5">
-                  {["DRAFT", "CHANGES_REQUESTED"].includes(activeIdea.status) && (
+                  {canCreate && ["DRAFT", "CHANGES_REQUESTED"].includes(activeIdea.status) && (
                     <div className="flex justify-end">
                       <Button size="sm" className="gap-1.5 text-xs" disabled={busy} onClick={submitForReview}>
                         <Send className="h-3.5 w-3.5" /> Submit for Review
@@ -722,7 +806,7 @@ export default function IdeationPage() {
                     </div>
                   )}
 
-                  {["SUBMITTED_FOR_REVIEW", "UNDER_REVIEW", "RESUBMITTED", "APPROVED", "READY_FOR_PRODUCTION"].includes(activeIdea.status) && (
+                  {canApprove && ["SUBMITTED_FOR_REVIEW", "UNDER_REVIEW", "RESUBMITTED", "APPROVED", "READY_FOR_PRODUCTION", "REJECTED"].includes(activeIdea.status) && (
                     <div className="space-y-2">
                       <Textarea aria-label="Reviewer comments / rejection or reopen reason"
                         placeholder="Reviewer comments / rejection or reopen reason..."
@@ -731,8 +815,8 @@ export default function IdeationPage() {
                         className="text-xs h-14"
                       />
                       <div className="flex justify-end gap-2">
-                        {["APPROVED", "READY_FOR_PRODUCTION"].includes(activeIdea.status) ? (
-                          <Button size="sm" variant="outline" className="text-xs gap-1" disabled={busy} onClick={() => reviewIdea("REOPEN")}>
+                        {["APPROVED", "READY_FOR_PRODUCTION", "REJECTED"].includes(activeIdea.status) ? (
+                          <Button size="sm" variant="outline" className="text-xs gap-1" disabled={busy || !reviewComment.trim()} title="A reason is required" onClick={() => reviewIdea("REOPEN")}>
                             <RotateCcw className="h-3.5 w-3.5" /> Reopen with Reason
                           </Button>
                         ) : (
@@ -740,12 +824,18 @@ export default function IdeationPage() {
                             <Button size="sm" variant="outline" className="text-xs text-amber-700 dark:text-amber-400 gap-1" disabled={busy} onClick={() => reviewIdea("CHANGES_REQUESTED")}>
                               <RotateCcw className="h-3.5 w-3.5" /> Request Changes
                             </Button>
-                            <Button size="sm" variant="outline" className="text-xs text-destructive gap-1" disabled={busy} onClick={() => reviewIdea("REJECTED")}>
-                              <XCircle className="h-3.5 w-3.5" /> Reject
-                            </Button>
-                            <Button size="sm" className="text-xs bg-emerald-700 hover:bg-emerald-800 text-white gap-1" disabled={busy} onClick={() => reviewIdea("APPROVED")}>
-                              <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Send to Production
-                            </Button>
+                            {isOwnIdea ? (
+                              <span className="self-center text-xs text-muted-foreground">Another reviewer must approve or reject your own idea.</span>
+                            ) : (
+                              <>
+                                <Button size="sm" variant="outline" className="text-xs text-destructive gap-1" disabled={busy || !reviewComment.trim()} title={reviewComment.trim() ? undefined : "Write the reason first"} onClick={() => reviewIdea("REJECTED")}>
+                                  <XCircle className="h-3.5 w-3.5" /> Reject
+                                </Button>
+                                <Button size="sm" className="text-xs bg-emerald-700 hover:bg-emerald-800 text-white gap-1" disabled={busy} onClick={() => reviewIdea("APPROVED")}>
+                                  <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Send to Production
+                                </Button>
+                              </>
+                            )}
                           </>
                         )}
                       </div>

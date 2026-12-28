@@ -1,4 +1,4 @@
-import { getExplicitUserModules, isManagerOrAdminRole, isSuperAdminRole } from "@/lib/permissions";
+import { isManagerOrAdminRole, isSuperAdminRole } from "@/lib/permissions";
 
 /**
  * Work report statuses exactly as the server writes them (api-server routes/workReports.ts):
@@ -95,24 +95,23 @@ export type ReportViewer = {
 } | null | undefined;
 
 /**
- * Mirror of the server's `isManagerOrAdmin` in routes/workReports.ts: a manager-class `systemRole` OR legacy
- * `role` (exact match on the shared MANAGER_ROLES list, no substring matching), a delegated admin, the
- * super admin, or an account that was explicitly granted the "reports" module.
+ * Who may review, edit and delete OTHER people's reports (the server's reports.approve): a manager-class
+ * `systemRole` OR legacy `role` (exact match on the shared MANAGER_ROLES list, no substring matching), a
+ * delegated admin or the super admin. The "reports" module alone only lets an account see them.
  */
 export function isReportManager(user: ReportViewer): boolean {
   if (!user) return false;
   if (isManagerOrAdminRole({ systemRole: user.systemRole, isDelegatedAdmin: user.isDelegatedAdmin })) return true;
   if (isManagerOrAdminRole({ role: user.role })) return true;
-  if (isSuperAdminRole(user.systemRole) || isSuperAdminRole(user.role)) return true;
-  return getExplicitUserModules(user.allowedModules).includes("reports");
+  return isSuperAdminRole(user.systemRole) || isSuperAdminRole(user.role);
 }
 
-/** The server lets a manager delete any report, an owner only their own Draft. */
+/** The server lets a reviewer delete other people's reports, and anyone only their own Draft. */
 export function canDeleteReport(
   report: { userId?: string | null; status?: unknown },
   viewerId: string | undefined,
   isManager: boolean,
 ): boolean {
-  if (isManager) return true;
-  return !!viewerId && report.userId === viewerId && normalizeReportStatus(report.status) === REPORT_STATUS.DRAFT;
+  if (viewerId && report.userId === viewerId) return normalizeReportStatus(report.status) === REPORT_STATUS.DRAFT;
+  return isManager;
 }

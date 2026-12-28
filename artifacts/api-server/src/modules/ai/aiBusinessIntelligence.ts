@@ -9,16 +9,55 @@ import {
   usersTable,
 } from "@workspace/db/schema";
 import { eq, isNull } from "drizzle-orm";
-import { addDays, istDate, todayIST } from "../../lib/ist";
+import { MANAGER_DEFAULT_PERMISSIONS, getModulePermissions } from "@workspace/permissions";
+import { addDays, istDate, monthIST, todayIST } from "../../lib/ist";
+import { isManagerRole } from "../../middleware/auth";
+import { resolveUserRbacPermissions } from "../../services/rbacService";
 
-export async function getAiBusinessInsights() {
-  const [clients, projects, tasks, posts, users, invoices, expenses] = await Promise.all([
+export interface FinanceAccess {
+  invoices: boolean;
+  expenses: boolean;
+}
+
+/** Which money figures a user may see, resolved like the permission middleware does (the chat bot has no request). */
+export async function financeAccessFor(userId: string): Promise<FinanceAccess> {
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (!user || !user.isActive) return { invoices: false, expenses: false };
+  if (user.systemRole === "SUPER_ADMIN" || user.role === "SUPER_ADMIN") return { invoices: true, expenses: true };
+  const isManager = isManagerRole(user.systemRole) || isManagerRole(user.role) || Boolean(user.isDelegatedAdmin);
+  const permissions = new Set<string>(getModulePermissions(user.allowedModules, { includeManage: isManager }));
+  if (isManager) for (const p of MANAGER_DEFAULT_PERMISSIONS) permissions.add(p);
+  const rbac = await resolveUserRbacPermissions(userId);
+  for (const p of rbac.granted) permissions.add(p);
+  for (const p of rbac.denied) permissions.delete(p);
+  return { invoices: permissions.has("invoices.view"), expenses: permissions.has("expenses.view") };
+}
+
+/** This month's billing: issued tax invoices only (the GST ledger's rule), never added across currencies. */
+export async function getMonthlyBilling(month: string = monthIST()) {
+  const invoices = await db.select().from(invoicesTable).where(isNull(invoicesTable.deletedAt));
+  const issued = invoices.filter(
+    (i) =>
+      !["DRAFT", "CANCELLED"].includes(i.status ?? "DRAFT") &&
+      (i.invoiceType ?? "TAX_INVOICE") !== "PROFORMA" &&
+      String(i.invoiceDate || (i.createdAt ? istDate(i.createdAt) : "")).startsWith(month),
+  );
+  const byCurrency: Record<string, number> = {};
+  for (const i of issued) {
+    const currency = i.currency || "INR";
+    byCurrency[currency] = Math.round(((byCurrency[currency] ?? 0) + (Number(i.total) || 0)) * 100) / 100;
+  }
+  return { month, count: issued.length, byCurrency };
+}
+
+export async function getAiBusinessInsights(access: FinanceAccess) {
+  const [clients, projects, tasks, posts, users, billing, expenses] = await Promise.all([
     db.select().from(clientsTable).where(isNull(clientsTable.deletedAt)),
     db.select().from(projectsTable).where(isNull(projectsTable.deletedAt)),
     db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
     db.select().from(contentPostsTable),
     db.select().from(usersTable).where(eq(usersTable.isActive, true)),
-    db.select().from(invoicesTable).where(isNull(invoicesTable.deletedAt)),
+    getMonthlyBilling(),
     db.select().from(employeeExpensesTable),
   ]);
 
@@ -33,7 +72,7 @@ export async function getAiBusinessInsights() {
     const cProjIds = new Set(projects.filter((p) => p.clientId === c.id).map((p) => p.id));
     const cTasks = tasks.filter((t) => t.projectId && cProjIds.has(t.projectId));
     const overdueCount = cTasks.filter(
-      (t) => !["DONE", "COMPLETED", "CANCELLED"].includes(String(t.status || "")) && t.dueDate && new Date(t.dueDate) < now
+      (t) => !["DONE", "COMPLETED", "CANCELLED"].includes(String(t.status || "")) && t.dueDate && istDate(t.dueDate) < todayStr
     ).length;
     const cPosts = posts.filter((p) => p.clientId === c.id);
     const revisionCount = cPosts.filter((p) => p.needsRevision === "true" || p.approvalStatus === "NEEDS_CHANGES").length;
@@ -79,10 +118,10 @@ export async function getAiBusinessInsights() {
 
   // 3. Financial Summary (this month)
   const monthPrefix = todayStr.slice(0, 7);
-  const monthInvoices = invoices.filter((i) => String(i.invoiceDate || (i.createdAt ? istDate(i.createdAt) : "")).startsWith(monthPrefix));
   const monthExpenses = expenses.filter((e) => String(e.spendDate || (e.createdAt ? istDate(e.createdAt) : "")).startsWith(monthPrefix));
-  const billedThisMonth = monthInvoices.reduce((s, i) => s + (Number(i.total) || 0), 0);
-  const spentThisMonth = monthExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  // null = this viewer may not see the figure.
+  const billedThisMonth = access.invoices ? billing.byCurrency.INR ?? 0 : null;
+  const spentThisMonth = access.expenses ? monthExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0) : null;
 
   return {
     generatedAt: now.toISOString(),
@@ -92,7 +131,7 @@ export async function getAiBusinessInsights() {
       month: monthPrefix,
       billedThisMonth,
       spentThisMonth,
-      netMarginEstimate: billedThisMonth - spentThisMonth,
+      netMarginEstimate: billedThisMonth !== null && spentThisMonth !== null ? billedThisMonth - spentThisMonth : null,
     },
     bottleneckCount72h: clientHealth.reduce((s, c) => s + c.atRiskPosts72h, 0),
   };

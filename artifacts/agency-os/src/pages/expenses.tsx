@@ -16,7 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Plus, Receipt, CheckCircle2, XCircle, Wallet, Trash2 } from "lucide-react";
 import { cn, formatDateOnly } from "@/lib/utils";
 import { useAuth } from "@/App";
-import { canManageModule } from "@/lib/permissions";
+import { can } from "@/lib/finance-access";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { todayIST } from "@/lib/ist";
 
@@ -51,6 +51,7 @@ interface ExpenseRow {
   amount: number | string;
   taxAmount?: number | string | null;
   itcEligible?: boolean | null;
+  reimbursable?: boolean | null;
   receiptReference?: string | null;
   status: string;
 }
@@ -68,7 +69,7 @@ export default function ExpensesPage() {
   const confirmAction = useConfirm();
   const { user } = useAuth();
   // Approve / reject / reimburse / delete need expenses.manage on the server; finance, invoices and expenses modules grant it.
-  const canManage = canManageModule(user, "expenses") || canManageModule(user, "invoices");
+  const canManage = can(user, "expenses.manage");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -384,23 +385,23 @@ export default function ExpensesPage() {
                       <div className="flex items-center justify-end gap-1">
                         {canManage && exp.status === "SUBMITTED" && (
                           <>
-                            <Button size="sm" variant="ghost" className="h-7 text-xs text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 gap-1"
+                            {exp.userId !== user?.id && <Button size="sm" variant="ghost" className="h-7 text-xs text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 gap-1"
                               disabled={busyId === exp.id} onClick={() => approveExpense(exp.id)}>
                               <CheckCircle2 className="h-3.5 w-3.5" /> Approve
-                            </Button>
+                            </Button>}
                             <Button size="sm" variant="ghost" className="h-7 text-xs text-rose-700 dark:text-rose-400 hover:text-rose-700 hover:bg-rose-50 gap-1"
                               disabled={busyId === exp.id} onClick={() => { setRejectId(exp.id); setRejectionReason(""); }}>
                               <XCircle className="h-3.5 w-3.5" /> Reject
                             </Button>
                           </>
                         )}
-                        {canManage && exp.status === "APPROVED" && (
+                        {canManage && exp.status === "APPROVED" && exp.reimbursable !== false && exp.userId !== user?.id && (
                           <Button size="sm" variant="outline" className="h-7 text-xs text-blue-600 hover:text-blue-700 gap-1"
                             disabled={busyId === exp.id} onClick={() => reimburseExpense(exp.id)}>
                             <Wallet className="h-3.5 w-3.5" /> Mark Reimbursed
                           </Button>
                         )}
-                        {canManage && (
+                        {canManage && exp.status !== "REIMBURSED" && !(exp as { billedInvoiceId?: string | null }).billedInvoiceId && (
                           <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
                             title="Delete expense" aria-label="Delete expense"
                             disabled={busyId === exp.id}
@@ -518,10 +519,10 @@ export default function ExpensesPage() {
             </div>
 
             <div className="flex flex-col gap-2 pt-1">
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
+              {canManage && <label className="flex items-center gap-2 text-sm cursor-pointer">
                 <Checkbox checked={itcEligible} onCheckedChange={(c) => setItcEligible(Boolean(c))} />
                 <span>Eligible for GST Input Tax Credit (ITC)</span>
-              </label>
+              </label>}
               <label className="flex items-center gap-2 text-sm cursor-pointer">
                 <Checkbox checked={reimbursable} onCheckedChange={(c) => setReimbursable(Boolean(c))} />
                 <span>Reimbursable to employee (paid out of pocket)</span>

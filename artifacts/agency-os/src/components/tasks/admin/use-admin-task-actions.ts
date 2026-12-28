@@ -1,12 +1,23 @@
 import { useState } from "react";
+import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { TaskInput } from "@workspace/api-client-react";
+import { getListTasksQueryKey, type TaskInput } from "@workspace/api-client-react";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { isCompletedTask } from "../task-constants";
 import { buildTaskPatch, hasChanges } from "../task-form-payload";
 import { useTaskMutations } from "../use-task-data";
 import type { TaskRow } from "../task-types";
+
+const MOVE_KEY = ["task-move"];
+
+/** The same list with one task in another column, whichever shape the cached query has (array or `{ items }`). */
+function withStatus(data: unknown, id: string, status: string): unknown {
+  const move = (rows: TaskRow[]) => rows.map((t) => (t.id === id ? { ...t, status } : t));
+  if (Array.isArray(data)) return move(data as TaskRow[]);
+  const page = data as { items?: TaskRow[] } | undefined;
+  return page?.items ? { ...page, items: move(page.items) } : data;
+}
 
 interface Options {
   tasks: TaskRow[];
@@ -40,16 +51,39 @@ export function useAdminTaskActions(o: Options) {
     });
   };
 
+  // A dropped card moves at once; if the server refuses it goes back. Each drop is its own request, so a second
+  // drag does not have to wait for the first.
+  const qc = useQueryClient();
+  const move = useMutation({
+    mutationKey: MOVE_KEY,
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      apiJson(`/api/tasks/${id}`, { method: "PATCH", body: { status } }),
+    onMutate: async ({ id, status }) => {
+      const queryKey = getListTasksQueryKey();
+      await qc.cancelQueries({ queryKey });
+      const before: [QueryKey, unknown][] = qc.getQueriesData({ queryKey });
+      qc.setQueriesData({ queryKey }, (data: unknown) => withStatus(data, id, status));
+      return { before };
+    },
+    onError: (err, _vars, context) => {
+      context?.before.forEach(([key, data]) => qc.setQueryData(key, data));
+      toast.error(errorMessage(err, "Failed to move task"));
+    },
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: MOVE_KEY }) <= 1) void qc.invalidateQueries({ queryKey: getListTasksQueryKey() });
+    },
+  });
+
   /** Drop a card on a column. Dropping where it already is does nothing. */
   const dropOnColumn = (taskId: string, newStatus: string) => {
     const task = o.tasks.find((t) => t.id === taskId);
-    if (!task || update.isPending) return;
+    if (!task) return;
     let target = newStatus;
     if (!o.isManager && isCompletedTask(newStatus)) target = "IN_REVIEW";
     const sameColumn = task.status === target || (isCompletedTask(task.status) && isCompletedTask(target));
     if (sameColumn) return;
     if (target !== newStatus) toast.info("Task sent for review! Only managers can mark tasks as Done.");
-    patchTask(taskId, { status: target });
+    move.mutate({ id: taskId, status: target });
   };
 
   /** The quick "done" button: managers complete the task, everyone else sends it for review. */
@@ -71,9 +105,10 @@ export function useAdminTaskActions(o: Options) {
     });
   };
 
-  const requestRevisions = (task: TaskRow) => {
+  /** The reason is shown on the assignee's task and in their notification. */
+  const requestRevisions = (task: { id: string }, reason?: string) => {
     if (!o.isManager || update.isPending) return;
-    patchTask(task.id, { status: "IN_PROGRESS" }, {
+    patchTask(task.id, { status: "IN_PROGRESS", rejectionReason: reason } as Partial<TaskInput>, {
       onSuccess: () => toast.success("Task sent back to In Progress for revisions."),
     });
   };

@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { canManageModule } from "@/lib/permissions";
 import { useAuth } from "@/App";
+import { canOpenPath, notificationTarget } from "@/lib/route-registry";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 
@@ -26,6 +27,7 @@ interface NotificationItem {
   message: string;
   referenceId?: string | null;
   referenceType?: string | null;
+  actionUrl?: string | null;
   isRead: boolean;
   readAt: string | null;
   createdAt: string;
@@ -78,22 +80,14 @@ export default function NotificationsPage() {
   const notifications = feed.data?.notifications ?? [];
   const unreadCount = feed.data?.unreadCount ?? 0;
   const loading = feed.isLoading;
-  const isUnfiltered = activeTab === "ALL" && priorityFilter === "ALL" && !unreadOnly && !appliedSearch;
 
-  // The bell popover broadcasts its own fresh list; reuse it when this page shows the unfiltered feed.
+  // The bell polls once a minute and says so: refetch this page's own list. (Its shorter list must not replace
+  // this one, or the page would shrink to 25 rows.)
   useEffect(() => {
-    const handleUpdatedEvent = (e: Event) => {
-      const detail = (e as CustomEvent<NotificationsResponse | undefined>).detail;
-      if (detail?.notifications && isUnfiltered) {
-        qc.setQueryData(feedKey, { notifications: detail.notifications, unreadCount: detail.unreadCount ?? 0 });
-      } else {
-        void qc.invalidateQueries({ queryKey: ["notifications"] });
-      }
-    };
+    const handleUpdatedEvent = () => void qc.invalidateQueries({ queryKey: ["notifications"] });
     window.addEventListener("agency_notifications_updated", handleUpdatedEvent);
     return () => window.removeEventListener("agency_notifications_updated", handleUpdatedEvent);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isUnfiltered, activeTab, priorityFilter, unreadOnly, appliedSearch]);
+  }, [qc]);
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["notifications"] });
@@ -213,15 +207,14 @@ export default function NotificationsPage() {
 
   const handleItemNavigate = (item: NotificationItem) => {
     if (!item.isRead) markAsRead(item.id);
-    const refType = (item.referenceType || item.type || "").toUpperCase();
-    if (refType.includes("TASK")) setLocation(item.referenceId ? `/tasks?id=${item.referenceId}` : "/tasks");
-    else if (refType.includes("PROJECT")) setLocation(item.referenceId ? `/projects/${item.referenceId}` : "/projects");
-    else if (refType.includes("MEETING")) {
-      setLocation(item.referenceId ? `/meetings?id=${item.referenceId}` : "/meetings");
-      window.dispatchEvent(new CustomEvent("agency_meetings_updated"));
+    const target = notificationTarget(item, currentUser);
+    if (!target) return;
+    if (!canOpenPath(currentUser, target)) {
+      toast.info("You do not have access to that section. Ask an administrator to enable it.");
+      return;
     }
-    else if (refType.includes("LEAVE")) setLocation(item.referenceId ? `/leaves?id=${item.referenceId}` : "/leaves");
-    else if (refType.includes("CONTENT")) setLocation(item.referenceId ? `/content?postId=${item.referenceId}` : "/content");
+    setLocation(target);
+    if (target.includes("meetings")) window.dispatchEvent(new CustomEvent("agency_meetings_updated"));
   };
 
   return (
@@ -498,14 +491,16 @@ export default function NotificationsPage() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-center pt-2 sm:pt-0">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs gap-1"
-                      onClick={() => handleItemNavigate(item)}
-                    >
-                      View Details
-                    </Button>
+                    {notificationTarget(item, currentUser) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs gap-1"
+                        onClick={() => handleItemNavigate(item)}
+                      >
+                        View Details
+                      </Button>
+                    )}
 
                     {isUnread && (
                       <Button

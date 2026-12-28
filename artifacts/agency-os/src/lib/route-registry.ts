@@ -106,6 +106,8 @@ export const ROUTES = [
   { id: "sales", path: "/sales", label: "Sales Funnel", icon: "trending", access: { modules: ["sales"] }, nav: { admin: { group: "operations" }, employee: { group: "operations" } } },
   { id: "employee-leads", path: "/employee/leads", label: "Sales Funnel", icon: "trending", access: { modules: ["sales"] } },
   { id: "projects", path: "/projects", label: "Projects", icon: "folder", access: { modules: ["projects"] }, nav: { admin: { group: "operations" } } },
+  // Old links to one project (stored notifications, bookmarks); redirects to the list with that project open.
+  { id: "project-detail", path: "/projects/:id", label: "Project", icon: "folder", access: {} },
   { id: "employee-projects", path: "/employee/projects", label: "My Projects", icon: "folder", access: { modules: ["projects"] }, nav: { employee: { group: "operations" } } },
   { id: "tasks", path: "/tasks", label: "Tasks", icon: "check", access: { modules: ["tasks"] }, nav: { admin: { group: "operations" } } },
   { id: "employee-tasks", path: "/employee/tasks", label: "My Tasks", icon: "check", access: { modules: ["tasks"] }, nav: { employee: { group: "operations" } } },
@@ -118,11 +120,11 @@ export const ROUTES = [
   { id: "hawan", path: "/hawan", label: "Hawan Hub", icon: "flame", iconClass: "text-orange-700 dark:text-orange-400", access: { modules: ["content"], flag: "hawanHub" }, nav: { admin: { group: "operations" } } },
 
   // Finance & Docs
-  { id: "invoices", path: "/invoices", label: "Invoices", icon: "receipt", access: { modules: ["invoices", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance", iconClass: "text-emerald-700 dark:text-emerald-400" } } },
+  { id: "invoices", path: "/invoices", label: "Invoices", icon: "receipt", access: { modules: ["invoices", "expenses", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance", iconClass: "text-emerald-700 dark:text-emerald-400" } } },
   { id: "quotations", path: "/quotations", label: "Quotations", icon: "file", access: { modules: ["quotations", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance", iconClass: "text-sky-700 dark:text-sky-400" } } },
-  { id: "purchase-orders", path: "/purchase-orders", label: "Purchase Orders", icon: "cart", access: { modules: ["purchaseOrders", "purchase_orders", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance", iconClass: "text-violet-600 dark:text-violet-400" } } },
-  { id: "expenses", path: "/expenses", label: "Expenses & Spends", icon: "wallet", iconClass: "text-amber-700 dark:text-amber-400", access: { modules: ["expenses", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance" } } },
-  { id: "vendors", path: "/vendors", label: "Vendors & Creators", icon: "users", iconClass: "text-indigo-400", access: { modules: ["vendors", "team", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance" } } },
+  { id: "purchase-orders", path: "/purchase-orders", label: "Purchase Orders", icon: "cart", access: { modules: ["purchaseOrders", "purchase_orders", "vendors", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance", iconClass: "text-violet-600 dark:text-violet-400" } } },
+  { id: "expenses", path: "/expenses", label: "Expenses & Spends", icon: "wallet", iconClass: "text-amber-700 dark:text-amber-400", access: { modules: ["expenses", "invoices", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance" } } },
+  { id: "vendors", path: "/vendors", label: "Vendors & Creators", icon: "users", iconClass: "text-indigo-400", access: { modules: ["vendors", "purchaseOrders", "purchase_orders", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance" } } },
   { id: "proposals", path: "/proposals", label: "Proposals", icon: "clipboard", access: { modules: ["proposals", FINANCE], flag: "proposals" }, nav: { admin: { group: "finance" }, employee: { group: "finance" } } },
   { id: "excel-reports", path: "/excel-reports", label: "Excel Reports", icon: "sheet", iconClass: "text-green-700 dark:text-green-400", access: { modules: ["excelReports", "reports", FINANCE] }, nav: { admin: { group: "finance" }, employee: { group: "finance" } } },
 
@@ -133,7 +135,7 @@ export const ROUTES = [
   { id: "employee-work-reports", path: "/employee/work-reports", label: "Work Reports", icon: "clipboard", iconClass: "text-primary", access: { modules: REPORT_MODULES }, nav: { employee: { group: "people" } } },
   { id: "attendance", path: "/attendance", label: "Attendance", icon: "clock", access: { modules: ["attendance"] }, nav: { admin: { group: "people" } } },
   { id: "employee-attendance", path: "/employee/attendance", label: "Attendance", icon: "clock", access: { modules: ["attendance"] }, nav: { employee: { group: "people" } } },
-  { id: "payroll", path: "/payroll", label: "Payroll & Salaries", icon: "wallet", iconClass: "text-teal-700 dark:text-teal-400", access: { modules: ["payroll", "attendance", FINANCE] }, nav: { admin: { group: "people" } } },
+  { id: "payroll", path: "/payroll", label: "Payroll & Salaries", icon: "wallet", iconClass: "text-teal-700 dark:text-teal-400", access: { modules: ["payroll", "attendance", FINANCE] }, nav: { admin: { group: "people" }, employee: { group: "people", label: "My Payslips" } } },
   { id: "leaves", path: "/leaves", label: "Leave Management", icon: "umbrella", access: { modules: ["leaves", "leave"] }, nav: { admin: { group: "people" } } },
   { id: "employee-leave", path: "/employee/leave", label: "Leave Management", icon: "umbrella", access: { modules: ["leaves", "leave"] }, nav: { employee: { group: "people" } } },
   { id: "approvals", path: "/approvals", label: "Approval Centre", icon: "shield", iconClass: "text-primary", access: {}, nav: { admin: { group: "people" } } },
@@ -294,4 +296,60 @@ export function buildNav(
 /** Heading for the top bar: the registry label of the page, or "Dashboard" for an unknown path. */
 export function pageLabel(location: string): string {
   return matchRoute(location)?.entry.label ?? "Dashboard";
+}
+
+// ─── Deep links ─────────────────────────────────────────────────────────
+
+/** The parts of a stored notification that say what it is about. */
+export interface NotificationRef {
+  type?: string | null;
+  referenceType?: string | null;
+  referenceId?: string | null;
+  actionUrl?: string | null;
+}
+
+/** The page (and record) a notification opens, or null when it is not about anything that has a page. */
+export function notificationTarget(item: NotificationRef, user: AccessUser | null | undefined): string | null {
+  const kind = String(item.referenceType || item.type || "").toUpperCase();
+  const staff = !isAdminPortalUser(user);
+  const open = (path: string, param = "id") =>
+    item.referenceId ? `${path}?${param}=${encodeURIComponent(item.referenceId)}` : path;
+  // Approval notices carry the type of the thing to approve, but are dealt with in the Approval Centre.
+  if (item.actionUrl === "/approvals") return "/approvals";
+  if (kind.includes("WORK_REPORT")) return open(staff ? "/employee/work-reports" : "/work-reports", "reportId");
+  if (kind.includes("DAILY_OPS")) return "/daily-ops";
+  if (kind.includes("OVERTIME")) return staff ? "/employee/attendance" : "/attendance";
+  if (kind.includes("TASK")) return open(staff && !isManagerClass(user) ? "/employee/tasks" : "/tasks");
+  if (kind.includes("PROJECT")) return open(staff ? "/employee/projects" : "/projects");
+  if (kind.includes("MEETING")) return open(staff ? "/employee/meetings" : "/meetings");
+  if (kind.includes("LEAVE")) return open(staff ? "/employee/leave" : "/leaves");
+  if (kind.includes("CONTENT")) return open("/content", "postId");
+  if (kind.includes("IDEATION")) return "/ideation";
+  return item.actionUrl && matchRoute(item.actionUrl) ? item.actionUrl : null;
+}
+
+/** A link to one meeting: open to every signed-in user, because the server shows it to its invitees only. */
+export function invitedMeetingId(path: string): string | null {
+  const [pathname, search = ""] = path.split("?");
+  const entry = matchRoute(pathname)?.entry.id;
+  if (entry !== "meetings" && entry !== "employee-meetings") return null;
+  return new URLSearchParams(search).get("id");
+}
+
+/** May the user open this in-app link? */
+export function canOpenPath(user: AccessUser | null | undefined, path: string): boolean {
+  const match = matchRoute(path);
+  if (!match || !user) return false;
+  return canAccessRoute(user, match.entry) || invitedMeetingId(path) !== null;
+}
+
+/**
+ * Where to go after signing in: the page the person asked for, or null to stay on their home page. Only in-app
+ * paths the user may open are accepted (never an external URL).
+ */
+export function returnPathAfterLogin(next: string | null | undefined, user: AccessUser | null | undefined): string | null {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) return null;
+  const pathname = next.split("?")[0];
+  if (pathname === "/dashboard" || pathname === "/employee/dashboard") return null;
+  return canOpenPath(user, next) ? next : null;
 }

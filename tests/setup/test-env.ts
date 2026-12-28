@@ -33,6 +33,7 @@ export function testDbEnv(url: string): Record<string, string> {
     DATABASE_URL: url,
     NEON_DATABASE_URL: url,
     SUPABASE_DATABASE_URL: url,
+    MIGRATION_DATABASE_URL: url,
     DB_SSL: "false",
     DEFAULT_ADMIN_EMAIL: TEST_ADMIN_EMAIL,
     DEFAULT_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,

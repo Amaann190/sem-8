@@ -97,10 +97,11 @@ export default function PayrollPage() {
     queryFn: ({ signal }) => apiJson<PayrollSummary>(`/api/payroll/summary?month=${encodeURIComponent(selectedMonth)}`, { signal }),
   });
 
-  // Run status is payroll-manager only: a 403 means "not a payroll manager", not an error to show.
-  const { data: run, isSuccess: isPayrollManager } = useQuery<RunInfo>({
+  // Run status is payroll-manager only, so it is requested only when the summary says the viewer is one.
+  const isPayrollManager = Boolean((summary as { canManage?: boolean } | undefined)?.canManage);
+  const { data: run } = useQuery<RunInfo>({
     queryKey: ["payroll-run", selectedMonth],
-    enabled: monthIsValid,
+    enabled: monthIsValid && isPayrollManager,
     retry: false,
     queryFn: ({ signal }) => apiJson<RunInfo>(`/api/payroll/runs?month=${encodeURIComponent(selectedMonth)}`, { signal }),
   });
@@ -111,6 +112,15 @@ export default function PayrollPage() {
   };
 
   const finalized = Boolean(summary?.finalized ?? run?.finalized);
+  // Pending leave counts as absence until approved, and cannot be approved once the month is finalized.
+  const { data: pendingLeaves } = useQuery<{ startDate: string; endDate: string }[]>({
+    queryKey: ["/api/leaves", { status: "PENDING" }],
+    enabled: isPayrollManager,
+    queryFn: ({ signal }) => apiJson<{ startDate: string; endDate: string }[]>("/api/leaves?status=PENDING", { signal }),
+  });
+  const pendingLeaveCount = (pendingLeaves ?? []).filter(
+    (l) => l.startDate.slice(0, 7) <= selectedMonth && l.endDate.slice(0, 7) >= selectedMonth,
+  ).length;
   const notes = payrollNotes(summary?.notes);
 
   const employees: PayrollEmployee[] = summary?.employees || [];
@@ -147,6 +157,11 @@ export default function PayrollPage() {
           This saves every payslip for the month as it is today and locks it. Later changes to salaries, holidays,
           leaves or attendance will not change these payslips, and overtime for the month can no longer be approved.
           Only a Super Admin can reopen a finalized month.
+          {pendingLeaveCount > 0 && (
+            <span className="block mt-2 font-semibold text-amber-700 dark:text-amber-400">
+              {pendingLeaveCount} leave request(s) for this month are still pending. Decide them first: unapproved days are deducted.
+            </span>
+          )}
           {pending > 0 && (
             <span className="block mt-2 font-semibold text-amber-700 dark:text-amber-400">
               {hrs(pending)} h of overtime is still pending approval and will not be paid.
@@ -178,7 +193,7 @@ export default function PayrollPage() {
     <div className="bg-card border border-border rounded-xl overflow-hidden shadow-xs">
       <div className="p-4 border-b border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h2 className="font-bold text-sm">Monthly Salary Register</h2>
+          <h2 className="font-bold text-sm">{isPayrollManager ? "Monthly Salary Register" : "My Salary"}</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             Net pay = Base salary + Overtime pay - Loss of pay. Payroll divides monthly salary by the working days in the
             month (Mon-Fri by default).
@@ -319,7 +334,7 @@ export default function PayrollPage() {
         <div>
           <h1 className="text-2xl font-bold font-heading flex items-center gap-2">
             <Wallet className="h-6 w-6 text-primary" />
-            Payroll, Salaries & Compensation
+            {summary && !isPayrollManager ? "My Payslips" : "Payroll, Salaries & Compensation"}
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             Attendance-based loss-of-pay deductions, approved overtime and printable salary slips.
@@ -389,11 +404,11 @@ export default function PayrollPage() {
       )}
 
       {/* Summary Scorecard */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className={`grid grid-cols-1 gap-4 ${isPayrollManager ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
         <Card className="bg-primary/[0.04] border-primary/20">
           <CardContent className="p-4 flex items-center justify-between">
             <div>
-              <p className="text-xs font-semibold text-muted-foreground uppercase">Total Salary Outflow</p>
+              <p className="text-xs font-semibold text-muted-foreground uppercase">{isPayrollManager ? "Total Salary Outflow" : "My Pay This Month"}</p>
               <p className="text-2xl font-bold font-heading mt-1 flex items-center gap-1 text-primary">
                 {formatINR(num(totalOutflow))}
               </p>
@@ -404,19 +419,21 @@ export default function PayrollPage() {
           </CardContent>
         </Card>
 
-        <Card className="bg-emerald-500/[0.04] border-emerald-500/20">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-muted-foreground uppercase">Team On Payroll</p>
-              <p className="text-2xl font-bold font-heading mt-1 text-emerald-700 dark:text-emerald-400">
-                {employees.length} Members
-              </p>
-            </div>
-            <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
-              <UserCheck className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
+        {isPayrollManager && (
+          <Card className="bg-emerald-500/[0.04] border-emerald-500/20">
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase">Team On Payroll</p>
+                <p className="text-2xl font-bold font-heading mt-1 text-emerald-700 dark:text-emerald-400">
+                  {employees.length} Members
+                </p>
+              </div>
+              <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-700 dark:text-emerald-400">
+                <UserCheck className="h-5 w-5" />
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <Card className="bg-blue-500/[0.04] border-blue-500/20">
           <CardContent className="p-4 flex items-center justify-between">
@@ -437,11 +454,13 @@ export default function PayrollPage() {
         <Tabs defaultValue="register">
           <TabsList>
             <TabsTrigger value="register">Salary register</TabsTrigger>
-            <TabsTrigger value="overtime">Overtime approvals</TabsTrigger>
+            <TabsTrigger value="overtime">
+              Overtime approvals{!finalized && sum((e) => num(e.pendingOvertimeHours)) > 0 ? ` (${hrs(sum((e) => num(e.pendingOvertimeHours)))} h pending)` : ""}
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="register">{register}</TabsContent>
           <TabsContent value="overtime">
-            <OvertimePanel currentUserId={user?.id} title="Overtime Approvals" />
+            <OvertimePanel currentUserId={user?.id} title="Overtime Approvals" month={selectedMonth} onMonthChange={setSelectedMonth} />
           </TabsContent>
         </Tabs>
       ) : (

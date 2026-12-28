@@ -14,8 +14,8 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
-import { isRootUser, isElevatedRoleName } from "../lib/userGuards";
-import { PERMISSION_KEYS, RBAC_ACTIONS, RBAC_MODULES } from "@workspace/permissions";
+import { isRootUser, isElevatedRoleName, isProtectedAccount } from "../lib/userGuards";
+import { PERMISSION_KEYS, RBAC_ACTIONS, RBAC_MODULES, normalizePermissionKey } from "@workspace/permissions";
 import {
   ensureRbacSeeded,
   bumpRoleUsersTokenVersion,
@@ -41,6 +41,24 @@ async function assertPermissionIdsExist(ids: string[]): Promise<void> {
   if (unique.length === 0) return;
   const found = await db.select({ id: permissionsTable.id }).from(permissionsTable).where(inArray(permissionsTable.id, unique));
   if (found.length !== unique.length) throw createError("One or more permissions do not exist", 400);
+}
+
+// Only the Super Admin hands these out.
+const ROOT_ONLY_PERMISSIONS = new Set(["settings.update", "payroll.manage", "users.manage"]);
+
+async function permissionCodes(ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const rows = await db.select({ code: permissionsTable.code }).from(permissionsTable).where(inArray(permissionsTable.id, ids));
+  return rows.map((r) => normalizePermissionKey(r.code));
+}
+
+/** A delegated admin may only pass on what they hold themselves, and never a root-only permission. */
+function assertMayGrant(req: any, codes: string[]): void {
+  const held: Set<string> = req.userPermissions ?? new Set();
+  const refused = [...new Set(codes.filter((code) => ROOT_ONLY_PERMISSIONS.has(code) || !held.has(code)))];
+  if (refused.length > 0) {
+    throw createError(`Forbidden: Only a Super Admin can grant ${refused.join(", ")}`, 403);
+  }
 }
 
 router.get("/", requirePermission("users.view"), asyncHandler(async (_req, res) => {
@@ -132,6 +150,12 @@ router.put("/:id/permissions", requirePermission("users.manage"), asyncHandler(a
   }
   for (const e of entries) assertValidScope(e?.scope);
   await assertPermissionIdsExist(entries.map((e) => e?.permissionId));
+  if (actorRole !== "SUPER_ADMIN") {
+    const current = await db.select({ id: rolePermissionsTable.permissionId }).from(rolePermissionsTable).where(eq(rolePermissionsTable.roleId, roleId));
+    const already = new Set(current.map((r) => r.id));
+    assertMayGrant(req, await permissionCodes(entries.map((e) => e.permissionId).filter((id) => !already.has(id))));
+  }
+  const codes = await permissionCodes(entries.map((e) => e.permissionId));
 
   await db.transaction(async (tx) => {
     await tx.delete(rolePermissionsTable).where(eq(rolePermissionsTable.roleId, roleId));
@@ -154,7 +178,7 @@ router.put("/:id/permissions", requirePermission("users.manage"), asyncHandler(a
     targetName: `Role:${roleId}`,
     action: "ROLE_PERMISSIONS_UPDATED",
     reason: "Permission matrix updated",
-    details: { roleId, permissionCount: entries.length },
+    details: { roleId, permissionCount: entries.length, permissions: codes },
   });
 
   return res.json({ success: true, roleId, permissionCount: entries.length });
@@ -189,12 +213,15 @@ router.put("/users/:userId", requirePermission("users.manage"), asyncHandler(asy
     throw createError("Forbidden: Only Owner / Super Admin can assign roles and permission overrides", 403);
   }
   const [targetUser] = await db
-    .select({ id: usersTable.id, systemRole: usersTable.systemRole, role: usersTable.role })
+    .select({ id: usersTable.id, systemRole: usersTable.systemRole, role: usersTable.role, isDelegatedAdmin: usersTable.isDelegatedAdmin })
     .from(usersTable)
     .where(and(eq(usersTable.id, targetUserId), isNull(usersTable.deletedAt)));
   if (!targetUser) throw createError("User not found", 404);
   if (isRootUser(targetUser) && !actorIsRoot) {
     throw createError("Forbidden: Only a Super Admin can modify a Super Admin account", 403);
+  }
+  if (!actorIsRoot && isProtectedAccount(targetUser)) {
+    throw createError("Forbidden: Only a Super Admin can change the access of an administrator account", 403);
   }
 
   const roleIds: string[] = Array.isArray(req.body?.roleIds) ? req.body.roleIds : [];
@@ -217,10 +244,25 @@ router.put("/users/:userId", requirePermission("users.manage"), asyncHandler(asy
       if (foundRoles.some((r) => !already.has(r.id) && isElevatedRoleName(r.name))) {
         throw createError("Forbidden: Only a Super Admin can assign a manager-level role", 403);
       }
+      const added = uniqueRoleIds.filter((id) => !already.has(id));
+      if (added.length > 0) {
+        const rows = await db.select({ id: rolePermissionsTable.permissionId }).from(rolePermissionsTable).where(inArray(rolePermissionsTable.roleId, added));
+        assertMayGrant(req, await permissionCodes(rows.map((r) => r.id)));
+      }
     }
   }
   for (const ov of overrides) assertValidScope(ov?.scope);
   await assertPermissionIdsExist(overrides.map((ov) => ov?.permissionId));
+  const allowIds = overrides.filter((ov) => ov.effect !== "DENY").map((ov) => ov.permissionId);
+  if (!actorIsRoot) {
+    const current = await db
+      .select({ id: userPermissionOverridesTable.permissionId, effect: userPermissionOverridesTable.effect })
+      .from(userPermissionOverridesTable)
+      .where(eq(userPermissionOverridesTable.userId, targetUserId));
+    const already = new Set(current.filter((o) => o.effect !== "DENY").map((o) => o.id));
+    assertMayGrant(req, await permissionCodes(allowIds.filter((id) => !already.has(id))));
+  }
+  const allowed = await permissionCodes(allowIds);
 
   await db.transaction(async (tx) => {
     await tx.delete(userRolesTable).where(eq(userRolesTable.userId, targetUserId));
@@ -250,7 +292,7 @@ router.put("/users/:userId", requirePermission("users.manage"), asyncHandler(asy
     targetId: targetUserId,
     action: "USER_RBAC_UPDATED",
     reason: "User roles / permission overrides updated",
-    details: { roleIds, overridesCount: overrides.length },
+    details: { roleIds, overridesCount: overrides.length, allowedPermissions: allowed },
   });
 
   return res.json({ success: true, userId: targetUserId, roleIds, overridesCount: overrides.length });

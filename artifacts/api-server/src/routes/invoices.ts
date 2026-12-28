@@ -8,7 +8,7 @@ import {
   employeeExpensesTable,
   agencySettings,
 } from "@workspace/db/schema";
-import { eq, desc, sql, and, isNull } from "drizzle-orm";
+import { eq, desc, sql, and, inArray, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/validation";
@@ -65,6 +65,9 @@ const WRITABLE_FIELDS = [
 const LOCKED_WHEN_ISSUED = ["clientId", "invoiceType", "invoiceDate", "currency", "discount", "discountType", "clientGstin", "placeOfSupply", "clientState"] as const;
 /** Still editable on an issued invoice. */
 const EDITABLE_WHEN_ISSUED = ["dueDate", "notes", "termsAndConditions", "signatureUrl", "logoUrl", "bankDetails", "shippingAddress", "billingAddress", "clientPhone", "clientEmail", "clientPan", "clientCity", "clientPostalCode"] as const;
+
+/** What an invoice copies from its client. */
+const CLIENT_DETAIL_FIELDS = ["clientGstin", "clientPhone", "clientEmail", "clientPan", "clientCity", "clientPostalCode", "clientState", "billingAddress", "shippingAddress"] as const;
 
 const kindOf = (invoiceType: string | null | undefined): DocKind => (invoiceType === "PROFORMA" ? "PROFORMA" : "INVOICE");
 
@@ -293,21 +296,22 @@ router.get("/financial-summary", requirePermission("invoices.view"), asyncHandle
   let paidCount = 0;
   let invoiceCount = 0;
   for (const r of (result.rows ?? []) as Array<{ status: string; due_date: string | null; total: any; paid: any }>) {
-    invoiceCount += 1;
     const total = toMoney(r.total);
     const paid = toMoney(r.paid);
-    if (r.status === "CANCELLED") continue;
+    if (r.status === "CANCELLED" || r.status === "DRAFT") continue;
+    invoiceCount += 1;
     if (r.status === "PAID") paidCount += 1;
-    if (r.status === "DRAFT") continue;
     billed.push(total);
     revenue.push(paid);
     const balance = round2(Math.max(0, total - paid));
     if (balance <= 0) continue;
     const isOverdue = r.status === "OVERDUE" || (r.due_date != null && String(r.due_date).slice(0, 10) < today);
-    (isOverdue ? overdue : outstanding).push(balance);
+    outstanding.push(balance);
+    if (isOverdue) overdue.push(balance);
   }
   return res.json({
     // Billed = totals of issued, non-cancelled tax invoices. Collected = money actually received (payments + TDS).
+    // Outstanding = every unpaid balance, as on the dashboard; overdue = the part of it that is past its due date.
     // totalRevenue keeps its old meaning (collected) for existing readers; new code should read totalCollected.
     totalBilled: sumMoney(billed),
     totalCollected: sumMoney(revenue),
@@ -457,7 +461,7 @@ router.post("/generate-retainers", requirePermission("invoices.create"), asyncHa
     // Already billed for this period (new rows carry retainer_period; older ones are matched by their notes).
     const existing = await db.execute(sql`
       SELECT 1 FROM invoices
-      WHERE client_id = ${client.id} AND deleted_at IS NULL
+      WHERE client_id = ${client.id} AND deleted_at IS NULL AND status IS DISTINCT FROM 'CANCELLED'
         AND (retainer_period = ${period}
              OR (retainer_period IS NULL AND notes LIKE 'Monthly Retainer billing for%' AND left(COALESCE(invoice_date, ''), 7) = ${period}))
       LIMIT 1`);
@@ -465,13 +469,20 @@ router.post("/generate-retainers", requirePermission("invoices.create"), asyncHa
 
     try {
       const row = await db.transaction(async (tx) => {
+        // A cancelled invoice keeps no claim on the month: the unique (client, period) key would block the new one.
+        await tx.update(invoicesTable)
+          .set({ retainerPeriod: null })
+          .where(and(eq(invoicesTable.clientId, client.id), eq(invoicesTable.retainerPeriod, period), eq(invoicesTable.status, "CANCELLED")));
+
         const unbilled = await tx
           .select()
           .from(employeeExpensesTable)
           .where(and(
             eq(employeeExpensesTable.clientId, client.id),
             eq(employeeExpensesTable.reimbursable, true),
-            eq(employeeExpensesTable.status, "APPROVED"),
+            // Charging the client does not depend on whether the employee has been paid back yet.
+            inArray(employeeExpensesTable.status, ["APPROVED", "REIMBURSED"]),
+            isNull(employeeExpensesTable.billedInvoiceId),
             isNull(employeeExpensesTable.deletedAt),
           ))
           .for("update");
@@ -508,7 +519,7 @@ router.post("/generate-retainers", requirePermission("invoices.create"), asyncHa
           .returning();
         await tx.insert(invoiceItemsTable).values(childRows(totals, "invoiceId", inv.id, userId) as any);
         for (const exp of unbilled) {
-          await tx.update(employeeExpensesTable).set({ status: "REIMBURSED", reimbursedAt: new Date(), updatedAt: new Date() }).where(eq(employeeExpensesTable.id, exp.id));
+          await tx.update(employeeExpensesTable).set({ billedInvoiceId: inv.id, updatedAt: new Date() }).where(eq(employeeExpensesTable.id, exp.id));
         }
         return inv;
       });
@@ -541,6 +552,20 @@ router.post("/:id/convert-to-tax-invoice", requirePermission("invoices.edit"), a
     if (existingInv.status === "CANCELLED") throw createError("A cancelled proforma cannot be converted", 409, "INVOICE_CANCELLED");
 
     const date = todayIST();
+    // A draft proforma becomes an issued tax invoice here, so it must pass the same checks as issuing one.
+    const isDraft = existingInv.status === "DRAFT" || !existingInv.status;
+    if (isDraft) {
+      const client = await loadClient(existingInv.clientId);
+      const items = Array.isArray(existingInv.lineItems) ? (existingInv.lineItems as any[]) : [];
+      assertIssuable(existingInv, await totalsFor(existingInv, items, client, existingInv.gstType));
+    }
+    // A due date before the new invoice date keeps its payment term, counted from today.
+    let dueDate = existingInv.dueDate;
+    if (dueDate && String(dueDate).slice(0, 10) < date) {
+      const day = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`);
+      const term = existingInv.invoiceDate ? Math.max(0, day(String(dueDate)) - day(String(existingInv.invoiceDate))) : 0;
+      dueDate = new Date(day(date) + term).toISOString().slice(0, 10);
+    }
     const alloc = await allocateDocumentNumber(tx, { kind: "INVOICE", date });
     const [row] = await tx
       .update(invoicesTable)
@@ -550,8 +575,9 @@ router.post("/:id/convert-to-tax-invoice", requirePermission("invoices.edit"), a
         number: alloc.number,
         financialYear: alloc.financialYear,
         invoiceDate: date,
+        dueDate,
         proformaConvertedAt: new Date(),
-        status: existingInv.status === "DRAFT" || !existingInv.status ? "SENT" : existingInv.status,
+        status: isDraft ? "SENT" : existingInv.status,
         updatedAt: new Date(),
         updatedBy: (req as any).userId,
       })
@@ -590,6 +616,15 @@ router.patch("/:id", requirePermission("invoices.edit"), validateBody(UpdateInvo
 
     const existingItems = Array.isArray(existing.lineItems) ? (existing.lineItems as any[]) : [];
     const items = incomingItems ?? existingItems;
+    if (!issued) {
+      // Another client: drop the previous client's details that were not sent again.
+      const clientChanged = fields.clientId !== undefined && fields.clientId !== existing.clientId;
+      if (clientChanged) for (const key of CLIENT_DETAIL_FIELDS) if (!(key in fields)) fields[key] = null;
+      // The place of supply follows the state (or client) being saved, unless the caller names one itself.
+      if (fields.placeOfSupply === undefined && fields.clientState !== undefined) {
+        fields.placeOfSupply = fields.clientState ?? (await loadClient(fields.clientId ?? existing.clientId))?.state ?? null;
+      }
+    }
     const merged: Record<string, any> = {
       clientId: existing.clientId,
       invoiceType: existing.invoiceType,
@@ -672,6 +707,11 @@ router.patch("/:id", requirePermission("invoices.edit"), validateBody(UpdateInvo
   return res.json({ ...result, warnings: await warningsFor(result as any, resultClient) });
 }));
 
+/** Expenses charged on an invoice that is cancelled or deleted can be charged again. */
+async function releaseBilledExpenses(tx: any, invoiceId: string) {
+  await tx.update(employeeExpensesTable).set({ billedInvoiceId: null, updatedAt: new Date() }).where(eq(employeeExpensesTable.billedInvoiceId, invoiceId));
+}
+
 // Cancel an invoice (issued invoices are cancelled, never deleted). A reason is required.
 router.post("/:id/cancel", requirePermission("invoices.edit"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
@@ -692,6 +732,7 @@ router.post("/:id/cancel", requirePermission("invoices.edit"), asyncHandler(asyn
       .set({ status: "CANCELLED", cancelledAt: new Date(), cancelReason: reason, cancelledBy: (req as any).userId, updatedAt: new Date(), updatedBy: (req as any).userId })
       .where(eq(invoicesTable.id, id))
       .returning();
+    await releaseBilledExpenses(tx, id);
     return updated;
   });
   logger.info({ invoiceId: id, userId: (req as any).userId }, "Invoice cancelled");
@@ -709,6 +750,7 @@ router.delete("/:id", requirePermission("invoices.delete"), asyncHandler(async (
       throw createError("An issued invoice cannot be deleted. Cancel it (with a reason) instead.", 409, "INVOICE_ISSUED");
     }
     await tx.update(invoicesTable).set({ deletedAt: new Date(), deletedBy: (req as any).userId, updatedAt: new Date() }).where(eq(invoicesTable.id, id));
+    await releaseBilledExpenses(tx, id);
   });
   return res.status(204).send();
 }));

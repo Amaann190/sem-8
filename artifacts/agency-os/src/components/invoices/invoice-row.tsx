@@ -5,12 +5,14 @@ import { cn, formatDateOnly } from "@/lib/utils";
 import { Trash2, Download, Clock, CheckCircle, ArrowRight, Sheet, Ban } from "lucide-react";
 import { formatINR } from "@/lib/money";
 import type { Invoice } from "@workspace/api-client-react";
-import { STATUS_CONFIG, cancelBlockedReason } from "./invoice-helpers";
+import { STATUS_CONFIG, cancelBlockedReason, overdueDays } from "./invoice-helpers";
 import { clickableRow } from "@/lib/a11y";
 
 export interface InvoiceRowProps {
   inv: Invoice;
   converting: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
   onOpen: (inv: Invoice) => void;
   onStatus: (inv: Invoice, status: string) => void;
   onConvert: (inv: Invoice) => void;
@@ -22,25 +24,26 @@ export interface InvoiceRowProps {
 }
 
 export function isInvoiceDelayed(inv: Invoice): boolean {
-  return inv.status !== "CANCELLED" && (inv.paymentStatus === "DELAYED_PAYMENT" || inv.status === "OVERDUE" || Number(inv.delayedDays) > 0);
+  return inv.status !== "CANCELLED" && (inv.paymentStatus === "DELAYED_PAYMENT" || inv.status === "OVERDUE" || Number(inv.delayedDays) > 0 || overdueDays(inv) > 0);
 }
 
-export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPayment, onExcel, onPdf, onCancel, onDelete }: InvoiceRowProps) {
+export function InvoiceRow({ inv, converting, canEdit, canDelete, onOpen, onStatus, onConvert, onPayment, onExcel, onPdf, onCancel, onDelete }: InvoiceRowProps) {
   const sc = STATUS_CONFIG[inv.status ?? "DRAFT"] ?? STATUS_CONFIG.DRAFT;
   const isProforma = inv.invoiceType === "PROFORMA";
   const isCancelled = inv.status === "CANCELLED";
   const isDraft = (inv.status ?? "DRAFT") === "DRAFT";
   const isIssued = !isDraft && !isCancelled;
   const isDelayed = isInvoiceDelayed(inv);
+  const daysOverdue = overdueDays(inv);
   const hasPaidInfo = inv.paidAmount !== undefined && inv.paidAmount !== null;
   const paidAmount = Number(inv.paidAmount) || 0;
   const balanceDue = inv.balanceDue !== undefined && inv.balanceDue !== null
     ? Number(inv.balanceDue) || 0
     : Math.max(0, (Number(inv.total) || 0) - paidAmount);
-  const blocked = isIssued ? cancelBlockedReason(inv) : null;
+  const blocked = isIssued && canEdit ? cancelBlockedReason(inv) : null;
 
   return (
-    <tr className={cn("hover:bg-muted/20 transition-colors cursor-pointer", isCancelled && "opacity-70")} {...clickableRow(() => onOpen(inv))}>
+    <tr className={cn("hover:bg-muted/20 transition-colors", canEdit && "cursor-pointer", isCancelled && "opacity-70")} {...(canEdit ? clickableRow(() => onOpen(inv)) : {})}>
       <td className="px-4 py-3 font-medium font-mono text-xs whitespace-nowrap">
         {inv.number}
         {inv.originalProformaNumber && (
@@ -63,7 +66,7 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
       <td className="px-4 py-3 text-muted-foreground text-xs whitespace-nowrap">{formatDateOnly(inv.dueDate, "dd MMM yy")}</td>
       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
         <div className="flex flex-col gap-1 items-start">
-          {isDraft || inv.status === "SENT" || inv.status === "VIEWED" || inv.status === "OVERDUE" ? (
+          {canEdit && (isDraft || inv.status === "SENT" || inv.status === "VIEWED" || inv.status === "OVERDUE") ? (
             <Select value={inv.status ?? "DRAFT"} onValueChange={(v) => { if (v && v !== inv.status) onStatus(inv, v); }}>
               <SelectTrigger aria-label="Invoice status" className="h-7 text-xs w-28 border-0 bg-transparent p-0 shadow-none focus:ring-0">
                 <Badge variant={sc.variant} className={cn("text-xs cursor-pointer", sc.className)}>{sc.label}</Badge>
@@ -86,7 +89,7 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
           {isDelayed && (
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded dark:bg-rose-500/15 dark:text-rose-300">
               <Clock className="h-3 w-3" />
-              {inv.delayedDays ? `Delayed ${inv.delayedDays}d` : "Payment Overdue"}
+              {inv.delayedDays ? `Delayed ${inv.delayedDays}d` : daysOverdue ? `Overdue ${daysOverdue}d` : "Payment Overdue"}
             </span>
           )}
           {inv.paymentStatus === "PAID" && (
@@ -114,7 +117,7 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
       </td>
       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-1 justify-end">
-          {isProforma && (
+          {isProforma && canEdit && !isCancelled && (
             <Button
               size="sm"
               variant="outline"
@@ -127,7 +130,7 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
             </Button>
           )}
           {isIssued && (
-            <Button size="sm" variant="ghost" className="h-7 text-xs text-slate-600 dark:text-slate-300 hover:text-foreground" title="Record Payment & Delay Details" onClick={() => onPayment(inv)}>
+            <Button size="sm" variant="ghost" className="h-7 text-xs text-slate-600 dark:text-slate-300 hover:text-foreground" title="Payments, TDS and delay details" onClick={() => onPayment(inv)}>
               Payment
             </Button>
           )}
@@ -150,13 +153,13 @@ export function InvoiceRow({ inv, converting, onOpen, onStatus, onConvert, onPay
               title="An invoice with payments cannot be cancelled. Reverse its payments first, then cancel it.">
               <Ban className="h-3.5 w-3.5" /> {blocked}
             </span>
-          ) : isIssued && (
+          ) : isIssued && canEdit && (
             <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-rose-700 dark:text-rose-400 hover:text-rose-700 hover:bg-rose-50"
               title="Cancel this issued invoice (reason required)" onClick={() => onCancel(inv)}>
               <Ban className="h-3.5 w-3.5" /> Cancel
             </Button>
           )}
-          {isDraft && (
+          {isDraft && canDelete && (
             <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" title="Delete draft" aria-label="Delete draft" onClick={() => onDelete(inv)}>
               <Trash2 className="h-3.5 w-3.5" />
             </Button>

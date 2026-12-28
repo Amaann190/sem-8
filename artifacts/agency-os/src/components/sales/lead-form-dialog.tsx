@@ -36,7 +36,7 @@ export function LeadFormDialog({
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit((values) => onSubmit(values, lead?.id ?? null))} className="mt-2">
-          <LeadFormFields register={register} control={control} setValue={setValue} errors={errors} isEdit={isEdit} />
+          <LeadFormFields register={register} control={control} setValue={setValue} errors={errors} isEdit={isEdit} stageLocked={!!lead?.convertedClientId && lead.stage === "WON"} />
           <DialogFooter className="mt-4">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" disabled={saving} data-testid="save-lead-btn">

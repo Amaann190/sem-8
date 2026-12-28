@@ -79,7 +79,7 @@ export function ConvertLeadDialog({ lead, onClose }: { lead: Lead | null; onClos
                 Contact: {lead.contactName || "Direct"} • {lead.email || "No email"}
               </p>
               <p className="text-emerald-700 dark:text-emerald-400 mt-1">
-                1-Click Automation: Auto-creates Client profile, Project workspace, and 8-12 standard agency SOP onboarding tasks.
+                1-Click Automation: Auto-creates Client profile, Project workspace, and 7-8 standard agency SOP onboarding tasks.
               </p>
             </div>
 
@@ -100,9 +100,9 @@ export function ConvertLeadDialog({ lead, onClose }: { lead: Lead | null; onClos
                 <Label htmlFor="convert-template">Project Template</Label>
                 <select id="convert-template" className={SELECT_CLASS} value={template} onChange={(e) => setTemplate(e.target.value)}>
                   <option value="SOCIAL_MEDIA">Social Media & Content (8 Tasks)</option>
-                  <option value="PERFORMANCE_ADS">Performance Ads & Funnel (6 Tasks)</option>
-                  <option value="WEBSITE">Website & Tech Build (10 Tasks)</option>
-                  <option value="BRANDING">Branding & Identity (8 Tasks)</option>
+                  <option value="PERFORMANCE_ADS">Performance Ads & Funnel (7 Tasks)</option>
+                  <option value="WEBSITE">Website & Tech Build (8 Tasks)</option>
+                  <option value="BRANDING">Branding & Identity (7 Tasks)</option>
                 </select>
               </div>
             </div>
@@ -110,7 +110,7 @@ export function ConvertLeadDialog({ lead, onClose }: { lead: Lead | null; onClos
             <div className="space-y-1.5">
               <Label htmlFor="convert-doc">Initial Finance Document</Label>
               <select id="convert-doc" className={SELECT_CLASS} value={doc} onChange={(e) => setDoc(e.target.value)}>
-                <option value="INVOICE">Generate First Month Proforma Invoice</option>
+                <option value="INVOICE">Generate First Month Proforma Invoice (Draft)</option>
                 <option value="QUOTATION">Generate Proposal Quotation</option>
                 <option value="NONE">Do Not Generate Document Yet</option>
               </select>

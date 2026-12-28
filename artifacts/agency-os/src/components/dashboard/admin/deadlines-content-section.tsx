@@ -30,7 +30,7 @@ export function DeadlinesAndContentSection({
       <Card className="xl:col-span-2 bg-card">
         <CardHeader className="pb-3 flex flex-row items-center justify-between">
           <CardTitle className="text-base flex items-center gap-2">
-            <Clock className="h-4 w-4 text-primary" /> Upcoming Deadlines & Leave Schedules
+            <Clock className="h-4 w-4 text-primary" /> Upcoming Deadlines
           </CardTitle>
           <span className="text-xs text-muted-foreground">Chronological priorities</span>
         </CardHeader>
@@ -39,7 +39,7 @@ export function DeadlinesAndContentSection({
             <div className="flex flex-col items-center justify-center py-10 text-muted-foreground border border-dashed border-border rounded-xl bg-card/10">
               <Clock className="h-8 w-8 mb-2 opacity-30" />
               <p className="text-sm font-medium">All quiet this month</p>
-              <p className="text-xs opacity-75 mt-0.5">No upcoming deadlines or employee leaves scheduled</p>
+              <p className="text-xs opacity-75 mt-0.5">No upcoming deadlines</p>
             </div>
           ) : (
             <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1">

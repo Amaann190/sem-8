@@ -146,7 +146,7 @@ export default function DashboardPage() {
         <StatCard
           label="Quotation Value"
           value={formatINR(stats.quotationValue ?? 0)}
-          subtext="Total potential values waiting for client approval"
+          subtext="Sent quotations waiting for client approval"
           accentColor="border-l-indigo-500"
           icon={<FileCheck className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />}
         />

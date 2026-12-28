@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiJson } from "@/lib/api-fetch";
 import { WORK_REPORTS_KEY } from "@/components/reports/use-work-reports";
 import type { WorkReport } from "@/components/reports/report-types";
+import type { ActivityEntry } from "../dashboard-types";
 
 export interface TodayAttendance {
   checkedIn?: boolean;
@@ -29,7 +30,7 @@ export interface FinanceSummary {
  */
 export function useEmployeeDashboardData(
   userId: string | undefined,
-  access: { invoices: boolean; quotations: boolean; purchaseOrders: boolean },
+  access: { tasks: boolean; invoices: boolean; quotations: boolean; purchaseOrders: boolean },
 ) {
   const qc = useQueryClient();
   // The notifications bell is the one notification poller; it broadcasts each fresh list and this card reuses it.
@@ -69,6 +70,12 @@ export function useEmployeeDashboardData(
     enabled: !!userId,
   });
 
+  const recentActivity = useQuery<ActivityEntry[]>({
+    queryKey: ["/api/dashboard/recent-activity", userId],
+    queryFn: () => apiJson<ActivityEntry[]>("/api/dashboard/recent-activity"),
+    enabled: !!userId && access.tasks,
+  });
+
   const unreadNotifications = useQuery<{ unreadCount?: number }>({
     queryKey: ["/api/notifications", "unread-count"],
     queryFn: () => apiJson<{ unreadCount?: number }>("/api/notifications?limit=1"),
@@ -92,5 +99,5 @@ export function useEmployeeDashboardData(
     enabled: access.quotations,
   });
 
-  return { attendanceToday, myWorkReports, myLeaves, unreadNotifications, financeSummary, purchaseOrders, quotations };
+  return { attendanceToday, myWorkReports, myLeaves, recentActivity, unreadNotifications, financeSummary, purchaseOrders, quotations };
 }

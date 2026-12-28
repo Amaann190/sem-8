@@ -102,6 +102,9 @@ function publicUser(user: {
   systemRole: string;
   allowedModules: unknown;
   mustChangePassword?: boolean | null;
+  isDelegatedAdmin?: boolean | null;
+  portalMode?: string | null;
+  viewAllClients?: boolean | null;
 }) {
   return {
     id: user.id,
@@ -111,6 +114,10 @@ function publicUser(user: {
     systemRole: user.systemRole,
     allowedModules: parseAllowedModules(user.allowedModules),
     mustChangePassword: Boolean(user.mustChangePassword),
+    // The web app picks the portal and the manager buttons from these.
+    isDelegatedAdmin: Boolean(user.isDelegatedAdmin),
+    portalMode: user.portalMode || "MODE_1",
+    viewAllClients: Boolean(user.viewAllClients),
   };
 }
 
@@ -135,6 +142,9 @@ router.post("/auth/login", validateBody(LoginBody, "Email and password are requi
       password: usersTable.password,
       tokenVersion: usersTable.tokenVersion,
       mustChangePassword: usersTable.mustChangePassword,
+      isDelegatedAdmin: usersTable.isDelegatedAdmin,
+      portalMode: usersTable.portalMode,
+      viewAllClients: usersTable.viewAllClients,
     })
     .from(usersTable)
     .where(and(eq(sql`lower(${usersTable.email})`, cleanEmail), isNull(usersTable.deletedAt)));
@@ -182,6 +192,9 @@ router.get("/auth/me", requireAuth, asyncHandler(async (req, res) => {
       allowedModules: usersTable.allowedModules,
       isActive: usersTable.isActive,
       mustChangePassword: usersTable.mustChangePassword,
+      isDelegatedAdmin: usersTable.isDelegatedAdmin,
+      portalMode: usersTable.portalMode,
+      viewAllClients: usersTable.viewAllClients,
     })
     .from(usersTable)
     .where(and(eq(usersTable.id, userId), isNull(usersTable.deletedAt)));
@@ -232,6 +245,9 @@ router.post("/auth/refresh", asyncHandler(async (req, res) => {
         isActive: usersTable.isActive,
         tokenVersion: usersTable.tokenVersion,
         mustChangePassword: usersTable.mustChangePassword,
+        isDelegatedAdmin: usersTable.isDelegatedAdmin,
+        portalMode: usersTable.portalMode,
+        viewAllClients: usersTable.viewAllClients,
         refreshSessions: usersTable.refreshSessions,
       })
       .from(usersTable)

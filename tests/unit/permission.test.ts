@@ -66,8 +66,10 @@ describe("Permission Helpers Unit Tests", () => {
       expect(web).toEqual(expect.arrayContaining(server));
       for (const core of CORE_EMPLOYEE_MODULES) expect(server).toContain(core);
     }
-    // a role fallback applies only when nothing is configured and never removes the server's modules
-    expect(getUserModules([], "DESIGNER")).toEqual(expect.arrayContaining(["dashboard", "content", "time", "tasks", "attendance", "leaves"]));
-    expect(getUserModules(["clients"], "DESIGNER")).not.toContain("content");
+    // the role fallback is for manager-class roles (the server gives them those permissions), only when nothing is configured
+    expect(getUserModules([], "MANAGER")).toEqual(expect.arrayContaining(["dashboard", "content", "time", "tasks", "attendance", "leaves"]));
+    expect(getUserModules(["clients"], "MANAGER")).not.toContain("content");
+    // any other role gets what the server gives it: the employee defaults
+    expect(getUserModules([], "DESIGNER").sort()).toEqual(getUserModules([]).sort());
   });
 });

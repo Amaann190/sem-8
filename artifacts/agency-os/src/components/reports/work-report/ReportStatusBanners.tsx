@@ -6,6 +6,7 @@ import type { WorkReport } from "../report-types";
 export function ReportStatusBanners({
   report,
   isManager,
+  isOwner,
   markingUnderReview,
   reviewingReopen,
   onMarkUnderReview,
@@ -14,6 +15,7 @@ export function ReportStatusBanners({
 }: {
   report: WorkReport;
   isManager: boolean;
+  isOwner: boolean;
   markingUnderReview: boolean;
   reviewingReopen: boolean;
   onMarkUnderReview: () => void;
@@ -70,7 +72,7 @@ export function ReportStatusBanners({
             <CheckCircle2 className="h-5 w-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
             <span>This report has been formally approved by Management.</span>
           </div>
-          {!isManager && !report.reopenRequested && (
+          {isOwner && !report.reopenRequested && (
             <Button
               size="sm"
               variant="outline"
@@ -83,7 +85,7 @@ export function ReportStatusBanners({
         </div>
       )}
 
-      {report.reopenRequested && isManager && (
+      {report.reopenRequested && isManager && !isOwner && (
         <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs md:text-sm space-y-3 shadow-xs">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-amber-700 dark:text-amber-400 shrink-0" />

@@ -68,6 +68,13 @@ describe("permission registry", () => {
     expect(web.hasModuleAccess(["finance"], "expenses")).toBe(true);
     expect(web.hasExplicitModuleAccess(["team"], "users")).toBe(true);
     expect(web.hasModuleAccess([], "tasks", "DESIGNER")).toBe(true);
+    // A role name grants a non-manager nothing on the server, so the menu must not promise it.
+    expect(web.hasModuleAccess([], "content", "DESIGNER")).toBe(false);
+    expect(web.hasModuleAccess([], "sales", "SALES_EXECUTIVE")).toBe(false);
+    expect(web.hasModuleAccess([], "content", "MANAGER")).toBe(true);
+    // Finance covers its parts; one part covers neither the others nor "finance".
+    expect(web.hasModuleAccess(["invoices"], "quotations")).toBe(false);
+    expect(web.hasModuleAccess(["invoices"], "finance")).toBe(false);
     expect(web.hasModuleAccess([], "finance", "DESIGNER")).toBe(false);
     expect(web.hasModuleAccess([], "finance", "SUPER_ADMIN")).toBe(true);
   });

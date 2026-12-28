@@ -139,13 +139,11 @@ export function RevenueAndOperationsSection({
             <div className="flex h-2.5 rounded-full overflow-hidden bg-muted">
               <div style={{ width: `${((stats.purchaseOrderAnalytics?.completed ?? 0) / (stats.purchaseOrderAnalytics?.total || 1)) * 100}%` }} className="bg-emerald-500" title="Completed" />
               <div style={{ width: `${((stats.purchaseOrderAnalytics?.approved ?? 0) / (stats.purchaseOrderAnalytics?.total || 1)) * 100}%` }} className="bg-amber-500" title="Approved" />
-              <div style={{ width: `${((stats.purchaseOrderAnalytics?.ordered ?? 0) / (stats.purchaseOrderAnalytics?.total || 1)) * 100}%` }} className="bg-violet-500" title="Ordered" />
               <div style={{ width: `${((stats.purchaseOrderAnalytics?.pending ?? 0) / (stats.purchaseOrderAnalytics?.total || 1)) * 100}%` }} className="bg-slate-400" title="Pending" />
             </div>
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground pt-0.5">
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Completed: {stats.purchaseOrderAnalytics?.completed ?? 0}</span>
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> Approved: {stats.purchaseOrderAnalytics?.approved ?? 0}</span>
-              <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-violet-500" /> Ordered: {stats.purchaseOrderAnalytics?.ordered ?? 0}</span>
               <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-slate-400" /> Pending: {stats.purchaseOrderAnalytics?.pending ?? 0}</span>
             </div>
           </div>

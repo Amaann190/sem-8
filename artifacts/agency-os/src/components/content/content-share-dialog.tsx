@@ -32,7 +32,7 @@ interface ContentShareDialogProps {
   clientsLoading: boolean;
   clientName: string;
   existingShares: ShareRow[] | undefined;
-  shareMutation: { mutate: (vars: { data: { clientId: string; label: string; expiresAt?: string } }) => void; isPending: boolean };
+  shareMutation: { mutate: (vars: { data: { clientId: string; label?: string; expiresAt?: string } }) => void; isPending: boolean };
   refetchShares: () => void;
 }
 
@@ -54,26 +54,22 @@ export function ContentShareDialog({
   const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
   const [isRegeneratingShareId, setIsRegeneratingShareId] = useState<string | null>(null);
 
+  // The server keeps a working link: asking again only updates its label or expiry. A revoked one gets a new token.
+  const hasActiveLink = Boolean(existingShares?.some((s) => !(s.isRevoked === true || s.isRevoked === "true")));
+
   const handleGenerateShare = async () => {
     if (!clientId) {
       toast.error("Choose a client first");
       return;
     }
     if (shareMutation.isPending) return;
-    if (existingShares && existingShares.length > 0) {
-      const ok = await confirmAction({
-        title: "Replace the existing share link?",
-        description: "Generating a link rotates this client's secure token, so a link you already sent stops working.",
-        confirmLabel: "Generate new link",
-        destructive: false,
-      });
-      if (!ok) return;
-    }
+    const label = shareFormLabel.trim();
     shareMutation.mutate({
       data: {
         clientId,
-        label: shareFormLabel.trim() || `${clientName || "Client"} Content Calendar`,
-        expiresAt: shareFormExpiry ? shareFormExpiry : undefined,
+        label: label || (hasActiveLink ? undefined : `${clientName || "Client"} Content Calendar`),
+        // The link works through the whole of the chosen day (IST).
+        expiresAt: shareFormExpiry ? `${shareFormExpiry}T23:59:59+05:30` : undefined,
       },
     });
     setShareFormLabel("");
@@ -83,6 +79,11 @@ export function ContentShareDialog({
   const shareActions = useShareLinkActions(() => refetchShares());
 
   const handleRegenerateShare = async (shareId: string) => {
+    if (!(await confirmAction({
+      title: "Replace this share link?",
+      description: "A link you already sent to the client stops working.",
+      confirmLabel: "Replace link",
+    }))) return;
     setIsRegeneratingShareId(shareId);
     try {
       await shareActions.regenerate.mutateAsync(shareId);
@@ -164,10 +165,12 @@ export function ContentShareDialog({
         {/* New Share Form */}
         <div className="bg-slate-50 dark:bg-slate-900/80 border border-border rounded-xl p-3.5 sm:p-4 space-y-3.5 w-full min-w-0 overflow-hidden">
           <h3 className="text-xs sm:text-sm font-semibold flex items-center gap-1.5 text-foreground">
-            <Plus className="h-4 w-4 text-primary shrink-0" /> Generate Secure Link
+            <Plus className="h-4 w-4 text-primary shrink-0" /> {hasActiveLink ? "Update Link Label / Expiry" : "Generate Secure Link"}
           </h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Note: Generating a link updates the existing secure token for this client so only 1 active link exists at any time.
+            {hasActiveLink
+              ? "This client has one active link, and it keeps working when you change its label or expiry. Use Regen below to replace it."
+              : "Each client has one link at a time."}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
             <div className="space-y-1.5 min-w-0 w-full">
@@ -191,11 +194,11 @@ export function ContentShareDialog({
           </div>
           <Button
             onClick={handleGenerateShare}
-            disabled={shareMutation.isPending || !clientId}
+            disabled={shareMutation.isPending || !clientId || (hasActiveLink && !shareFormLabel.trim() && !shareFormExpiry)}
             className="w-full sm:w-auto gap-1.5 btn-micro-anim text-xs font-semibold"
           >
             <Link2 className="h-4 w-4 shrink-0" />
-            {shareMutation.isPending ? "Generating..." : "Generate Secure Link"}
+            {shareMutation.isPending ? "Saving..." : hasActiveLink ? "Update Link" : "Generate Secure Link"}
           </Button>
         </div>
 

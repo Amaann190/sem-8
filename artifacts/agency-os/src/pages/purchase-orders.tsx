@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/App";
-import { canManageModule } from "@/lib/permissions";
+import { can } from "@/lib/finance-access";
 import {
   useCreatePurchaseOrder, useUpdatePurchaseOrder, useDeletePurchaseOrder,
   useListClients, getListPurchaseOrdersQueryKey,
@@ -16,14 +16,16 @@ import { PoListView } from "@/components/purchase-orders/po-list-view";
 import { PoDetailView } from "@/components/purchase-orders/po-detail-view";
 import { PoFormView } from "@/components/purchase-orders/po-form-view";
 import { PoReceiptDialog, type ReceiptValues } from "@/components/purchase-orders/po-receipt-dialog";
-import type { LineItem } from "@/components/purchase-orders/po-common";
+import type { LineItem, PoVendor } from "@/components/purchase-orders/po-common";
 import { usePagedList } from "@/hooks/use-paged-list";
 
 export default function PurchaseOrdersPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const confirmAction = useConfirm();
-  const [view, setView] = useState<"list" | "form" | "detail">("list");
+  // "Issue Purchase Order" on a vendor card arrives as ?vendorId=: open a new order for that vendor.
+  const [initialVendorId, setInitialVendorId] = useState(() => new URLSearchParams(window.location.search).get("vendorId") ?? "");
+  const [view, setView] = useState<"list" | "form" | "detail">(initialVendorId ? "form" : "list");
   const [selectedState, setSelected] = useState<PurchaseOrder | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -34,9 +36,10 @@ export default function PurchaseOrdersPage() {
   // table shows them 50 at a time.
   const { items: orders, isLoading, isError } = usePagedList<PurchaseOrder>("/api/purchase-orders", { all: true });
   const { data: clientData } = useListClients(undefined, {
-    query: { enabled: canManageModule(user, "clients") } as never,
+    query: { enabled: can(user, "clients.view") } as never,
   });
   const clients = clientData ?? [];
+  const { items: vendors } = usePagedList<PoVendor>("/api/vendors", { all: true });
   const { data: companyData } = useCompanySettings();
   const company = companyData ?? EMPTY_COMPANY;
 
@@ -64,6 +67,8 @@ export default function PurchaseOrdersPage() {
     try {
       const company = await ensureCompanySettings(qc);
       const vendorClient = clients.find((c) => c.id === target.clientId);
+      const vendor = vendors.find((v) => v.id === target.vendorId);
+      const party = vendor ?? vendorClient;
       const pdfData: PurchaseOrderPdfData = {
         id: target.id,
         number: target.number,
@@ -73,12 +78,12 @@ export default function PurchaseOrdersPage() {
         currency: target.currency || "INR",
         gstType: target.gstType,
 
-        vendorName: vendorClient?.companyName || target.clientName || target.vendorNameSnapshot || "—",
-        contactPerson: vendorClient?.contactPerson || undefined,
-        vendorPhone: vendorClient?.phone || undefined,
-        vendorEmail: vendorClient?.email || undefined,
-        vendorGstin: target.vendorGstin || vendorClient?.gstin,
-        vendorState: vendorClient?.state || undefined,
+        vendorName: vendor?.name || vendorClient?.companyName || target.clientName || target.vendorNameSnapshot || "—",
+        contactPerson: party?.contactPerson || undefined,
+        vendorPhone: party?.phone || undefined,
+        vendorEmail: party?.email || undefined,
+        vendorGstin: target.vendorGstin || party?.gstin,
+        vendorState: party?.state || undefined,
         vendorAddress: target.billingAddress || undefined,
 
         lineItems: (target.lineItems as unknown as LineItem[] | null) ?? [],
@@ -154,6 +159,15 @@ export default function PurchaseOrdersPage() {
     },
   });
 
+  const changeStatus = async (po: PurchaseOrder, status: string) => {
+    if (status === "CANCELLED" && !(await confirmAction({
+      title: `Cancel purchase order ${po.number ?? ""}?`,
+      description: "A cancelled order cannot be edited or reopened, and it no longer counts for input tax credit.",
+      confirmLabel: "Cancel order",
+    }))) return;
+    updateStatusMutation.mutate({ id: po.id, data: { status } });
+  };
+
   const confirmDelete = async (po: PurchaseOrder) => {
     if (deleteMutation.isPending) return;
     const ok = await confirmAction({
@@ -174,7 +188,7 @@ export default function PurchaseOrdersPage() {
           downloading={downloadingId === selected.id}
           statusPending={updateStatusMutation.isPending}
           onBack={() => setView("list")}
-          onStatus={(status) => updateStatusMutation.mutate({ id: selected.id, data: { status } })}
+          onStatus={(status) => changeStatus(selected, status)}
           onDownload={() => handleDownloadPdf(selected)}
           onEdit={() => { setEditMode(true); setView("form"); }}
           onDelete={() => confirmDelete(selected)}
@@ -191,6 +205,8 @@ export default function PurchaseOrdersPage() {
         key={editMode && selected ? selected.id : "new"}
         editing={editMode ? selected : null}
         clients={clients}
+        vendors={vendors ?? []}
+        initialVendorId={initialVendorId}
         company={company}
         saving={createMutation.isPending || updateMutation.isPending}
         onCancel={() => setView(editMode && selected ? "detail" : "list")}
@@ -212,9 +228,9 @@ export default function PurchaseOrdersPage() {
         downloadingId={downloadingId}
         statusPending={updateStatusMutation.isPending}
         onStatusFilter={setStatusFilter}
-        onNew={() => { setEditMode(false); setSelected(null); setView("form"); }}
+        onNew={() => { setInitialVendorId(""); setEditMode(false); setSelected(null); setView("form"); }}
         onOpen={(po) => { setSelected(po); setView("detail"); }}
-        onStatus={(po, status) => updateStatusMutation.mutate({ id: po.id, data: { status } })}
+        onStatus={changeStatus}
         onLogReceipt={setReceiptTargetPo}
         onDownload={handleDownloadPdf}
       />

@@ -104,6 +104,9 @@ export async function applyIdeaReview(tx: DbTx, ideaId: string, opts: ReviewOpti
   }
   assertTransition(IDEA_TRANSITIONS, idea.status as IdeaStatus, nextStatus, "idea");
 
+  // Calendar posts have no STATIC_POST / AD / OTHER type: those become a plain POST (the format keeps the idea's type).
+  const postContentType = ["STATIC_POST", "AD", "OTHER"].includes(idea.contentType) ? "POST" : idea.contentType;
+
   let linkedContentPostId = idea.linkedContentPostId;
   let linkedTaskId = idea.linkedTaskId;
 
@@ -114,8 +117,9 @@ export async function applyIdeaReview(tx: DbTx, ideaId: string, opts: ReviewOpti
       .values({
         title: idea.title,
         clientId: idea.clientId,
-        contentType: idea.contentType,
+        contentType: postContentType,
         format: idea.contentType,
+        ideaId: idea.id,
         status: "SCRIPTING",
         approvalStatus: "PENDING",
         internalApprovalStatus: "PENDING",
@@ -162,6 +166,8 @@ export async function applyIdeaReview(tx: DbTx, ideaId: string, opts: ReviewOpti
       })
       .returning();
     linkedTaskId = task.id;
+    // Without this link, assigning the post later creates a second production task.
+    await tx.update(contentPostsTable).set({ linkedTaskId: task.id }).where(eq(contentPostsTable.id, post.id));
   }
 
   const [updated] = await tx

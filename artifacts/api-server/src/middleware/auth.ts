@@ -62,8 +62,9 @@ export function canManageMeetingWorkspace(systemRole?: string | null, allowedMod
 }
 
 /**
- * Coarse access tier used by a few routes. "ADMIN" here means a Super Admin or a manager-class account when it
- * comes from `authorizePermissions`, and the Super Admin only when it comes from `requireRole("ADMIN")`.
+ * Coarse access tier used by a few routes. "ADMIN" here means a Super Admin or a manager-class account (or a
+ * delegated admin) when it comes from `authorizePermissions`, and the Super Admin only when it comes from
+ * `requireRole("ADMIN")`. Module switches never raise it: the task workspace uses `canManageTaskWorkspace`.
  */
 export type UserRole = "ADMIN" | "EMPLOYEE";
 
@@ -168,9 +169,7 @@ function authorizePermissions(
     const isManager = isManagerRole(user.systemRole) || isManagerRole(user.role) || isDelegated;
     const allowedModulesList = getEffectiveModules(user.allowedModules);
     const configuredModulesList = parseConfiguredModules(user.allowedModules);
-    const role: UserRole = isSuperAdmin || isManager || canManageTaskWorkspace(user.systemRole, configuredModulesList, user.role)
-      ? "ADMIN"
-      : "EMPLOYEE";
+    const role: UserRole = isSuperAdmin || isManager ? "ADMIN" : "EMPLOYEE";
     const basePermissions: string[] = isSuperAdmin
       ? [...SUPER_ADMIN_PERMISSIONS]
       : getModulePermissions(user.allowedModules, { includeManage: isManager });

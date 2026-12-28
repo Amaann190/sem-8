@@ -10,6 +10,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { extractClientFields } from "@/lib/utils";
 import { safeHttpUrl } from "@/lib/pdf-utils";
 import { CLIENT_CATEGORY_OPTIONS } from "./client-labels";
+import { quotaKind, type QuotaKind } from "./deliverable-quotas";
+import { GST_STATE_CODES, isValidGstin, isValidPan, stateCodeFromName } from "@/lib/money";
+
+const QUOTA_FIELDS: Array<{ kind: QuotaKind; key: "reels" | "carousels" | "stories" | "statics"; label: string }> = [
+  { kind: "REEL", key: "reels", label: "Reels / Shorts" },
+  { kind: "CAROUSEL", key: "carousels", label: "Carousels" },
+  { kind: "STORY", key: "stories", label: "Stories" },
+  { kind: "STATIC", key: "statics", label: "Static Posts" },
+];
+const NO_STATE = "NONE";
+
+function quotaTotal(client: Client, kind: QuotaKind): string {
+  const total = (client.deliverableQuotas ?? [])
+    .filter((q) => quotaKind(q.type) === kind)
+    .reduce((sum, q) => sum + (Number(q.monthlyQuota) || 0), 0);
+  return total > 0 ? String(total) : "";
+}
 
 interface FormState {
   companyName: string;
@@ -24,6 +41,17 @@ interface FormState {
   notes: string;
   websiteUrl: string;
   socialHandles: string;
+  gstin: string;
+  panNumber: string;
+  billingAddress: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  monthlyRetainer: string;
+  reels: string;
+  carousels: string;
+  stories: string;
+  statics: string;
 }
 
 function fromClient(client: Client): FormState {
@@ -41,6 +69,17 @@ function fromClient(client: Client): FormState {
     notes: parsed.notes || "",
     websiteUrl: client.websiteUrl || "",
     socialHandles: client.socialHandles || "",
+    gstin: client.gstin || "",
+    panNumber: client.panNumber || "",
+    billingAddress: client.billingAddress || "",
+    city: client.city || "",
+    state: client.state || "",
+    postalCode: client.postalCode || "",
+    monthlyRetainer: client.monthlyRetainer ? String(client.monthlyRetainer) : "",
+    reels: quotaTotal(client, "REEL"),
+    carousels: quotaTotal(client, "CAROUSEL"),
+    stories: quotaTotal(client, "STORY"),
+    statics: quotaTotal(client, "STATIC"),
   };
 }
 
@@ -65,6 +104,13 @@ export function buildClientUpdate(f: FormState): ClientUpdate {
     notes: orNull(f.notes),
     websiteUrl: orNull(f.websiteUrl),
     socialHandles: orNull(f.socialHandles),
+    gstin: orNull(f.gstin.toUpperCase()),
+    panNumber: orNull(f.panNumber.toUpperCase()),
+    billingAddress: orNull(f.billingAddress),
+    city: orNull(f.city),
+    state: orNull(f.state),
+    postalCode: orNull(f.postalCode),
+    monthlyRetainer: Number(f.monthlyRetainer) || 0,
   };
 }
 
@@ -75,6 +121,10 @@ export function validateClientForm(f: FormState): Partial<Record<keyof FormState
   if (f.email.trim() && !EMAIL_PATTERN.test(f.email.trim())) errors.email = "Enter a valid email address";
   if (!isValidPhone(f.phone)) errors.phone = PHONE_ERROR;
   if (f.websiteUrl.trim() && !safeHttpUrl(f.websiteUrl.trim())) errors.websiteUrl = "Enter a full address starting with http:// or https://";
+  if (f.gstin.trim() && !isValidGstin(f.gstin.trim().toUpperCase())) errors.gstin = "Enter a valid 15-character GSTIN";
+  if (f.panNumber.trim() && !isValidPan(f.panNumber.trim().toUpperCase())) errors.panNumber = "Enter a valid 10-character PAN";
+  if (f.postalCode.trim() && !/^\d{6}$/.test(f.postalCode.trim())) errors.postalCode = "PIN code must be 6 digits";
+  if (f.monthlyRetainer.trim() && !(Number(f.monthlyRetainer) >= 0)) errors.monthlyRetainer = "Enter an amount of 0 or more";
   return errors;
 }
 
@@ -110,8 +160,35 @@ export function EditClientDialog({
     const found = validateClientForm(form);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
-    onSave(buildClientUpdate(form));
+    const data = buildClientUpdate(form);
+    // Quotas are only rewritten when one of their numbers was changed.
+    const before = fromClient(client);
+    if (QUOTA_FIELDS.some(({ key }) => form[key] !== before[key])) {
+      data.deliverableQuotas = QUOTA_FIELDS.filter(({ key }) => Number(form[key]) > 0).map(({ kind, key, label }) => ({
+        type: kind,
+        label: client.deliverableQuotas?.find((q) => quotaKind(q.type) === kind)?.label || label,
+        monthlyQuota: Math.floor(Number(form[key])),
+      }));
+    }
+    onSave(data);
   };
+
+  const stateCode = stateCodeFromName(form.state);
+  const textField = (key: keyof FormState, label: string, placeholder = "", type = "text") => (
+    <div className="space-y-1.5">
+      <Label htmlFor={`edit-${key}`}>{label}</Label>
+      <Input
+        id={`edit-${key}`}
+        type={type}
+        value={form[key]}
+        onChange={(e) => set(key, e.target.value)}
+        placeholder={placeholder}
+        aria-invalid={!!errors[key]}
+        {...(type === "number" ? { min: 0 } : {})}
+      />
+      {errors[key] && <p className="text-xs text-destructive">{errors[key]}</p>}
+    </div>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -210,6 +287,42 @@ export function EditClientDialog({
           <div className="space-y-1.5">
             <Label htmlFor="edit-social">Social Handles</Label>
             <Input id="edit-social" value={form.socialHandles} onChange={(e) => set("socialHandles", e.target.value)} placeholder="@handle" />
+          </div>
+          <div className="space-y-3 pt-2 border-t border-border">
+            <p className="text-sm font-semibold">Billing Details</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {textField("gstin", "GSTIN", "15-character GSTIN")}
+              {textField("panNumber", "PAN", "ABCDE1234F")}
+            </div>
+            {textField("billingAddress", "Billing Address", "Street, area")}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {textField("city", "City")}
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-state">State</Label>
+                <Select
+                  value={stateCode || NO_STATE}
+                  onValueChange={(code) => set("state", code && code !== NO_STATE ? GST_STATE_CODES[code] : "")}
+                >
+                  <SelectTrigger id="edit-state"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_STATE}>Not set</SelectItem>
+                    {Object.entries(GST_STATE_CODES).map(([code, name]) => (
+                      <SelectItem key={code} value={code}>{name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {textField("postalCode", "PIN Code", "6 digits")}
+              {textField("monthlyRetainer", "Monthly Retainer (₹)", "0", "number")}
+            </div>
+          </div>
+          <div className="space-y-3 pt-2 border-t border-border">
+            <p className="text-sm font-semibold">Monthly Deliverables</p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {QUOTA_FIELDS.map(({ key, label }) => (
+                <div key={key}>{textField(key, label, "0", "number")}</div>
+              ))}
+            </div>
           </div>
           <div className="space-y-1.5 pt-2 border-t border-border">
             <Label htmlFor="edit-notes" className="font-semibold text-foreground">Notes & Directives</Label>

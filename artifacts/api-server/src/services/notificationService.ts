@@ -1,6 +1,7 @@
 import { db } from "@workspace/db";
 import { notifications, users } from "@workspace/db/schema";
-import { eq, and, sql, inArray } from "drizzle-orm";
+import { eq, and, sql, inArray, isNull } from "drizzle-orm";
+import { getModulePermissions, isManagerRole } from "@workspace/permissions";
 import { logger, notificationLogger } from "../lib/logger";
 
 export interface CreateNotificationParams {
@@ -38,6 +39,20 @@ export class NotificationService {
       logger.error({ err }, "[NotificationService] Error getting admin/manager user IDs");
       return [];
     }
+  }
+
+  /** Everyone who hears about a leave request: the usual managers, plus any other manager-class account or delegated admin that may approve leave. */
+  static async getLeaveApproverIds(): Promise<string[]> {
+    const ids = new Set(await this.getAdminAndManagerUserIds());
+    const accounts = await db
+      .select({ id: users.id, systemRole: users.systemRole, role: users.role, isDelegatedAdmin: users.isDelegatedAdmin, allowedModules: users.allowedModules })
+      .from(users)
+      .where(and(eq(users.isActive, true), isNull(users.deletedAt)));
+    for (const u of accounts) {
+      const manager = isManagerRole(u.systemRole) || isManagerRole(u.role) || Boolean(u.isDelegatedAdmin);
+      if (manager && getModulePermissions(u.allowedModules, { includeManage: true }).includes("leave.approve")) ids.add(u.id);
+    }
+    return [...ids];
   }
 
   /**

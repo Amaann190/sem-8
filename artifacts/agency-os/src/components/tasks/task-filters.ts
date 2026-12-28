@@ -34,7 +34,8 @@ export function matchesTaskFilters(
   if (filters.priority !== "ALL" && task.priority !== filters.priority) return false;
   const q = filters.query.trim().toLowerCase();
   if (!q) return true;
-  const fields = [task.title, includeAssignee ? task.assigneeName : null, task.clientName, task.projectName, task.subprojectName];
+  const people = includeAssignee ? [task.assigneeName, ...(task.coAssigneeNames ?? [])] : [];
+  const fields = [task.title, ...people, task.clientName, task.projectName, task.subprojectName];
   return fields.some((f) => typeof f === "string" && f.toLowerCase().includes(q));
 }
 

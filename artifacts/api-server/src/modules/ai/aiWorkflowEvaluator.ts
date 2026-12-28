@@ -8,7 +8,7 @@ import {
   tasksTable,
 } from "@workspace/db/schema";
 import { and, eq, gte, isNull, like, lte } from "drizzle-orm";
-import { addDays, todayIST } from "../../lib/ist";
+import { addDays, istDate, todayIST } from "../../lib/ist";
 import { logger } from "../../lib/logger";
 import { NotificationService } from "../../services/notificationService";
 import { defaultTransportSender, isValidTelegramChatId } from "../../services/dailyOpsDeliveryService";
@@ -78,7 +78,7 @@ export async function evaluateActiveWorkflowRules(): Promise<{
         (t) =>
           !["DONE", "COMPLETED", "CANCELLED"].includes(String(t.status || "")) &&
           t.dueDate &&
-          new Date(t.dueDate) < now
+          istDate(t.dueDate) < todayStr
       );
       matchedLines = overdueTasks.slice(0, 10).map((t) => `${t.title} (Status: ${t.status})`);
     }

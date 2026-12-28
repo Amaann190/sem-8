@@ -87,7 +87,7 @@ export default function WorkloadPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       <div>
         <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
           <Users className="h-6 w-6 text-primary" /> Agency Resource & Workload Management
@@ -181,7 +181,8 @@ export default function WorkloadPage() {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">Employee Capacity & Utilization</CardTitle>
           <CardDescription className="text-xs">
-            Review current workload before assigning new deliverables.
+            Open work only, including co-assigned tasks (shared hours are split). A task without an estimate counts
+            as 2 hours. Utilization is all open estimated hours against one week of capacity; logged hours are all time.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -204,7 +205,7 @@ export default function WorkloadPage() {
                     <th className="py-2 px-2 text-right">Active</th>
                     <th className="py-2 px-2 text-right">Pending</th>
                     <th className="py-2 px-2 text-right">Overdue</th>
-                    <th className="py-2 px-2 text-right">Est / Actual Hrs</th>
+                    <th className="py-2 px-2 text-right">Open Est. / Logged (all time)</th>
                     <th className="py-2 px-2 text-right">Utilization</th>
                     <th className="py-2 px-2 text-right">Status</th>
                   </tr>

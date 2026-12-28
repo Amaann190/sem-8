@@ -16,6 +16,7 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { notificationLogger } from "../lib/logger";
+import { isMonthFinalized, lockPayrollMonth } from "../lib/payroll-service";
 import { validateBody } from "../middleware/validate";
 import { CreateLeaveRequestBody } from "@workspace/api-zod";
 
@@ -201,9 +202,10 @@ router.post("/leaves", requirePermission("leave.apply"), validateBody(CreateLeav
     return row;
   });
 
-  // Notify admins and managers
+  // Notify the people who can decide on it
   try {
-    await NotificationService.notifyAdminsAndManagers({
+    const approverIds = (await NotificationService.getLeaveApproverIds()).filter((id) => id !== userId);
+    await NotificationService.createNotificationsForUsers(approverIds, {
       title: "📋 New Leave Request",
       message: `${user.name} submitted a ${leaveType} leave request (${start} to ${end}).`,
       type: "LEAVE",
@@ -213,7 +215,7 @@ router.post("/leaves", requirePermission("leave.apply"), validateBody(CreateLeav
       createdBy: userId,
       action: "Review Leave",
       actionUrl: "/leaves",
-    }, userId);
+    });
   } catch (e) {
     notificationLogger.warn({ err: e }, "Failed to send notifications for leave request");
   }
@@ -243,6 +245,17 @@ router.post("/leaves/:id/approve", requirePermission("leave.approve"), asyncHand
     }
     if (existing.status !== "PENDING") {
       throw createError(`Leave request has already been ${existing.status.toLowerCase()}`, 409);
+    }
+
+    // A finalized month's payslips are saved: approving now would charge the balance without giving the pay back.
+    // Same per-month lock as "finalize", months taken in calendar order.
+    for (let month = existing.startDate.slice(0, 7); month <= existing.endDate.slice(0, 7); ) {
+      await lockPayrollMonth(executor, month);
+      if (await isMonthFinalized(executor, month)) {
+        throw createError(`Payroll for ${month} is finalized. A Super Admin must reopen it before this leave can be approved.`, 409, "PAYROLL_FINALIZED");
+      }
+      const [y, m] = month.split("-").map(Number);
+      month = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
     }
 
     // Days the employee actually worked (PRESENT / HALF_DAY) are not leave: they are neither charged to the
@@ -400,11 +413,14 @@ router.get("/leaves/balance", requirePermission("leave.view"), asyncHandler(asyn
     .where(and(eq(leaveBalancesTable.userId, targetUserId), eq(leaveBalancesTable.year, targetYear)))
     .limit(1);
 
+  // Whether the web app shows the approval queue: the same permission the approve / reject routes need.
+  const canApprove = hasPermission(req, "leave.approve");
   if (!bal) {
     // Return default balance if no row exists yet
     return res.json({
       userId: targetUserId,
       year: targetYear,
+      canApprove,
       casualTotal: 12,
       casualUsed: 0,
       sickTotal: 6,
@@ -413,7 +429,7 @@ router.get("/leaves/balance", requirePermission("leave.view"), asyncHandler(asyn
       earnedUsed: 0,
     });
   }
-  return res.json(bal);
+  return res.json({ ...bal, canApprove });
 }));
 
 export default router;

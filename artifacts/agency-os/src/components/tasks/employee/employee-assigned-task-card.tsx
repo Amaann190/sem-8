@@ -14,6 +14,7 @@ import { safeHttpUrl } from "@/lib/pdf-utils";
 import { PRIORITY_CONFIG, isCompletedTask } from "../task-constants";
 import { formatTaskDay, isOverdueTask } from "../task-dates";
 import { DescriptionTooltip } from "../task-shared-ui";
+import { TaskBrief } from "../task-brief";
 import type { LightboxState, TaskAttachmentItem, TaskRow } from "../task-types";
 import { clickable } from "@/lib/a11y";
 
@@ -270,10 +271,19 @@ export function EmployeeAssignedTaskCard({ task, today, busy, onStatusChange, on
           </p>
         )}
 
+        <TaskBrief task={task} />
+
+        {!!task.coAssigneeNames?.length && (
+          <p className="text-xs text-muted-foreground">
+            <span className="font-semibold text-foreground">Team: </span>
+            {[task.assigneeName, ...task.coAssigneeNames].filter(Boolean).join(", ")}
+          </p>
+        )}
+
         <div className="flex items-center justify-between text-xs pt-2.5 border-t border-border/40 text-muted-foreground flex-wrap gap-2">
           <div className="flex items-center gap-1 text-xs">
             <span className="font-semibold text-foreground">Assigned by:</span>
-            <span>Admin</span>
+            <span>{task.approvedByName || task.requestedByName || "Admin"}</span>
           </div>
 
           {task.dueDate && (

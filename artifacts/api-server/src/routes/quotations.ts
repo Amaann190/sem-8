@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { quotationsTable, quotationItemsTable, invoicesTable, invoiceItemsTable, clientsTable } from "@workspace/db/schema";
-import { eq, desc, and, isNull } from "drizzle-orm";
+import { eq, desc, and, isNull, ne, sql } from "drizzle-orm";
 import { parseOptInPage, setTotalCount, countWhere } from "../lib/pagination";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
@@ -97,6 +97,16 @@ async function clientOf(clientId: string | null | undefined) {
   return client;
 }
 
+/** The invoice a quotation was converted to, while it still stands (a deleted or cancelled one frees the quotation). */
+async function liveInvoiceId(executor: Pick<typeof db, "select">, invoiceId: string | null) {
+  if (!invoiceId) return null;
+  const [inv] = await executor.select({ id: invoicesTable.id }).from(invoicesTable)
+    .where(and(eq(invoicesTable.id, invoiceId), isNull(invoicesTable.deletedAt), ne(invoicesTable.status, "CANCELLED")));
+  return inv?.id ?? null;
+}
+
+const CONVERTED_MESSAGE = "This quotation was converted to an invoice and can no longer be changed";
+
 router.get("/", requirePermission("quotations.view"), asyncHandler(async (req, res) => {
   const page = parseOptInPage(req);
   const listQuery = db
@@ -105,7 +115,7 @@ router.get("/", requirePermission("quotations.view"), asyncHandler(async (req, r
       number: quotationsTable.number,
       isProforma: quotationsTable.isProforma,
       proformaNumber: quotationsTable.proformaNumber,
-      convertedInvoiceId: quotationsTable.convertedInvoiceId,
+      convertedInvoiceId: sql<string | null>`(SELECT i.id FROM invoices i WHERE i.id = ${quotationsTable.convertedInvoiceId} AND i.deleted_at IS NULL AND i.status IS DISTINCT FROM 'CANCELLED')`,
       clientId: quotationsTable.clientId,
       joinedClientName: clientsTable.companyName,
       status: quotationsTable.status,
@@ -220,6 +230,12 @@ router.patch("/:id", requirePermission("quotations.edit"), validateBody(UpdateQu
   const row = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(quotationsTable).where(and(eq(quotationsTable.id, id), isNull(quotationsTable.deletedAt))).for("update");
     if (!existing) throw createError("Not found", 404);
+    if (await liveInvoiceId(tx, existing.convertedInvoiceId)) throw createError(CONVERTED_MESSAGE, 409, "ALREADY_CONVERTED");
+    // Another client: the stored name and PAN belong to the previous one.
+    if (fields.clientId !== undefined && fields.clientId !== existing.clientId) {
+      fields.clientName ??= null;
+      fields.clientPan ??= null;
+    }
 
     const merged: Record<string, any> = {
       clientId: existing.clientId,
@@ -262,6 +278,8 @@ router.patch("/:id", requirePermission("quotations.edit"), validateBody(UpdateQu
 router.delete("/:id", requirePermission("quotations.delete"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid quotation ID format", 400);
+  const [existing] = await db.select({ convertedInvoiceId: quotationsTable.convertedInvoiceId }).from(quotationsTable).where(eq(quotationsTable.id, id));
+  if (await liveInvoiceId(db, existing?.convertedInvoiceId ?? null)) throw createError(CONVERTED_MESSAGE, 409, "ALREADY_CONVERTED");
   const [row] = await db
     .update(quotationsTable)
     .set({ deletedAt: new Date(), deletedBy: (req as any).userId, updatedAt: new Date() })
@@ -280,7 +298,7 @@ async function convertQuotation(req: any, res: any, mode: "TAX_INVOICE" | "PROFO
   const invoice = await db.transaction(async (tx) => {
     const [quot] = await tx.select().from(quotationsTable).where(and(eq(quotationsTable.id, id), isNull(quotationsTable.deletedAt))).for("update");
     if (!quot) throw createError("Quotation not found", 404);
-    if (quot.convertedInvoiceId) {
+    if (await liveInvoiceId(tx, quot.convertedInvoiceId)) {
       throw createError("This quotation was already converted to an invoice", 409, "ALREADY_CONVERTED");
     }
     const client = await clientOf(quot.clientId);
@@ -325,7 +343,14 @@ async function convertQuotation(req: any, res: any, mode: "TAX_INVOICE" | "PROFO
         companyGstin: quot.companyGstin,
         clientGstin: quot.clientGstin,
         placeOfSupply: quot.clientState ?? client?.state ?? null,
-        billingAddress: quot.billingAddress,
+        // The editor saves the address as clientAddress: the invoice prints billingAddress.
+        billingAddress: quot.billingAddress || quot.clientAddress,
+        clientPhone: quot.clientPhone,
+        clientEmail: quot.clientEmail,
+        clientPan: quot.clientPan,
+        clientCity: quot.clientCity,
+        clientPostalCode: quot.clientPostal,
+        clientState: quot.clientState,
         shippingAddress: quot.shippingAddress,
         termsAndConditions: quot.termsAndConditions,
         bankDetails: quot.bankDetails as any,

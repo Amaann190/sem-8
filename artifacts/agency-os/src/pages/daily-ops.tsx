@@ -18,6 +18,21 @@ const EMPTY_RECIPIENT: NewRecipient = { name: "", roleLabel: "MANAGER", channel:
 
 interface ReportDetailResponse { report: ReportDetail; deliveryLogs?: DeliveryLog[] }
 
+interface DeliveryResult { sent?: number; failed?: number }
+
+/** Say what the delivery really did: "sent" only when something was. */
+function announceDelivery(result: DeliveryResult | null | undefined, prefix: string) {
+  const sent = result?.sent ?? 0;
+  const failed = result?.failed ?? 0;
+  if (failed > 0) {
+    toast.error(`${prefix}${failed} of ${sent + failed} message(s) failed to send. See Delivery Attempt History.`);
+  } else if (sent > 0) {
+    toast.success(`${prefix}${sent} message(s) delivered`);
+  } else {
+    toast.warning(`${prefix}nothing was sent. Add an active recipient and switch on its channel under Bot, WhatsApp & Schedule.`);
+  }
+}
+
 export default function DailyOpsPage() {
   const confirmAction = useConfirm();
   const qc = useQueryClient();
@@ -105,19 +120,21 @@ export default function DailyOpsPage() {
     }
   };
 
-  const handleGenerateSnapshot = (deliverNow: boolean, isCorrection = false) =>
+  /** `correctionDate` is the day of the snapshot being corrected; otherwise the date filter is used. */
+  const handleGenerateSnapshot = (deliverNow: boolean, correctionDate?: string) =>
     act(async () => {
-      const res = await apiJson<{ report?: { id?: string } }>("/api/daily-ops/reports/generate", {
+      const res = await apiJson<{ report?: { id?: string }; deliveryResult?: DeliveryResult | null }>("/api/daily-ops/reports/generate", {
         method: "POST",
         body: {
-          reportingDate: dateFilter,
+          reportingDate: correctionDate ?? dateFilter,
           deliverNow,
-          correctionReason: isCorrection ? correctionReason || "Management correction" : undefined,
+          correctionReason: correctionDate ? correctionReason.trim() : undefined,
         },
       });
       setCorrectionReason("");
       await reloadAll();
-      toast.success(isCorrection ? "Corrected snapshot saved" : deliverNow ? "Snapshot saved and sent" : "Snapshot saved");
+      if (deliverNow) announceDelivery(res?.deliveryResult, "Snapshot saved: ");
+      else toast.success(correctionDate ? "Corrected snapshot saved" : "Snapshot saved");
       if (res?.report?.id) {
         await openReport(res.report.id);
         setTab("history");
@@ -126,8 +143,8 @@ export default function DailyOpsPage() {
 
   const handleDeliverRetry = (reportId: string) =>
     act(async () => {
-      await apiJson(`/api/daily-ops/reports/${encodeURIComponent(reportId)}/deliver`, { method: "POST", body: {} });
-      toast.success("Delivery attempted");
+      const result = await apiJson<DeliveryResult>(`/api/daily-ops/reports/${encodeURIComponent(reportId)}/deliver`, { method: "POST", body: {} });
+      announceDelivery(result, "");
       await openReport(reportId);
       await reloadAll();
     }, "Delivery failed");
@@ -299,7 +316,7 @@ export default function DailyOpsPage() {
           busy={busy}
           onCorrectionReason={setCorrectionReason}
           onSelect={openReport}
-          onCorrection={() => handleGenerateSnapshot(false, true)}
+          onCorrection={() => { if (selectedReport) void handleGenerateSnapshot(false, selectedReport.reportingDate); }}
           onRetry={handleDeliverRetry}
         />
       )}

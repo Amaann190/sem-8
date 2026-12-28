@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useSearch } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useListContentPosts, useListClients, useCreateCalendarShare, useListCalendarShares,
@@ -10,19 +11,20 @@ import { AlertTriangle } from "lucide-react";
 import { useAuth } from "@/App";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { canManageModule, isManagerOrAdminRole, isSuperAdminRole } from "@/lib/permissions";
-import { errorMessage } from "@/lib/api-fetch";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MediaLightbox } from "@/components/ui/media-lightbox";
 import {
-  emptyDraft, buildShareUrl, isPastDate, isNeedsRevision,
+  emptyDraft, buildShareUrl, isPastDate,
   type PostRecord, type PanelState, type PostDraft,
 } from "@/components/content/content-constants";
 import { ContentShareDialog, type ShareRow } from "@/components/content/content-share-dialog";
 import { ContentPostDrawer } from "@/components/content/content-post-drawer";
 import { PCApprovalStudio } from "@/components/content/pc-approval-studio";
+import { changedPayload, draftFromPost, draftToPayload, mergeDraft } from "@/components/content/post-draft";
 import { copyText } from "@/components/content/clipboard";
 import { useAutoAssignMonth, useContentPostMutations, type PostPayload } from "@/components/content/use-content-api";
 import { ContentHeader } from "@/components/content/page/content-header";
@@ -34,7 +36,7 @@ import { ContentGridView } from "@/components/content/page/grid-view";
 import { ContentCalendarView } from "@/components/content/page/calendar-view";
 import { DayPostsDialog } from "@/components/content/page/day-posts-dialog";
 import { printContentMonth } from "@/components/content/page/print-month";
-import { startOfMonthIST } from "@/components/content/page/month";
+import { monthKeyToDate, startOfMonthIST } from "@/components/content/page/month";
 import {
   groupPostsByDay, isActiveClientLike, isRevisionPost, matchesSearch, matchesStatusFilter, sortPostsBySchedule,
 } from "@/components/content/page/filter-posts";
@@ -90,6 +92,8 @@ export default function ContentPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [panel, setPanel] = useState<PanelState>({ mode: "closed" });
   const [draft, setDraft] = useState<PostDraft>(emptyDraft());
+  // The server's values as last seen: whatever differs from them is the user's unsaved edit.
+  const [baseline, setBaseline] = useState<PostDraft>(emptyDraft());
   const [newComment, setNewComment] = useState("");
   const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -167,27 +171,50 @@ export default function ContentPage() {
     },
   });
 
-  // Open the post named by ?postId= / ?id= once (a later refetch must not reopen a drawer the user closed).
-  const handledDeepLink = useRef<string | null>(null);
+  // A refetch of the open post updates the fields the user has not edited.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
+    if (!activePost) return;
+    const fresh = draftFromPost(activePost);
+    setDraft((d) => mergeDraft(d, baseline, fresh));
+    setBaseline(fresh);
+  }, [activePost]);
+
+  // Open the post named by ?postId= / ?id= (notifications link here), whatever month or client is on screen.
+  const search = useSearch();
+  const [location, navigate] = useLocation();
+  useEffect(() => {
+    const params = new URLSearchParams(search);
     const targetPostId = params.get("postId") || params.get("id");
-    if (!targetPostId || handledDeepLink.current === targetPostId || posts.length === 0) return;
-    const match = posts.find((p) => p.id === targetPostId);
-    if (match) {
-      handledDeepLink.current = targetPostId;
-      openEdit(match);
-    }
-  }, [postsData]);
+    if (!user || !targetPostId) return;
+    navigate(location, { replace: true }); // handled: the same link works again later
+    apiJson<PostRecord>(`/api/content/${encodeURIComponent(targetPostId)}`)
+      .then((post) => {
+        if (post.scheduledAt) setCurrentMonth(monthKeyToDate(post.scheduledAt.slice(0, 7)));
+        openEdit(post);
+      })
+      .catch((err) => toast.error(errorMessage(err, "Could not open that post")));
+  }, [search, user]);
 
   const handleAutoAssignMonth = async () => {
     if (autoAssign.isPending) return;
+    // Only the calendar shows which month is selected, so name it before assigning from another view.
+    if (view !== "calendar") {
+      const ok = await confirmAction({
+        title: `Auto-assign posts for ${format(currentMonth, "MMMM yyyy")}?`,
+        description: `Unassigned posts of ${activeClient?.companyName ?? "all clients"} in that month get an assignee. To pick another month, switch to the Calendar view.`,
+        confirmLabel: "Auto-assign",
+        destructive: false,
+      });
+      if (!ok) return;
+    }
     try {
       const data = await autoAssign.mutateAsync({
         month,
         clientId: activeClientId && activeClientId !== "ALL" ? activeClientId : undefined,
       });
-      if (data.assignedCount === 0) {
+      if (data.skippedCount) {
+        toast.warning(`Assigned ${data.assignedCount} post(s). ${data.skippedCount} left unassigned: no active designer or video editor for them.`);
+      } else if (data.assignedCount === 0) {
         toast.info("All posts for this month already have assignees.");
       } else {
         toast.success(`Auto-assigned ${data.assignedCount} post(s) with 3-day-prior deadlines.`);
@@ -206,33 +233,18 @@ export default function ContentPage() {
       toast.error("Cannot schedule content for past dates. Please select today or a future date.");
       return;
     }
-    setDraft(emptyDraft(defaultDate ?? "", activeClientId));
+    const blank = emptyDraft(defaultDate ?? "", activeClientId);
+    setDraft(blank);
+    setBaseline(blank);
     setNewComment("");
     setPanel({ mode: "create", defaultDate });
   }
 
   function openEdit(post: PostRecord) {
     const freshPost = posts.find((p) => p.id === post.id) || post;
-    setDraft({
-      title: freshPost.title ?? "",
-      platform: freshPost.platform ?? "INSTAGRAM",
-      contentType: freshPost.contentType ?? "POST",
-      status: freshPost.status ?? "IDEA",
-      caption: freshPost.caption ?? "",
-      scheduledAt: freshPost.scheduledAt ?? "",
-      shootDate: freshPost.shootDate ?? "",
-      taskDueDate: freshPost.taskDueDate ?? "",
-      clientId: freshPost.clientId ?? "",
-      assigneeId: freshPost.assigneeId ?? "",
-      publisherId: freshPost.publisherId ?? "",
-      assetsLink: freshPost.assetsLink ?? "",
-      format: freshPost.format ?? "",
-      needsRevision: isNeedsRevision(freshPost.needsRevision),
-      approvalStatus: freshPost.approvalStatus ?? "PENDING",
-      rejectionNote: freshPost.rejectionNote ?? "",
-      customProperties: freshPost.customProperties ?? [],
-      comments: freshPost.comments ?? [],
-    });
+    const opened = draftFromPost(freshPost);
+    setDraft(opened);
+    setBaseline(opened);
     setNewComment("");
     setPanel({ mode: "edit", post: freshPost });
   }
@@ -288,77 +300,61 @@ export default function ContentPage() {
     patchPost(postId, { status: "PUBLISHED" }, "Post marked as Published / Done at client!");
   };
 
-  function savePost(overridePayload?: Partial<PostDraft>) {
+  /** Resolves true once the server has stored the change. */
+  async function savePost(overridePayload?: Partial<PostDraft>): Promise<boolean> {
     const activeDraft = overridePayload ? { ...draft, ...overridePayload } : draft;
+    const isCreate = panel.mode === "create";
 
-    if (activeDraft.scheduledAt && isPastDate(activeDraft.scheduledAt)) {
-      if (
-        panel.mode === "create" ||
-        (panel.mode === "edit" && activePost && activeDraft.scheduledAt !== activePost.scheduledAt)
-      ) {
-        toast.error("Post Date cannot be earlier than today's date. Please select today or a future date.");
-        return;
-      }
+    if (activeDraft.scheduledAt && isPastDate(activeDraft.scheduledAt) && (isCreate || activeDraft.scheduledAt !== baseline.scheduledAt)) {
+      toast.error("Post Date cannot be earlier than today's date. Please select today or a future date.");
+      return false;
+    }
+    if (activeDraft.shootDate && isPastDate(activeDraft.shootDate) && (isCreate || activeDraft.shootDate !== baseline.shootDate)) {
+      toast.error("Shoot Date cannot be earlier than today's date. Please select today or a future date.");
+      return false;
     }
 
-    if (activeDraft.shootDate && isPastDate(activeDraft.shootDate)) {
-      if (
-        panel.mode === "create" ||
-        (panel.mode === "edit" && activePost && activeDraft.shootDate !== activePost.shootDate)
-      ) {
-        toast.error("Shoot Date cannot be earlier than today's date. Please select today or a future date.");
-        return;
-      }
-    }
-
-    const payload: PostPayload = {
-      title: activeDraft.title || undefined,
-      platform: activeDraft.platform,
-      contentType: activeDraft.contentType,
-      status: activeDraft.status,
-      caption: activeDraft.caption || undefined,
-      scheduledAt: activeDraft.scheduledAt || undefined,
-      shootDate: activeDraft.shootDate || undefined,
-      taskDueDate: activeDraft.taskDueDate || undefined,
-      clientId: activeDraft.clientId || null,
-      assigneeId: activeDraft.assigneeId && activeDraft.assigneeId !== "none" ? activeDraft.assigneeId : null,
-      publisherId: activeDraft.publisherId && activeDraft.publisherId !== "none" ? activeDraft.publisherId : null,
-      assetsLink: activeDraft.assetsLink || undefined,
-      format: activeDraft.format || undefined,
-      needsRevision: String(activeDraft.needsRevision),
-      approvalStatus: activeDraft.approvalStatus ?? "PENDING",
-      customProperties: activeDraft.customProperties?.length ? activeDraft.customProperties : undefined,
-      comments: activeDraft.comments?.length ? activeDraft.comments : undefined,
-    };
-    if (panel.mode === "create") {
+    if (isCreate) {
       if (!isManagerOrAdmin) {
         toast.error("Only managers and administrators can create new content posts.");
-        return;
+        return false;
       }
-      if (create.isPending) return;
-      create.mutate(payload, {
-        onSuccess: () => {
-          toast.success("Post created");
-          setPanel({ mode: "closed" });
-        },
-        onError: (err) => toast.error(errorMessage(err, "Failed to create post")),
-      });
-    } else if (panel.mode === "edit" && activePost) {
-      if (update.isPending) return;
-      const body: PostPayload = isManagerOrAdmin
-        ? payload
-        : {
-            assetsLink: activeDraft.assetsLink || undefined,
-            comments: activeDraft.comments?.length ? activeDraft.comments : undefined,
-          };
-      update.mutate(
-        { id: activePost.id, data: body },
-        {
-          onSuccess: () => toast.success("Post saved"),
-          onError: (err) => toast.error(errorMessage(err, "Failed to save")),
-        },
+      if (create.isPending) return false;
+      const payload: PostPayload = Object.fromEntries(
+        Object.entries(draftToPayload(activeDraft)).filter(([key, value]) => value !== null || key === "clientId"),
       );
+      if (activeDraft.comments.length) payload.comments = activeDraft.comments;
+      try {
+        await create.mutateAsync(payload);
+      } catch (err) {
+        toast.error(errorMessage(err, "Failed to create post"));
+        return false;
+      }
+      toast.success("Post created");
+      setPanel({ mode: "closed" });
+      return true;
     }
+
+    if (panel.mode !== "edit" || !activePost || update.isPending) return false;
+    const changes = changedPayload(baseline, activeDraft);
+    // Without manage rights only the deliverable link can be edited here.
+    const body: PostPayload = isManagerOrAdmin ? changes : "assetsLink" in changes ? { assetsLink: changes.assetsLink } : {};
+    if (Object.keys(body).length === 0) {
+      toast.info("No changes to save");
+      return false;
+    }
+    try {
+      const row = await update.mutateAsync({ id: activePost.id, data: body });
+      const saved = { ...activePost, ...row };
+      setPanel({ mode: "edit", post: saved });
+      setDraft(draftFromPost(saved));
+      setBaseline(draftFromPost(saved));
+    } catch (err) {
+      toast.error(errorMessage(err, "Failed to save"));
+      return false;
+    }
+    toast.success("Post saved");
+    return true;
   }
 
   function deletePost(id: string) {
@@ -441,7 +437,7 @@ export default function ContentPage() {
         autoAssigning={autoAssign.isPending}
         onSetView={handleSetView}
         onShare={openShareDialog}
-        onPrint={() => printContentMonth({ posts: filteredPosts, month: currentMonth, activeClientId, activeClientName: activeClient?.companyName })}
+        onPrint={() => printContentMonth({ posts: filteredPosts, month: view === "calendar" ? currentMonth : undefined, activeClientId, activeClientName: activeClient?.companyName })}
         onAutoAssign={handleAutoAssignMonth}
         onAdd={() => openCreate()}
       />
@@ -478,6 +474,7 @@ export default function ContentPage() {
           <ClientMonthTabs
             currentMonth={currentMonth}
             onMonthChange={setCurrentMonth}
+            showMonth={view === "calendar"}
             clients={clients}
             activeClientId={activeClientId}
             onClientChange={setActiveClientId}
@@ -544,6 +541,7 @@ export default function ContentPage() {
         isDeleting={remove.isPending}
         newComment={newComment}
         setNewComment={setNewComment}
+        isDirty={Object.keys(changedPayload(baseline, draft)).length > 0 || Boolean(newComment.trim())}
         canManage={isManagerOrAdmin}
       />
 

@@ -101,7 +101,6 @@ describe("Automated Daily Operations Reporting — Full Specification Suite", ()
     const todayMorningUtc = resolveZonedDateTime(testDate, "11:00", "Asia/Kolkata");
     const todayAfternoonUtc = resolveZonedDateTime(testDate, "15:00", "Asia/Kolkata");
     const yesterdayUtc = resolveZonedDateTime("2026-01-14", "16:00", "Asia/Kolkata");
-    const afterCutoffUtc = resolveZonedDateTime(testDate, "20:30", "Asia/Kolkata");
     const beforeCutoffUtc = resolveZonedDateTime(testDate, "17:00", "Asia/Kolkata");
 
     // 1. Task completed today (assigned to admin, completed by empA -> tests attribution distinction + duplicate event dedupe)
@@ -122,12 +121,13 @@ describe("Automated Daily Operations Reporting — Full Specification Suite", ()
     // 4. Task overdue before cutoff
     const [tOverdueBefore] = await db
       .insert(tasksTable)
-      .values({ title: "T4 Overdue Before Cutoff", status: "TODO", assigneeId: empA.id, dueDate: beforeCutoffUtc })
+      // Due dates count by IST day: only an earlier day is overdue.
+      .values({ title: "T4 Overdue Before Cutoff", status: "TODO", assigneeId: empA.id, dueDate: yesterdayUtc })
       .returning();
     // 5. Task due after cutoff (NOT overdue at cutoff)
     const [tDueAfter] = await db
       .insert(tasksTable)
-      .values({ title: "T5 Due After Cutoff", status: "TODO", assigneeId: empA.id, dueDate: afterCutoffUtc })
+      .values({ title: "T5 Due Today", status: "TODO", assigneeId: empA.id, dueDate: beforeCutoffUtc })
       .returning();
     // 6. Task missing owner + missing history
     const [tUnassignedNoHistory] = await db
@@ -223,7 +223,7 @@ describe("Automated Daily Operations Reporting — Full Specification Suite", ()
     expect(calc.agencyMetrics.awaitingApproval).toBeGreaterThanOrEqual(1);
     expect(calc.sourceMetadata.tasksWithoutEventHistory).toBeGreaterThanOrEqual(1);
 
-    // Overdue check: T4 is overdue, T5 (due 20:30 IST) is NOT in overdueTaskItems
+    // Overdue check: T4 (due yesterday) is overdue, T5 (due today) is NOT
     const overdueIds = new Set(calc.agencyMetrics.overdueTaskItems.map((x: any) => x.id));
     expect(overdueIds.has(tOverdueBefore.id)).toBe(true);
     expect(overdueIds.has(tDueAfter.id)).toBe(false);

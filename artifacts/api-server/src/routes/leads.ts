@@ -131,14 +131,23 @@ router.patch("/:id", requirePermission("sales.edit"), asyncHandler(async (req, r
       ));
     if (!ownedLead) throw createError("Not found", 404);
   }
-  const updates: Record<string, unknown> = { ...sanitized, updatedBy: requesterId };
-  if (sanitized.stage) updates.stageChangedAt = new Date();
-  const [row] = await db
-    .update(leadsTable)
-    .set(updates)
-    .where(eq(leadsTable.id, (req.params.id as string)))
-    .returning();
-  if (!row) throw createError("Not found", 404);
+  const row = await db.transaction(async (tx) => {
+    const [existing] = await tx.select({ stage: leadsTable.stage, convertedClientId: leadsTable.convertedClientId })
+      .from(leadsTable)
+      .where(eq(leadsTable.id, req.params.id as string))
+      .for("update");
+    if (!existing) throw createError("Not found", 404);
+    const updates: Record<string, unknown> = { ...sanitized, updatedBy: requesterId };
+    if (sanitized.stage && sanitized.stage !== existing.stage) {
+      // Its client, project and tasks already exist, so a converted lead stays won.
+      if (existing.convertedClientId && existing.stage === "WON") {
+        throw createError("This lead is already converted to a client, so its stage can no longer change", 409, "LEAD_CONVERTED", "stage");
+      }
+      updates.stageChangedAt = new Date();
+    }
+    const [updated] = await tx.update(leadsTable).set(updates).where(eq(leadsTable.id, req.params.id as string)).returning();
+    return updated;
+  });
   return res.json(row);
 }));
 
@@ -385,10 +394,14 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
         if (totals.lines.length > 0) await tx.insert(quotationItemsTable).values(childRows(totals, "quotationId", quotation.id, requesterId) as any);
         createdDocument = quotation;
       } else {
-        const alloc = await allocateDocumentNumber(tx, { kind: "INVOICE", date: today });
+        // The screen offers the first month's PROFORMA: its own number series, and the month is marked as billed so
+        // "Generate Monthly Retainers" does not bill this client a second time.
+        const alloc = await allocateDocumentNumber(tx, { kind: "PROFORMA", date: today });
         const [invoice] = await tx.insert(invoicesTable).values({
           number: alloc.number,
           financialYear: alloc.financialYear,
+          invoiceType: "PROFORMA",
+          retainerPeriod: amount > 0 ? today.slice(0, 7) : null,
           clientId: client.id,
           invoiceDate: today,
           dueDate: addDays(todayIST(), 15),

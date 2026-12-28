@@ -19,6 +19,8 @@ import { ensureCompanySettings } from "@/hooks/use-company-settings";
 import { QuotationEditor } from "@/components/quotations/quotation-editor";
 import { STATUS_CONFIG } from "@/components/quotations/quotation-helpers";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { useAuth } from "@/App";
+import { can } from "@/lib/finance-access";
 import { clickableRow } from "@/lib/a11y";
 import { usePagedList, usePageState } from "@/hooks/use-paged-list";
 import { Pagination } from "@/components/common/pagination";
@@ -33,6 +35,7 @@ export default function QuotationsPage() {
   // "All statuses" pages on the server (50 per page); a status filter is applied in the browser, so it loads every row.
   const browserFilter = statusFilter !== "ALL";
   const [page, setPage] = usePageState(statusFilter);
+  const { user } = useAuth();
   const { items: quotations, total: quotationTotal, isLoading, isError, isPageChanging } = usePagedList<Quotation>("/api/quotations", {
     all: browserFilter,
     page,
@@ -64,7 +67,7 @@ export default function QuotationsPage() {
   const convertMutation = useConvertQuotationToInvoice({
     mutation: {
       onSuccess: () => {
-        toast.success("Converted to Tax Invoice!");
+        toast.success("Draft tax invoice created. Open Invoices to issue it.");
         qc.invalidateQueries({ queryKey: getListQuotationsQueryKey() });
         qc.invalidateQueries({ queryKey: getListInvoicesQueryKey() });
       },
@@ -175,6 +178,9 @@ export default function QuotationsPage() {
                       {formatDateOnly(q.validUntil, "dd MMM yy")}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      {q.convertedInvoiceId ? (
+                        <Badge variant="secondary" className={cn("text-xs", sc.className)}>{sc.label} · Invoiced</Badge>
+                      ) : (
                       <Select
                         value={q.status ?? "DRAFT"}
                         onValueChange={(v) => {
@@ -192,13 +198,14 @@ export default function QuotationsPage() {
                           ))}
                         </SelectContent>
                       </Select>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">
                       {formatINR(q.total, { currency: q.currency })}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center gap-1 justify-end">
-                        {q.status === "APPROVED" && (
+                        {q.status === "APPROVED" && !q.convertedInvoiceId && can(user, "invoices.create") && (
                           <>
                             <Button
                               size="sm" variant="outline" className="h-7 text-xs gap-1 border-purple-300 text-purple-700 hover:bg-purple-50 dark:border-purple-700 dark:text-purple-300 dark:hover:bg-purple-950/30"
@@ -233,14 +240,14 @@ export default function QuotationsPage() {
                         >
                           <Download className="h-3.5 w-3.5" />
                         </Button>
-                        <Button
+                        {!q.convertedInvoiceId && <Button
                           size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive"
                           title="Delete quotation" aria-label="Delete quotation"
                           disabled={deleteMutation.isPending}
                           onClick={async () => { if (await confirmAction({ title: `Delete quotation ${q.number ?? ""}?`, description: "This deletes the quotation.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: q.id }); }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        </Button>}
                       </div>
                     </td>
                   </tr>

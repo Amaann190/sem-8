@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/App";
 import { canManageModule } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,17 @@ import {
   parseMeetingDescription,
 } from "@/components/meetings/meeting-helpers";
 import { errorMessage } from "@/lib/api-fetch";
+import { useDeepLinkId } from "@/components/projects/use-deep-link";
 import { useDeleteMeeting, useMeeting, useMeetingStatus, useMeetings, useSaveMeeting } from "@/hooks/use-meetings";
+
+/** What is still ahead comes first, soonest first; everything already over follows, most recent first. */
+function compareMeetings(a: MeetingItem, b: MeetingItem): number {
+  const now = Date.now();
+  const ahead = (m: MeetingItem) => m.status === "SCHEDULED" && new Date(m.endTime).getTime() >= now;
+  if (ahead(a) !== ahead(b)) return ahead(a) ? -1 : 1;
+  const diff = new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
+  return ahead(a) ? diff : -diff;
+}
 
 export default function MeetingsPage() {
   const { user } = useAuth();
@@ -59,19 +69,18 @@ export default function MeetingsPage() {
     return !!user?.id && m.organizerId === user.id;
   };
 
-  // Deep link ?id=xyz opens that meeting once (not again after the user closes it or on every refresh).
-  const deepLinkId = useMemo(() => new URLSearchParams(window.location.search).get("id"), []);
-  const deepLinkHandled = useRef(false);
+  // Deep link ?id=xyz (a notification) opens that meeting.
+  const [deepLinkId, clearDeepLink] = useDeepLinkId();
   const inList = deepLinkId ? meetings.find((m) => m.id === deepLinkId) : undefined;
-  const { data: fetchedDeepLink } = useMeeting(deepLinkId && !inList && !loading ? deepLinkId : null);
+  const { data: fetchedDeepLink, isError: deepLinkMissing } = useMeeting(deepLinkId && !inList && !loading ? deepLinkId : null);
   useEffect(() => {
-    if (!deepLinkId || deepLinkHandled.current) return;
+    if (!deepLinkId) return;
     const found = inList ?? fetchedDeepLink;
-    if (found) {
-      deepLinkHandled.current = true;
-      setViewMeeting(found);
-    }
-  }, [deepLinkId, inList, fetchedDeepLink]);
+    if (found) setViewMeeting(found);
+    else if (deepLinkMissing) toast.error("That meeting is no longer available.");
+    else return;
+    clearDeepLink();
+  }, [deepLinkId, inList, fetchedDeepLink, deepLinkMissing, clearDeepLink]);
 
   const openCreateDialog = () => {
     setScheduleType("MEETING");
@@ -151,13 +160,14 @@ export default function MeetingsPage() {
       const matchesSearch =
         searchQuery.trim() === "" ||
         title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (m.location && m.location.toLowerCase().includes(searchQuery.toLowerCase())) ||
         parseMeetingDescription(m.description).description.toLowerCase().includes(searchQuery.toLowerCase()) ||
         (m.clientName && m.clientName.toLowerCase().includes(searchQuery.toLowerCase())) ||
         (m.projectName && m.projectName.toLowerCase().includes(searchQuery.toLowerCase()));
 
       const matchesStatus = statusFilter === "ALL" || m.status === statusFilter;
       return matchesSearch && matchesStatus;
-    }).sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+    }).sort(compareMeetings);
   }, [meetings, searchQuery, statusFilter, typeFilter]);
 
   return (
@@ -192,10 +202,10 @@ export default function MeetingsPage() {
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-xl border border-border shadow-2xs">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-            <Input aria-label="Search by title, location, client, or crew member"
+            <Input aria-label="Search by title, location, client or project"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by title, location, client, or crew member..."
+              placeholder="Search by title, location, client or project..."
               className="pl-9 text-xs"
             />
           </div>

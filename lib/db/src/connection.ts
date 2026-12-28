@@ -12,9 +12,11 @@ export interface DatabaseConnection {
 
 /**
  * Loads the workspace .env (walking up from the working directory). Variables already present in the process
- * environment win, so a real deployment (or a test run) can never be redirected to another database by a stray .env.
+ * environment win, so a real deployment can never be redirected to another database by a stray .env.
+ * Test runs ignore .env altogether: its keys (WhatsApp, Telegram, AI) and limits must not reach the tests.
  */
 export function loadDotEnv(): void {
+  if (process.env.NODE_ENV === "test") return;
   let currentDir = process.cwd();
   let envLoaded = false;
   while (currentDir && currentDir !== "/") {

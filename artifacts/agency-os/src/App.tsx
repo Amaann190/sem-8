@@ -1,4 +1,4 @@
-import { Switch, Route, Router as WouterRouter, Redirect, Link, useLocation } from "wouter";
+import { Switch, Route, Router as WouterRouter, Redirect, Link, useLocation, useSearch } from "wouter";
 import { QueryClient, QueryClientProvider, MutationCache } from "@tanstack/react-query";
 import { Toaster, toast } from "sonner";
 import { lazy, Suspense, useEffect, useRef, useState, createContext, useContext, type ReactNode } from "react";
@@ -19,7 +19,16 @@ import {
   serverLogout,
   setAuthToken,
 } from "@/lib/auth-session";
-import { canAccessRoute, homePath, isRouteEnabled, matchRoute, type RouteId } from "@/lib/route-registry";
+import {
+  canAccessRoute,
+  homePath,
+  invitedMeetingId,
+  isAdminPortalUser,
+  isRouteEnabled,
+  matchRoute,
+  returnPathAfterLogin,
+  type RouteId,
+} from "@/lib/route-registry";
 import { hasExplicitModuleAccess } from "@/lib/permissions";
 
 // ─── Auth Context ───────────────────────────────────────────────
@@ -42,6 +51,10 @@ export const AuthContext = createContext<AuthContextType>({
 });
 
 export const useAuth = () => useContext(AuthContext);
+
+/** The signed-in page someone asked for while signed out, opened once they have signed in. */
+let requestedPath: string | null = null;
+let signedOutOnPurpose = false;
 
 function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -77,6 +90,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = (newToken: string, newUser: User, mustChange?: boolean) => {
+    signedOutOnPurpose = false;
     setMustChangePassword(mustChange === true || newUser?.mustChangePassword === true);
     markLoggedIn();
     setAuthToken(newToken);
@@ -86,6 +100,9 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    // A deliberate sign-out: the next sign-in (perhaps someone else) starts on their home page.
+    signedOutOnPurpose = true;
+    requestedPath = null;
     // serverLogout() latches the session epoch synchronously (before its first await).
     const done = serverLogout();
     setAuthToken(null);
@@ -219,6 +236,7 @@ const ClientPortalPage = lazy(() => import("@/pages/portal"));
 const PublicCalendarPage = lazy(() => import("@/pages/public-calendar"));
 const PurchaseOrdersPage = lazy(() => import("@/pages/purchase-orders"));
 const ExcelReportsPage = lazy(() => import("@/pages/excel-reports"));
+const InvitedMeeting = lazy(() => import("@/components/meetings/invited-meeting"));
 const NotificationsPage = lazy(() => import("@/pages/notifications"));
 const WorkReportsPage = lazy(() => import("@/pages/work-reports"));
 const PerformanceReportPage = lazy(() => import("@/pages/performance-report"));
@@ -271,6 +289,7 @@ const PAGES: Record<RouteId, (params: Record<string, string>) => ReactNode> = {
   "sales": () => <SalesPage />,
   "employee-leads": () => <EmployeeLeadsPage />,
   "projects": () => <ProjectsPage />,
+  "project-detail": (p) => <ProjectRedirect id={p.id} />,
   "employee-projects": () => <EmployeeProjectsPage />,
   "tasks": () => <TasksPage />,
   "employee-tasks": () => <EmployeeTasksPage />,
@@ -304,6 +323,25 @@ const PAGES: Record<RouteId, (params: Record<string, string>) => ReactNode> = {
   "employee-notifications": () => <EmployeeNotificationsPage />,
   "employee-profile": () => <EmployeeProfilePage />,
 };
+
+function ProjectRedirect({ id }: { id: string }) {
+  const { user } = useAuth();
+  const list = isAdminPortalUser(user) ? "/projects" : "/employee/projects";
+  return <Redirect to={`${list}?id=${encodeURIComponent(id)}`} replace />;
+}
+
+/** Sends the person on to the page they asked for, once the sign-in screen has gone. */
+function ReturnToRequestedPage() {
+  const { user, mustChangePassword } = useAuth();
+  const [location, navigate] = useLocation();
+  useEffect(() => {
+    if (!user || !requestedPath || location === "/login" || location === "/register") return;
+    const next = mustChangePassword ? null : returnPathAfterLogin(requestedPath, user);
+    requestedPath = null;
+    if (next) navigate(next, { replace: true });
+  }, [user, mustChangePassword, location, navigate]);
+  return null;
+}
 
 // ─── Signed-in routes ───────────────────────────────────────────
 
@@ -370,17 +408,25 @@ function AccessDeniedPage() {
 function SignedInRoutes() {
   const { user, loading } = useAuth();
   const [location] = useLocation();
+  const search = useSearch();
 
   const match = matchRoute(location);
   if (!match) return <Suspense fallback={<FullScreenLoader label="Loading..." />}><NotFound /></Suspense>;
   const { entry, params } = match;
 
   if (loading) return <FullScreenLoader label={entry.path.startsWith("/employee") ? "Loading Employee Portal..." : "Loading AgencyOS..."} />;
-  if (!user) return <Redirect to="/login" />;
+  if (!user) {
+    if (!signedOutOnPurpose) requestedPath = search ? `${location}?${search}` : location;
+    return <Redirect to="/login" />;
+  }
 
   let content: ReactNode;
   if (!isRouteEnabled(entry)) content = <Redirect to={homePath(user)} />;
-  else if (!canAccessRoute(user, entry)) content = <AccessDeniedPage />;
+  else if (!canAccessRoute(user, entry)) {
+    // Invited to a meeting without the Meetings section: show that one meeting.
+    const meetingId = invitedMeetingId(`${location}?${search}`);
+    content = meetingId ? <InvitedMeeting id={meetingId} /> : <AccessDeniedPage />;
+  }
   else content = PAGES[entry.id as RouteId](params);
 
   return (
@@ -481,6 +527,7 @@ function App() {
                   <AppRouter />
                 </Suspense>
                 <MustChangePasswordBanner />
+                <ReturnToRequestedPage />
               </WouterRouter>
               <Toaster richColors position="top-right" />
             </ConfirmProvider>

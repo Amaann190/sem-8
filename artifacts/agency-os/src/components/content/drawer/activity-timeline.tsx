@@ -36,7 +36,7 @@ export function ActivityTimeline({ activePost, draft, activeClientName }: Props)
           )}
 
           {Array.isArray(draft.comments) && draft.comments.map((cmt, idx) => {
-            const text = cmt?.text || cmt?.comment || "";
+            const text = cmt?.comment || cmt?.text || "";
             const isRevision = text.includes("[CLIENT REVISION REQUEST");
             const isResolved = text.includes("[REVISION RESOLVED]");
             if (!isRevision && !isResolved) return null;
@@ -73,7 +73,7 @@ export function ActivityTimeline({ activePost, draft, activeClientName }: Props)
           ) : activePost.approvalStatus === "REJECTED" ? (
             <div className="relative">
               <div className="absolute -left-[21px] top-0.5 h-2.5 w-2.5 rounded-full bg-red-600 ring-4 ring-background" />
-              <p className="text-xs font-bold text-red-600 dark:text-red-400">✕ Rejected by Client</p>
+              <p className="text-xs font-bold text-red-600 dark:text-red-400">✕ {activePost.internalApprovalStatus === "REJECTED" ? "Rejected in Internal Review" : "Rejected by Client"}</p>
               <p className="text-xs text-muted-foreground">
                 Reason: "{activePost?.rejectionNote || "No reason given"}"
               </p>

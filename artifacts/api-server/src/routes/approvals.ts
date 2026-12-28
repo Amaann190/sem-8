@@ -9,7 +9,7 @@ import {
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
-import { requirePermission } from "../middleware/auth";
+import { hasPermission, requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { logger } from "../lib/logger";
@@ -71,6 +71,13 @@ router.get("/", requirePermission("approvals.view"), asyncHandler(async (req, re
   ]);
 
   const userMap = new Map(allUsers.map((u) => [u.id, u]));
+  // `canDecide` tells the web app when to show the buttons: the same rules the decision routes apply.
+  const isSuperAdmin = String((req as any).userSystemRole || "").toUpperCase() === "SUPER_ADMIN";
+  const mayDecide = (r: { requesterId: string; status: string; approverId: string | null; delegatedToId: string | null }) =>
+    r.status === "PENDING" &&
+    r.requesterId !== userId &&
+    hasPermission(req, "approvals.approve") &&
+    (isSuperAdmin || (!r.approverId && !r.delegatedToId) || r.approverId === userId || r.delegatedToId === userId);
   const mirroredLeaveIds = new Set(
     rows.filter((r) => r.entityType === "LEAVE").map((r) => r.entityId),
   );
@@ -81,6 +88,7 @@ router.get("/", requirePermission("approvals.view"), asyncHandler(async (req, re
     approverName: r.approverId ? (userMap.get(r.approverId)?.name ?? "Unassigned") : "Any Manager",
     delegatedToName: r.delegatedToId ? (userMap.get(r.delegatedToId)?.name ?? null) : null,
     decidedByName: r.decidedBy ? (userMap.get(r.decidedBy)?.name ?? null) : null,
+    canDecide: mayDecide(r),
   }));
 
   if ((!entityType || entityType === "ALL" || entityType === "LEAVE") && (!status || status === "ALL" || status === "PENDING")) {
@@ -109,6 +117,7 @@ router.get("/", requirePermission("approvals.view"), asyncHandler(async (req, re
         approverName: "Manager",
         delegatedToName: null,
         decidedByName: null,
+        canDecide: lv.userId !== userId && hasPermission(req, "leave.approve"),
       });
     }
   }

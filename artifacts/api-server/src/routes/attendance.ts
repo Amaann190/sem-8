@@ -2,7 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { attendance, users, leaveRequests, agencySettings, holidaysTable, timeEntriesTable } from "@workspace/db/schema";
 import { eq, and, sql, isNull, gte, lte, desc, inArray } from "drizzle-orm";
-import { requirePermission, hasPermission } from "../middleware/auth";
+import { requirePermission, hasPermission, isManagerRole } from "../middleware/auth";
 import { canApproveOvertime, requireOvertimeApprover } from "../lib/overtimeAccess";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
@@ -11,7 +11,7 @@ import { computeOvertimeMinutes, isValidDateString, parseMonth, round2, PAYROLL_
 import { isMonthFinalized, lockPayrollMonth } from "../lib/payroll-service";
 import { NotificationService } from "../services/notificationService";
 import { notificationLogger } from "../lib/logger";
-import { todayIST, istDate } from "../lib/ist";
+import { todayIST, istDate, addDays } from "../lib/ist";
 import { validateBody } from "../middleware/validate";
 import { parseOptInPage, setTotalCount } from "../lib/pagination";
 import { ApproveOvertimeBody, RejectOvertimeBody } from "@workspace/api-zod";
@@ -155,38 +155,48 @@ export function isManagerOrAdmin(
   isDelegatedAdmin?: boolean,
   userRole?: string | null,
 ): boolean {
-  if (isDelegatedAdmin) return true;
-  const normalizedSystem = String(systemRole || "").trim().toUpperCase();
-  const normalizedRole = String(userRole || "").trim().toUpperCase();
+  // The shared manager list, the same one the web app and overtime approval use.
+  return Boolean(isDelegatedAdmin) || isManagerRole(systemRole) || isManagerRole(userRole);
+}
 
-  const managerOrAdminRoles = [
-    "SUPER_ADMIN",
-    "ADMIN",
-    "MANAGER",
-    "ACCOUNT_MANAGER",
-    "PROJECT_MANAGER",
-    "HR",
-    "DIRECTOR",
-    "LEAD",
-  ];
+/** What the attendance page may show: the same rules the list and "mark absent" routes apply. */
+function attendanceAccess(req: any) {
+  const canViewAll = isManagerOrAdmin(req.userSystemRole, Boolean(req.userIsDelegatedAdmin), req.userRoleText);
+  return { canViewAll, canMarkAbsent: canViewAll && hasPermission(req, "attendance.manage") };
+}
 
-  return (
-    managerOrAdminRoles.includes(normalizedSystem) ||
-    normalizedRole === "ADMIN" ||
-    normalizedRole === "MANAGER"
-  );
+/**
+ * The caller's row for check-out, breaks and overtime: today's, or yesterday's when that shift (or overtime
+ * session) began in the last 18 hours and is still open, so work that runs past midnight can be closed.
+ */
+async function currentShift(userId: string) {
+  const today = getTodayDateStr();
+  const rows = await db
+    .select()
+    .from(attendance)
+    .where(and(eq(attendance.userId, userId), inArray(attendance.date, [addDays(today, -1), today])));
+  const todayRow = rows.find((r) => r.date === today);
+  if (todayRow?.checkInAt) return todayRow;
+  const open = rows.find((r) => {
+    if (r.date === today) return false;
+    const since = r.overtimeCheckInAt && !r.overtimeCheckOutAt ? r.overtimeCheckInAt : r.checkInAt && !r.checkOutAt ? r.checkInAt : null;
+    return Boolean(since) && Date.now() - since!.getTime() < 18 * 3_600_000;
+  });
+  return open ?? todayRow;
+}
+
+/** Overtime starts at the end of the standard day, and never before the person actually arrived. */
+function overtimeFloor(date: string, workDayEnd: string, checkInAt: Date | null): Date {
+  const workEnd = parseAgencyDateTime(date, workDayEnd);
+  return checkInAt && checkInAt > workEnd ? checkInAt : workEnd;
 }
 
 router.get("/attendance", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
   const { userId, month } = req.query as Record<string, string>;
   const requesterId = (req as any).userId;
-  const requesterSystemRole = (req as any).userSystemRole;
-  const requesterRole = (req as any).userRole;
-  const isDelegatedAdmin = Boolean((req as any).userIsDelegatedAdmin);
-
   // Only Managers and Admins can view other employees' attendance.
   // Regular employees can ONLY see their own attendance records.
-  const canViewAll = isManagerOrAdmin(requesterSystemRole, isDelegatedAdmin, requesterRole);
+  const { canViewAll } = attendanceAccess(req);
 
   const conditions = [];
   if (!canViewAll) {
@@ -308,7 +318,7 @@ router.post("/attendance/check-in", requirePermission("attendance.record"), asyn
         status: updated.status,
       });
     }
-    throw createError("Already checked in today", 400);
+    throw createError(existing.status === "ON_LEAVE" ? "You are on approved leave today" : "Already checked in today", 400);
   }
 
   const [record] = await db.insert(attendance).values({
@@ -353,11 +363,7 @@ export async function processAbsentForDate(date?: string) {
 }
 
 router.post("/attendance/process-absent", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
-  const requesterSystemRole = (req as any).userSystemRole;
-  const requesterRole = (req as any).userRole;
-  const isDelegatedAdmin = Boolean((req as any).userIsDelegatedAdmin);
-
-  if (!isManagerOrAdmin(requesterSystemRole, isDelegatedAdmin, requesterRole)) {
+  if (!attendanceAccess(req).canViewAll) {
     throw createError("Forbidden: Only managers and admins can trigger absent processing", 403);
   }
 
@@ -374,10 +380,7 @@ router.post("/attendance/check-out", requirePermission("attendance.record"), asy
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
 
-  const today = getTodayDateStr();
-  const existing = await db.query.attendance.findFirst({
-    where: and(eq(attendance.userId, userId), eq(attendance.date, today)),
-  });
+  const existing = await currentShift(userId);
   if (!existing || !existing.checkInAt || existing.status === "ABSENT") throw createError("No check-in found for today", 400);
   if (existing.checkOutAt) throw createError("Already checked out", 400);
 
@@ -386,7 +389,7 @@ router.post("/attendance/check-out", requirePermission("attendance.record"), asy
   });
   const workDayEnd = settings?.workDayEnd || "18:00";
   const now = new Date();
-  const workEnd = parseAgencyDateTime(today, workDayEnd);
+  const workEnd = overtimeFloor(existing.date, workDayEnd, existing.checkInAt);
   // Overtime has one source: time between the end of the standard day and check-out. It is only a
   // claim (PENDING) until a manager approves it; payroll pays approved overtime only.
   const overtimeMin = computeOvertimeMinutes({ workEnd, checkOutAt: now });
@@ -429,14 +432,13 @@ router.post("/attendance/check-out", requirePermission("attendance.record"), asy
 
 router.get("/attendance/today", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
-  const today = getTodayDateStr();
-  const record = await db.query.attendance.findFirst({
-    where: and(eq(attendance.userId, userId), eq(attendance.date, today)),
-  });
+  const record = await currentShift(userId);
 
   const checkedIn = !!record && record.status !== "ABSENT" && record.status !== "ON_LEAVE" && !!record.checkInAt;
 
   return res.json({
+    // What the attendance page may offer this viewer.
+    ...attendanceAccess(req),
     checkedIn,
     status: record?.status ?? null,
     checkInAt: record?.checkInAt?.toISOString() ?? null,
@@ -458,10 +460,7 @@ router.post(["/attendance/start-break", "/attendance/break-start"], requirePermi
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
 
-  const today = getTodayDateStr();
-  const existing = await db.query.attendance.findFirst({
-    where: and(eq(attendance.userId, userId), eq(attendance.date, today)),
-  });
+  const existing = await currentShift(userId);
 
   if (!existing || !existing.checkInAt || existing.status === "ABSENT") {
     throw createError("You must check in first before taking a break", 400);
@@ -516,10 +515,7 @@ router.post(["/attendance/end-break", "/attendance/break-end"], requirePermissio
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
 
-  const today = getTodayDateStr();
-  const existing = await db.query.attendance.findFirst({
-    where: and(eq(attendance.userId, userId), eq(attendance.date, today)),
-  });
+  const existing = await currentShift(userId);
 
   if (!existing || existing.breakStatus !== "ON_BREAK" || !existing.breakStartAt) {
     throw createError("No active break found to end", 400);
@@ -552,10 +548,7 @@ router.post("/attendance/overtime-check-in", requirePermission("attendance.recor
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
 
-  const today = getTodayDateStr();
-  const existing = await db.query.attendance.findFirst({
-    where: and(eq(attendance.userId, userId), eq(attendance.date, today)),
-  });
+  const existing = await currentShift(userId);
 
   if (!existing || !existing.checkInAt || existing.status === "ABSENT") {
     throw createError("You must check in for regular work first", 400);
@@ -588,10 +581,7 @@ router.post("/attendance/overtime-check-out", requirePermission("attendance.reco
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.id, userId));
   if (!user) throw createError("Unauthorized", 401);
 
-  const today = getTodayDateStr();
-  const existing = await db.query.attendance.findFirst({
-    where: and(eq(attendance.userId, userId), eq(attendance.date, today)),
-  });
+  const existing = await currentShift(userId);
 
   if (!existing) {
     throw createError("No attendance record found for today", 400);
@@ -607,7 +597,7 @@ router.post("/attendance/overtime-check-out", requirePermission("attendance.reco
   const settings = await db.query.agencySettings.findFirst({
     where: eq(agencySettings.id, "default"),
   });
-  const workEnd = parseAgencyDateTime(today, settings?.workDayEnd || "18:00");
+  const workEnd = overtimeFloor(existing.date, settings?.workDayEnd || "18:00", existing.checkInAt);
   // One total for the day: the automatic window (standard end -> check-out) and the manual session are
   // merged, so time that appears in both is counted once. The result is a new PENDING request.
   const totalOvertimeMin = computeOvertimeMinutes({

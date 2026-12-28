@@ -11,11 +11,13 @@ import {
   dailyOpsReportsTable,
   dailyOpsSettingsTable,
   leaveRequestsTable,
+  holidaysTable,
+  agencySettingsTable,
 } from "@workspace/db/schema";
 import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import OpenAI from "openai";
 import { logger } from "../lib/logger";
-import { addDays } from "../lib/ist";
+import { addDays, istDate } from "../lib/ist";
 
 const DONE_STATUSES = new Set(["DONE", "COMPLETED"]);
 const IN_PROGRESS_STATUSES = new Set(["IN_PROGRESS", "DOING", "ACTIVE"]);
@@ -102,7 +104,10 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
 
   const dayStartUtc = resolveZonedDateTime(reportingDate, "00:00", timezone);
   const cutoffUtc = resolveZonedDateTime(reportingDate, cutoffTime, timezone);
-  const approachingLimitUtc = new Date(cutoffUtc.getTime() + 48 * 60 * 60 * 1000);
+  // Due dates are calendar days: compare IST days, so work due on the reporting day is not overdue yet.
+  const approachingLimitDay = addDays(reportingDate, 2);
+  const isPastDue = (due: Date | string) => istDate(due) < reportingDate;
+  const isDueSoon = (due: Date | string) => istDate(due) >= reportingDate && istDate(due) <= approachingLimitDay;
 
   // Load non-deleted tasks, active projects, clients, users, content posts, attendance, shoots, and events up to cutoff
   const [allTasks, allProjects, allClients, allUsers, allPosts, dayAttendance, dayShoots, dayEvents, allTaskEventIds] =
@@ -254,14 +259,13 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     (t) =>
       !DONE_STATUSES.has(String(t.status || "").toUpperCase()) &&
       t.dueDate &&
-      new Date(t.dueDate).getTime() < cutoffUtc.getTime()
+      isPastDue(t.dueDate)
   );
   const approachingDeadlineTasks = activeTasks.filter(
     (t) =>
       !DONE_STATUSES.has(String(t.status || "").toUpperCase()) &&
       t.dueDate &&
-      new Date(t.dueDate).getTime() >= cutoffUtc.getTime() &&
-      new Date(t.dueDate).getTime() <= approachingLimitUtc.getTime()
+      isDueSoon(t.dueDate)
   );
   const unassignedTasks = activeTasks.filter(
     (t) => !DONE_STATUSES.has(String(t.status || "").toUpperCase()) && !t.assigneeId
@@ -272,7 +276,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     .filter((p) => !archivedProjectIds.has(p.id) && String(p.status || "").toUpperCase() !== "COMPLETED")
     .map((p) => {
       const projOverdue = overdueTasks.filter((t) => t.projectId === p.id).length;
-      const pastEnd = p.dueDate ? new Date(p.dueDate).getTime() < cutoffUtc.getTime() : false;
+      const pastEnd = p.dueDate ? isPastDue(p.dueDate) : false;
       return { projectId: p.id, projectName: p.name, overdueTasks: projOverdue, pastDeadline: pastEnd };
     })
     .filter((p) => p.overdueTasks >= 2 || p.pastDeadline);
@@ -320,7 +324,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     const empInProgress = ownedTasks.filter((t) => IN_PROGRESS_STATUSES.has(String(t.status || "").toUpperCase()));
     const empPending = ownedTasks.filter((t) => PENDING_STATUSES.has(String(t.status || "").toUpperCase()));
     const empOverdue = ownedTasks.filter(
-      (t) => !DONE_STATUSES.has(String(t.status || "").toUpperCase()) && t.dueDate && new Date(t.dueDate).getTime() < cutoffUtc.getTime()
+      (t) => !DONE_STATUSES.has(String(t.status || "").toUpperCase()) && t.dueDate && isPastDue(t.dueDate)
     );
     const empBlocked = ownedTasks.filter((t) => BLOCKED_STATUSES.has(String(t.status || "").toUpperCase()));
     const empAwaitingApproval = ownedTasks.filter(
@@ -384,7 +388,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     const clientCompletedToday = clientTasks.filter((t) => completedTodayIds.has(t.id)).length;
     const clientRemaining = clientTasks.filter((t) => !DONE_STATUSES.has(String(t.status || "").toUpperCase())).length;
     const clientOverdue = clientTasks.filter(
-      (t) => !DONE_STATUSES.has(String(t.status || "").toUpperCase()) && t.dueDate && new Date(t.dueDate).getTime() < cutoffUtc.getTime()
+      (t) => !DONE_STATUSES.has(String(t.status || "").toUpperCase()) && t.dueDate && isPastDue(t.dueDate)
     ).length;
     const clientPendingApprovals = clientTasks.filter(
       (t) => String(t.status || "").toUpperCase() === "IN_REVIEW" || String(t.approvalStatus || "").toUpperCase() === "PENDING"
@@ -393,8 +397,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
       (t) =>
         !DONE_STATUSES.has(String(t.status || "").toUpperCase()) &&
         t.dueDate &&
-        new Date(t.dueDate).getTime() >= cutoffUtc.getTime() &&
-        new Date(t.dueDate).getTime() <= approachingLimitUtc.getTime()
+        isDueSoon(t.dueDate)
     ).length;
     const clientPosts = livePosts.filter((cp) => cp.clientId === client.id);
     const publishedPosts = clientPosts.filter((cp) => cp.status === "PUBLISHED").length;
@@ -442,6 +445,19 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     );
   const onLeaveUserIds = new Set(approvedLeaves.map((l) => l.userId));
 
+  // Nobody is expected to check in on a weekly off or a company holiday (same rule as the absent sweep).
+  const [holiday] = await db.select({ name: holidaysTable.name }).from(holidaysTable).where(eq(holidaysTable.date, reportingDate));
+  const [agency] = await db
+    .select({ workingDays: agencySettingsTable.workingDays })
+    .from(agencySettingsTable)
+    .where(eq(agencySettingsTable.id, "default"));
+  const workingDays = (agency?.workingDays || "1,2,3,4,5").split(",").map((d) => Number(d.trim()));
+  const nonWorkingDay = holiday
+    ? `Holiday: ${holiday.name}`
+    : workingDays.includes(new Date(`${reportingDate}T00:00:00Z`).getUTCDay())
+      ? null
+      : "Weekly off";
+
   const shootCrewSet = new Set<string>();
   const shootCrewNameSet = new Set<string>();
   for (const s of dayShoots) {
@@ -474,7 +490,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     } else if (att && ["PRESENT", "LATE", "HALF_DAY"].includes(st)) {
       presentList.push(u.name);
       if (wm === "WFH") wfhList.push(u.name);
-    } else {
+    } else if (!nonWorkingDay) {
       absentList.push(u.name);
     }
   }
@@ -580,7 +596,9 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     dayStatusLine,
     `• Finished today: ${agencyMetrics.completedToday} | Working on: ${agencyMetrics.inProgress}`,
     ``,
-    `👥 Attendance (${presentList.length}/${staffUsers.length} present)`,
+    nonWorkingDay
+      ? `👥 Attendance — ${nonWorkingDay}, no check-in expected`
+      : `👥 Attendance (${presentList.length}/${staffUsers.length} present)`,
   ];
 
   if (staffUsers.length === 0) {
@@ -590,7 +608,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     if (presentList.length > 0) attParts.push(`Present: ${presentList.length}`);
     if (wfhList.length > 0) attParts.push(`WFH: ${wfhList.join(", ")}`);
     if (shootList.length > 0) attParts.push(`On Shoot: ${shootList.join(", ")}`);
-    consolidatedLines.push(`• ${attParts.join(" | ") || "No check-ins yet"}`);
+    if (attParts.length > 0 || !nonWorkingDay) consolidatedLines.push(`• ${attParts.join(" | ") || "No check-ins yet"}`);
     if (onLeaveList.length > 0) {
       consolidatedLines.push(`• On leave: ${onLeaveList.length <= 8 ? onLeaveList.join(", ") : `${onLeaveList.length} staff`}`);
     }
@@ -644,14 +662,11 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
 
   // Short normal-language human summary at the end
   const plainParts: string[] = [];
+  const turnout = nonWorkingDay ? "" : `${presentList.length} of ${staffUsers.length} team members present`;
   if (totalLaggingCount === 0) {
-    plainParts.push(
-      `Today went smoothly with ${presentList.length} of ${staffUsers.length} team members present.`
-    );
+    plainParts.push(turnout ? `Today went smoothly with ${turnout}.` : `Today went smoothly.`);
   } else {
-    plainParts.push(
-      `Today had a few delays (${totalLaggingCount} item(s) lagging), with ${presentList.length} of ${staffUsers.length} team members present.`
-    );
+    plainParts.push(`Today had a few delays (${totalLaggingCount} item(s) lagging)${turnout ? `, with ${turnout}` : ""}.`);
   }
   plainParts.push(
     `${agencyMetrics.completedToday} task(s) were finished and ${agencyMetrics.inProgress} are still being worked on.`
@@ -763,7 +778,7 @@ async function tryGenerateOptionalAISummary(agencyMetrics: any, employeeMetrics:
           }),
         },
       ],
-    });
+    }, { timeout: 15_000, maxRetries: 0 });
     return completion.choices[0]?.message?.content?.trim() || null;
   } catch (err) {
     logger.warn({ err }, "[DailyOps] Optional AI summary skipped");
@@ -787,8 +802,13 @@ export async function generateAndSaveDailySnapshot(opts: GenerateReportOptions =
       .orderBy(desc(dailyOpsReportsTable.version))
       .limit(1);
 
-    // If not an explicit correction and a snapshot already exists for this date during scheduled run, return existing
-    if (existing.length > 0 && opts.triggerType === "SCHEDULED") {
+    // A scheduled run reuses the day's snapshot only if that one covers the cutoff (its own retry, or one saved after
+    // the cutoff). A snapshot saved earlier in the day must not stand in for the end-of-day report.
+    if (
+      existing.length > 0 &&
+      opts.triggerType === "SCHEDULED" &&
+      (existing[0].triggerType === "SCHEDULED" || existing[0].generatedAt >= calculated.cutoffTimestamp)
+    ) {
       return { report: existing[0], created: false };
     }
 
