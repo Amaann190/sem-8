@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-The full API is described in [`lib/api-spec/openapi.yaml`](../lib/api-spec/openapi.yaml). This page explains behaviour that is easy to miss.
+The full API is described in [`lib/api-spec/openapi.yaml`](../lib/api-spec/openapi.yaml). This page explains behaviour that is easy to miss. The [data model](data-model.md) describes the tables behind the API, and [Known limitations](known-limitations.md) lists what it does not do.
 
 ## List endpoints and paging
 
@@ -26,4 +26,4 @@ There is no email flow. A user with `users.manage` calls `POST /api/users/:id/re
 
 ## Payroll
 
-Pay is gross, minus loss of pay, plus approved overtime. Statutory deductions (PF/ESI/PT/TDS) are not calculated, and payslips, the payroll summary (`notes` array) and the payslip API say so.
+Pay is gross, minus loss of pay, plus approved overtime. Statutory deductions (PF/ESI/PT/TDS) are not calculated, and payslips, the payroll summary (`notes` array) and the payslip API say so. The full rules are in the [decision log](decisions.md#payroll-and-gst-rules).

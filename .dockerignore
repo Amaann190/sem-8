@@ -20,6 +20,7 @@ coverage
 local_db.json
 logs
 uploads
+backups
 *.log
 
 # editor / OS

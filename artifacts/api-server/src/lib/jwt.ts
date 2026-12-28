@@ -1,11 +1,12 @@
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 
-const DEV_SECRET = "agency-os-dev-only-secret-not-for-production";
+/** Fallback for development and tests only. It is public, so startupChecks.ts refuses it everywhere else. */
+export const DEV_SECRET = "agency-os-dev-only-secret-not-for-production";
 const TOKEN_ISSUER = "agency-os";
 
-function isDevOrTestEnv(): boolean {
-  const env = process.env.NODE_ENV;
-  return env === "development" || env === "test";
+/** Only an explicit "development" or "test" counts; an unset NODE_ENV is treated like production. */
+export function isDevOrTestEnv(env: Record<string, string | undefined> = process.env): boolean {
+  return env.NODE_ENV === "development" || env.NODE_ENV === "test";
 }
 
 /**

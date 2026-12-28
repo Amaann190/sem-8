@@ -18,6 +18,9 @@
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "db:dev": "node scripts/dev-db.mjs",
     "db:migrate": "node scripts/migrate.mjs",
+    "db:demo": "node scripts/demo-seed.mjs",
+    "backup": "node scripts/backup.mjs",
+    "restore": "node scripts/restore.mjs",
     "files:migrate": "node scripts/files-migrate.mjs",
     "db:generate": "npm run generate --workspace=@workspace/db"
   },

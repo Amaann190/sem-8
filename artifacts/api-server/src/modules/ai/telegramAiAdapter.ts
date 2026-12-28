@@ -222,3 +222,12 @@ export function startTelegramAiPolling() {
   pollingTimer.unref?.();
   logger.info("[TelegramAI] Two-way @AgencyBot command & approval listener started");
 }
+
+/**
+ * Stops new polls. The shutdown does not wait for an update that is being handled: if the process exits first, its
+ * offset is not saved and the next start handles that one update again.
+ */
+export function stopTelegramAiPolling() {
+  if (pollingTimer) clearInterval(pollingTimer);
+  pollingTimer = null;
+}

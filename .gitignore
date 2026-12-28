@@ -62,6 +62,8 @@ local_db.json
 logs/
 *.zip
 uploads/
+# Backups hold password hashes, salaries and client data: never commit them.
+/backups/
 
 
 .vercel

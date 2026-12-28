@@ -73,3 +73,8 @@ export function startAttendanceScheduler() {
   tick();
   logger.info("[AttendanceScheduler] Started: previous IST day is swept for absences once per day");
 }
+
+export function stopAttendanceScheduler() {
+  if (timer) clearInterval(timer);
+  timer = null;
+}

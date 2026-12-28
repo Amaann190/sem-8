@@ -23,21 +23,35 @@ if (!envLoaded && fs.existsSync("/.env")) {
   dotenv.config({ path: "/.env", override: false });
 }
 
+import { createServer } from "http";
+import { pool } from "@workspace/db";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { assertJwtConfigured } from "./lib/jwt";
 import { bootstrapDatabase } from "./lib/bootstrap";
 import { runMigrations } from "@workspace/db/migrate";
-import { startDailyOpsScheduler } from "./services/dailyOpsScheduler";
-import { startAttendanceScheduler } from "./services/attendanceScheduler";
-import { startTelegramAiPolling } from "./modules/ai/telegramAiAdapter";
+import { startDailyOpsScheduler, stopDailyOpsScheduler } from "./services/dailyOpsScheduler";
+import { startAttendanceScheduler, stopAttendanceScheduler } from "./services/attendanceScheduler";
+import { startTelegramAiPolling, stopTelegramAiPolling } from "./modules/ai/telegramAiAdapter";
 import { migrateDbFiles } from "./lib/dbFileMigration";
+import { checkProductionSecrets } from "./lib/startupChecks";
+import { createShutdown, installCrashHandlers, installSignalHandlers, isDraining } from "./lib/shutdown";
+
+installCrashHandlers(logger);
 
 // Refuse to start without a signing secret (only development/test may omit JWT_SECRET).
 try {
   assertJwtConfigured();
 } catch (err: any) {
   logger.error(`FATAL: ${err?.message || err}`);
+  process.exit(1);
+}
+
+// Refuse the example secrets from this repository, unless NODE_ENV is development or test.
+const secretCheck = checkProductionSecrets(process.env);
+for (const warning of secretCheck.warnings) logger.warn(`SECURITY WARNING: ${warning}`);
+if (secretCheck.fatal.length > 0) {
+  for (const reason of secretCheck.fatal) logger.error(`FATAL: ${reason} Refusing to start.`);
   process.exit(1);
 }
 
@@ -57,14 +71,20 @@ if (process.argv.includes("--migrate")) {
 
 const port = parseInt(initialPort || process.env["PORT"] || "3000", 10);
 
-const server = app.listen(port, "0.0.0.0", () => {
-  logger.info({ port }, `Server listening on http://0.0.0.0:${port}`);
-});
+const server = createServer(app);
 
 server.on("error", (err) => {
   logger.error({ err }, "Error starting server");
   process.exit(1);
 });
+
+const { onSignal } = createShutdown({
+  server,
+  pool,
+  stopFns: [stopAttendanceScheduler, stopDailyOpsScheduler, stopTelegramAiPolling],
+  logger,
+});
+installSignalHandlers(onSignal);
 
 // MIGRATE_DB_FILES=1: move files that are still stored as base64 in Postgres onto the upload disk (D-23). Default off;
 // the same function is `npm run files:migrate`. It runs in the background, never blocks or fails the server, and is
@@ -76,22 +96,26 @@ function maybeMigrateDbFiles() {
   );
 }
 
-// Data seeding only (default admin, holidays, user/role sync). The schema is already migrated above.
+function startServing() {
+  // A shutdown signal that arrived during the bootstrap wins: do not open the port again.
+  if (isDraining()) return;
+  server.listen(port, "0.0.0.0", () => {
+    logger.info({ port }, `Server listening on http://0.0.0.0:${port}`);
+  });
+  maybeMigrateDbFiles();
+  startDailyOpsScheduler();
+  startAttendanceScheduler();
+  startTelegramAiPolling();
+}
+
+// Data seeding only (default admin, holidays, user/role sync). The schema is already migrated above. The port opens
+// only after this has settled, so a deploy that is about to stop on a fatal configuration error never looks healthy.
 bootstrapDatabase()
-  .then(() => {
-    maybeMigrateDbFiles();
-    startDailyOpsScheduler();
-    startAttendanceScheduler();
-    startTelegramAiPolling();
-  })
   .catch((err) => {
     if (err?.fatal) {
       logger.error({ err }, "Fatal startup configuration error; refusing to start.");
       process.exit(1);
     }
     logger.error({ err }, "Database bootstrap encountered an error, running server anyway...");
-    maybeMigrateDbFiles();
-    startDailyOpsScheduler();
-    startAttendanceScheduler();
-    startTelegramAiPolling();
-  });
+  })
+  .then(startServing);

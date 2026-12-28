@@ -75,6 +75,28 @@ function cleanConnectionString(raw: string): string {
   return cleanUrl;
 }
 
+const DATABASE_URL_VARIABLES = ["NEON_DATABASE_URL", "SUPABASE_DATABASE_URL", "DATABASE_URL"] as const;
+
+/**
+ * Says so, once, when a database variable is set but ignored because one earlier in the priority order points somewhere
+ * else. Without this, a server with a forgotten NEON_DATABASE_URL quietly uses that database and not DATABASE_URL.
+ * Only the names are printed, never the values. It runs before the three variables are made equal below, so later
+ * calls find nothing to report.
+ */
+function warnAboutIgnoredDatabaseUrls(usedUrl: string): void {
+  const used = DATABASE_URL_VARIABLES.find((name) => (process.env[name] || "").trim());
+  const ignored = DATABASE_URL_VARIABLES.filter((name) => {
+    const value = (process.env[name] || "").trim();
+    return name !== used && value !== "" && cleanConnectionString(value) !== usedUrl;
+  });
+  if (!used || ignored.length === 0) return;
+  console.warn(
+    `[db] WARNING: ${used} is used for the database connection. ${ignored.join(" and ")} ${ignored.length > 1 ? "are" : "is"} also set, ` +
+      `to a different database, and ${ignored.length > 1 ? "are" : "is"} ignored. Remove the variables you do not use ` +
+      `(priority: NEON_DATABASE_URL, then SUPABASE_DATABASE_URL, then DATABASE_URL).`,
+  );
+}
+
 /**
  * Resolves the PostgreSQL connection. A URL is mandatory: there is no fallback database of any kind, because a silent
  * fallback would make the app look healthy while writing data somewhere the operator cannot see.
@@ -92,6 +114,7 @@ export function resolveDatabaseConnection(explicitUrl?: string): DatabaseConnect
   }
   const cleanUrl = cleanConnectionString(raw);
   if (!explicitUrl) {
+    warnAboutIgnoredDatabaseUrls(cleanUrl);
     process.env.DATABASE_URL = cleanUrl;
     process.env.NEON_DATABASE_URL = cleanUrl;
     process.env.SUPABASE_DATABASE_URL = cleanUrl;

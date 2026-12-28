@@ -106,3 +106,9 @@ export function startDailyOpsScheduler() {
   schedulerInterval.unref?.();
   logger.info("[DailyOpsScheduler] Started background 30s tick (default 19:00 Asia/Kolkata)");
 }
+
+/** Stops the timer at shutdown. A tick that is already running is not waited for; its lock expires by itself. */
+export function stopDailyOpsScheduler() {
+  if (schedulerInterval) clearInterval(schedulerInterval);
+  schedulerInterval = null;
+}

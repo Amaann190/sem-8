@@ -8,10 +8,13 @@ import type { PostRecord, Pin, RevisionTarget } from "./types";
 
 // ─── statuses ───────────────────────────────────────────────────────────
 
-/** Posts that are already past approval (approved, scheduled or live). */
-export const FINAL_STATUSES = ["ADMIN_APPROVED", "SCHEDULED", "SCHEDULING", "PUBLISHED", "POSTED"] as const;
+/**
+ * Posts that are already past approval (approved, scheduled or live). COMPLETED is what the server sets when a
+ * published post has been verified; without it here such a post showed "Overdue approval" at the Idea stage.
+ */
+export const FINAL_STATUSES = ["ADMIN_APPROVED", "SCHEDULED", "SCHEDULING", "PUBLISHED", "POSTED", "COMPLETED"] as const;
 /** Posts the stepper must never move (the publishing pipeline owns them). */
-export const LOCKED_STATUSES = ["SCHEDULING", "PUBLISHED", "POSTED"] as const;
+export const LOCKED_STATUSES = ["SCHEDULING", "PUBLISHED", "POSTED", "COMPLETED"] as const;
 
 const STATUS_LABELS: Record<string, string> = {
   IDEA: "Idea",

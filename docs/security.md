@@ -4,6 +4,8 @@
 
 ## Security notes
 
+The reasons behind these rules are in the [decision log](decisions.md#sign-in-files-and-deletion), and the [data model](data-model.md#sign-in-and-session-refresh) shows the sign-in steps. What is not protected is listed under [Access and privacy](known-limitations.md#access-and-privacy) in the known limitations.
+
 - The access token (15 minutes) lives only in browser memory. It is never written to `localStorage` or `sessionStorage`.
 - The refresh token is an `httpOnly` cookie (`aos_rt`, `SameSite=Strict`, `Secure` in production, path `/api/auth`). Page script cannot read it. `POST /api/auth/refresh` also requires the header `X-Requested-With: agency-os` as a CSRF guard.
 - Changing a password, or "sign out everywhere", bumps the user's token version and invalidates every issued token.

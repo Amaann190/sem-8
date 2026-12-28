@@ -13,6 +13,7 @@ import v1Router from "./routes/v1";
 import { logger, accessLogger } from "./lib/logger";
 import publicRouter from "./routes/publicCalendar";
 import { errorHandler, errorShape } from "./middleware/errorHandler";
+import { isDraining } from "./lib/shutdown";
 import { serveUploadedFile } from "./routes/uploads";
 
 const app: Express = express();
@@ -90,10 +91,14 @@ app.get(["/healthz", "/health", "/api/health", "/api/healthz", "/api/v1/health",
   res.json({ status: "ok" });
 });
 
-// Readiness: public, runs `select 1` against the database. 200 when it answers, 503 otherwise.
+// Readiness: public, runs `select 1` against the database. 200 when it answers, 503 otherwise and while shutting down.
 // /api/health stays a cheap liveness probe that never touches the database.
 app.get(["/readyz", "/api/readyz", "/api/v1/readyz"], async (_req, res) => {
   res.setHeader("Cache-Control", "no-store");
+  if (isDraining()) {
+    res.status(503).json({ status: "draining" });
+    return;
+  }
   try {
     await Promise.race([
       db.execute(sql`select 1`),

@@ -119,6 +119,9 @@ docs/                   Guides
 | [Deployment](docs/deployment.md) | Deploy with Render, Docker or Vercel, upgrade an existing database, and learn the one-server limit |
 | [API notes](docs/api.md) | Use paging, filters, exports and password resets |
 | [Security](docs/security.md) | See how sign-in and uploads are protected, and what to rotate before going live |
+| [Data model](docs/data-model.md) | See the tables, how they connect, and the content approval and sign-in flows |
+| [Decision log](docs/decisions.md) | Learn why the project works the way it does, and look up ids cited in code comments |
+| [Known limitations](docs/known-limitations.md) | Check what the app does not do, and what to do about it |
 
 ## Contributing
 

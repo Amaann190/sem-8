@@ -1,0 +1,440 @@
+# Decision log
+
+[Back to the README](../README.md)
+
+Code comments that cite "decisions.md" or `.claude/plans/decisions.md` mean this file.
+
+This page records the choices that shaped Agency OS and that the code alone does not explain. It was edited from the team's working notes, and every record was checked against the code at commit d421135 and the start-up checks added after it. Where the code has moved on, the record describes what the code does now and its status says "Superseded".
+
+How to read it:
+
+- To resolve a code comment, search this page for the name or id in the comment, or use the [index](#index-of-names-and-ids-cited-in-the-code) at the end.
+- "Reason not recorded" means the working notes state the choice but not why it was made.
+- Alternatives are listed only where the notes, the code comments or the review records name one.
+- Some section names contain a phase number, such as "Phase 4 contracts". The project was reworked in numbered phases, and the comments use those names.
+
+## Sign-in, files and deletion
+
+### Record 1. Short access token in memory, refresh token in a cookie
+
+**Status:** In force, and extended since.
+
+**Context.** The web app has to stay signed in between visits, but a script running in the page must not be able to steal a long-lived credential.
+
+**Choice.** Sign-in issues two signed tokens. The access token lasts 15 minutes by default, is sent in the `Authorization` header and is kept only in the web app's memory. The refresh token lasts 7 days by default and exists only in the `aos_rt` cookie, which is `HttpOnly`, `SameSite=Strict`, limited to `/api/auth` and `Secure` in production. Each token states its type, so one cannot be used as the other. Both carry the user's token version, so raising that number signs the user out everywhere. The refresh endpoint also requires the header `X-Requested-With: agency-os` as protection against cross-site requests.
+
+**Alternatives considered.** Older versions of the web app kept the token in browser storage. The app now deletes those old storage keys.
+
+**Consequence.** Reloading the page loses the access token, so the app asks for a new one at start-up. The server refuses to start without `JWT_SECRET` unless `NODE_ENV` is `development` or `test`. Under the same rule it refuses the example secrets published in this repository. Two behaviours were added after the original decision: every refresh replaces the refresh token and detects the reuse of an old one, and a refresh request with no cookie answers normally with an empty session instead of an error. The [sign-in diagram](data-model.md#sign-in-and-session-refresh) shows the steps.
+
+### Record 2. Exact email lookup and no built-in passwords
+
+**Status:** In force.
+
+**Context.** The original sign-in matched emails with a pattern search, so wildcard characters could match another account. It also accepted fixed fallback passwords.
+
+**Choice.** The email is compared exactly, ignoring only upper and lower case. The bcrypt password comparison is the only credential check. There is no default administrator password.
+
+**Consequence.** In production the server refuses to start when no administrator exists and `DEFAULT_ADMIN_PASSWORD` is not set. Passwords are never logged. Database errors are logged without the values of the query.
+
+### Record 3. Uploads are limited to a list of safe file types
+
+**Status:** Superseded in part. PDF files are no longer served with the `sandbox` rule.
+
+**Context.** An uploaded SVG or HTML file can carry a script that runs in the application's own origin.
+
+**Choice.** The server accepts only listed extensions for images, office documents, PDF, text, audio, video and zip. SVG, HTML, XML and JavaScript are refused. The stored name is random plus the accepted extension. Files are served with `nosniff` and a restrictive content security policy. Everything except raster images, PDF, audio and video is sent as a download.
+
+**What changed.** The original decision applied the `sandbox` rule to every file. The browser's built-in PDF viewer refuses to work under it, so PDFs now get `default-src 'none'` without `sandbox`. Other files keep both.
+
+**Consequence.** Users cannot upload SVG logos; they need PNG, JPG, GIF or WebP.
+
+### Record 4. Business records are hidden, not erased
+
+**Status:** In force for the records it names.
+
+**Context.** Erasing a client, an invoice or a user would also break the history that refers to it.
+
+**Choice.** Deleting a client, invoice, payment, quotation, purchase order, user or task sets a deletion time and keeps the row. Lists leave such rows out. Users are deactivated at the same time. An issued invoice cannot be deleted at all; the request fails with status 409.
+
+**Consequence.** Document numbers of deleted invoices are never reused. The decision does not cover every record: projects, leads, unsigned proposals, content posts, meetings and shoots are still removed permanently. See [Known limitations](known-limitations.md#some-records-are-deleted-permanently). The later review finding [D-07](#d-07) brought tasks into line with this record.
+
+### Record 5. One shared confirmation dialog
+
+**Status:** In force.
+
+**Choice.** Every destructive action in the web app asks through one shared dialog (`useConfirm` in `components/common/confirm-dialog.tsx`) instead of the browser's own pop-ups. Reason not recorded.
+
+**Consequence.** The browser's `confirm`, `alert` and `prompt` functions are not used in the web app.
+
+## Money
+
+This is the section that `lib/db/src/schema/_money.ts` and `artifacts/api-server/src/lib/money.ts` cite as "Money".
+
+### Record 6. Exact decimal columns, and totals computed by the server
+
+**Status:** In force.
+
+**Context.** Money was stored in floating-point columns, which cannot hold every amount exactly. Totals sent by the browser were trusted.
+
+**Choice.** Amounts are stored as `numeric(14,2)` and percentage rates as `numeric(6,3)`. The server computes the subtotal, tax and total from the line items and ignores totals sent by the client. Business rules for payroll and GST may be changed only with the project owners' approval.
+
+**Consequence.** The calculation now lives in one package, `lib/money`, which works in whole paise. The server and the web app both use it, so a preview and the stored document agree. [How money is stored](data-model.md#how-money-is-stored) explains the details.
+
+## Payroll and GST rules
+
+The project owners approved these rules on 2026-12-16. `artifacts/api-server/src/lib/payroll-calc.ts` cites this section.
+
+### Record 7. Overtime is paid at 1.5 times the hourly rate, after approval
+
+**Status:** In force. The hourly-rate divisor was superseded by Record 9.
+
+**Choice.** Overtime comes from attendance check-in and check-out times. It starts as a claim and is paid only after a manager approves it. The rate is 1.5 times the hourly rate, and at most 4 hours are paid per day. Overtime sessions that an employee starts and stops by hand are also unpaid until approved. The reason for the figures 1.5 and 4 is not recorded.
+
+**What changed.** The first version divided the salary by configured working days times 8 hours. The code divides by the pay-divisor days of Record 9 times 8 hours, so paid holidays are part of the divisor.
+
+**Consequence.** Overtime is counted from the end of the standard day, or from the check-in if the person arrived later. A shift that runs past midnight can still be closed. Unapproved overtime appears separately as pending and does not change the pay. Once a month is finalized, its overtime can no longer be reviewed unless a Super Admin reopens the month.
+
+### Record 8. How loss of pay is counted
+
+**Status:** In force. The per-day rate was superseded by Record 9.
+
+**Choice.** The company's configured weekdays decide which days are working days. A working day with no attendance and no approved leave costs one day of pay. A half day costs half a day. Approved unpaid leave costs one day for each working day. Paid leave, holidays and weekly offs cost nothing. Reason not recorded.
+
+**Consequence.** Loss of pay is the number of lost days times the per-day rate and can never exceed the monthly salary. Working days that have not happened yet are not counted as absences.
+
+### Record 9. Paid holidays stay in the pay divisor
+
+**Status:** In force. Replaces the divisor in Records 7 and 8.
+
+**Context.** Dividing the salary by working days alone leaves paid holidays out, even though they are paid days.
+
+**Choice.** The per-day rate is the monthly salary divided by the working days plus the paid holidays that fall on a configured weekday. An unpaid holiday is treated like a weekly off: it is not in the divisor and is not deducted.
+
+**Consequence.** The API reports the divisor as `payDivisorDays`, and a finalized payslip keeps it.
+
+### Record 10. A finalized payroll month is a snapshot
+
+**Status:** In force, with extra checks added since.
+
+**Context.** Payroll was calculated live, so a later change to a salary or holiday would silently change past months.
+
+**Choice.** A payroll manager finalizes a month, which saves one payslip row per employee. Later changes do not alter it. Only a Super Admin can reopen a finalized month.
+
+**Consequence.** Reading a finalized month returns the saved rows with `finalized: true`. The code also refuses to finalize a month that has not ended or that has nobody to pay. A leave request that touches a finalized month cannot be approved until the month is reopened. Finalizing and reopening are written to the audit log.
+
+### Record 11. Which documents count towards GST
+
+**Status:** In force.
+
+**Choice.** GST collected comes only from issued tax invoices, by invoice date; drafts, cancelled invoices and proformas are left out. Input tax credit comes only from purchase orders that are received and marked as eligible. CGST, SGST and IGST are totalled separately, with a net figure. The period is a month or a quarter, and the default is the current month. Reason not recorded.
+
+**Consequence.** Four details are fixed by the code. A quarter is a quarter of the Indian financial year, so Q1 is April to June. A purchase order counts on its receipt date, or on its order date when it has no receipt date. A received purchase order can only be cancelled or have its notes and terms edited, so its credit cannot move to another period. Employee expenses never add input tax credit to the ledger.
+
+## Phase 4 contracts
+
+These are the agreements about money documents, company details, payroll runs and overtime. Record 10 covers the payroll-run endpoints, and Record 11 covers the GST summary endpoint `GET /api/gst/summary`.
+
+### Record 12. One source for the company's own details
+
+**Status:** In force. More roles can read the details than first agreed.
+
+**Context.** Printed documents contained a fixed company name, bank account and GST number (GSTIN).
+
+**Choice.** The company's details live in one settings row, read through `GET /api/settings/company` and changed through `PUT /api/settings/company`, which needs `settings.update`. Every print and export uses only this source. When the GSTIN is empty, the document shows "Company GSTIN not set: Settings > Company" instead of an invented value.
+
+**What changed.** The original text gave read access to users with finance, invoice or quotation access. The code also accepts permission to view purchase orders, expenses or settings.
+
+**Consequence.** The company details must be filled in before the first invoice is issued.
+
+### Record 13. One totals rule for invoices, quotations and purchase orders
+
+**Status:** In force.
+
+**Choice.** For each line, the amount is quantity times rate. A line discount comes off before tax. A discount on the whole document is spread over the lines in proportion to their value, also before tax. Each line is taxed at its own rate, and a rate of 0 is respected. Each line is rounded to two decimals, and the document totals are the sums of the rounded lines. CGST and SGST apply when the place of supply is the company's own state; otherwise IGST applies. The company's state is taken from its GSTIN when there is one, and otherwise from the state in the settings. A purchase order compares the vendor's state instead. Amounts travel as JSON numbers with two decimals, and rates with up to three. Reason not recorded.
+
+**Consequence.** The parts of a printed document always add up to its total. If either state is unknown, the code falls back to CGST and SGST and returns a warning (see [M1](#checks-from-the-money-and-payroll-test-round)).
+
+### Record 14. Document numbers restart each financial year
+
+**Status:** In force. Extended to quotations, proformas and purchase orders.
+
+**Context.** Taking the highest existing number and adding one gives two users the same number when they save at the same time.
+
+**Choice.** Invoice numbers are unique within an Indian financial year (April to March) and are allocated inside the database transaction that saves the document. The existing number formats were kept.
+
+**Alternatives considered.** "Highest number plus one" was rejected because of that race.
+
+**Consequence.** The `finance_sequences` table holds one counter per document type and year, and a unique index is the final safeguard. The text said "unique per company"; one installation serves one company, so the index has no company column.
+
+### Record 15. Issued invoices are locked
+
+**Status:** Superseded in part. Credit notes were never built.
+
+**Choice.** Once an invoice is no longer a draft, it cannot be deleted and its lines cannot be edited. It can be cancelled with a reason. Reason not recorded.
+
+**What changed.** The original text said an issued invoice could be cancelled "or credited". The code has no credit note. An invoice with recorded payments cannot be cancelled until those payments are reversed.
+
+**Consequence.** To correct an issued invoice, cancel it and issue a new one. Cancelling frees the client expenses that were charged on it, so they can be charged again. A quotation that was converted is locked while its invoice stands.
+
+### Record 16. Overtime approvers
+
+**Status:** In force.
+
+**Choice.** Overtime may be approved or rejected by a Super Admin, by anyone in a manager-class role, or by a user with the attendance module or the `attendance.manage` permission. Nobody may review their own overtime. The code also includes delegated administrators. Reason not recorded.
+
+**Consequence.** The web app asks the server whether to show the buttons (`GET /api/attendance/overtime/access`), so the screen and the rule cannot disagree. The rule is in `artifacts/api-server/src/lib/overtimeAccess.ts`.
+
+### Record 17. Old overtime is treated as approved
+
+**Status:** In force.
+
+**Context.** Overtime recorded before approvals existed had no approver, so the new rule would have removed it from past pay.
+
+**Choice.** Overtime recorded before the change is marked approved with the note "approved by migration" and no approver. Only later overtime needs a manager.
+
+**Consequence.** Past months keep their overtime pay. The step runs once, when an older database is upgraded.
+
+## Phase 5 decisions
+
+These are the agreements about the database schema, the API contract and permissions. `lib/permissions/src/index.ts` cites this section.
+
+### Record 18. The schema files and SQL migrations are the only source of tables
+
+**Status:** In force.
+
+**Context.** Tables were created in several places, including code that altered the database while the server was running.
+
+**Choice.** The Drizzle schema files are the source. The SQL files in `lib/db/drizzle` are generated from them, with hand-written data steps where a change needs one, and can be replayed on an empty database. All other table-changing code was removed.
+
+**Consequence.** After editing the schema, run `npm run db:generate`. Start-up code only inserts data, such as the first administrator.
+
+### Record 19. Old databases are brought to a baseline without losing data
+
+**Status:** In force.
+
+**Context.** Existing databases had been built by several older methods and did not match each other.
+
+**Choice.** Migration 0000 creates the full schema on an empty database. A database that already has tables is first adjusted by a guarded script, `lib/db/drizzle/converge/converge.sql`. The script checks before each change and never drops a table or a column that holds data. The baseline is then recorded as applied.
+
+**What changed.** The notes detected an old database by looking for the users, clients and invoices tables. The code treats any database that has tables and no recorded baseline as an old one.
+
+**Consequence.** The first start on an old database is a real migration. [Deployment](deployment.md#deploying-this-to-an-existing-production-database) explains how to rehearse it.
+
+### Record 20. Migrations run when the server starts
+
+**Status:** In force.
+
+**Choice.** The API applies pending migrations before it accepts requests, under a database lock so that two servers cannot migrate at once. If a migration fails, the server exits with code 1.
+
+**Alternatives considered.** The code comments name one: serving traffic on a half-migrated schema, which was judged worse than not starting.
+
+**Consequence.** A deployment with a failing migration does not come up. The port opens only after the migrations and the start-up data step have finished. `npm run db:migrate` runs the same code by hand.
+
+### Record 21. The OpenAPI file is the API contract
+
+**Status:** In force.
+
+**Choice.** `lib/api-spec/openapi.yaml` is the source. The request validators in `lib/api-zod` and the web client in `lib/api-client-react` are generated from it. Existing operation names are kept stable, so that regenerating does not force changes in the web app.
+
+**Consequence.** Generated files are not edited by hand. A test checks that the file and the server's routes agree.
+
+### Record 22. One permission registry
+
+**Status:** In force.
+
+**Context.** The server and the web app each had their own list of permissions and modules.
+
+**Choice.** `lib/permissions` defines every permission key, module bundle and role default once. Both sides import it.
+
+**Alternatives considered.** The notes allowed the web app to import the registry through the API validation package. A small separate package was chosen; the reason is not recorded.
+
+**Consequence.** The registry also fixes how far a module reaches. The finance module covers all its sub-modules, but a sub-module such as invoices gives access only to itself. A module adds permissions, but it does not turn an employee into a manager. Users still carry roles in more than one place in the database. See [Known limitations](known-limitations.md#permissions-are-stored-in-two-systems).
+
+## Phase 6 decisions
+
+The project owners made these decisions on 2026-12-17.
+
+### Record 23. Statutory payroll deductions are not calculated (B-28)
+
+**Status:** In force.
+
+**Choice.** Payroll is the monthly salary minus loss of pay plus approved overtime. PF, ESI, professional tax and TDS are not calculated. Reason not recorded.
+
+**Consequence.** Payslips, the payroll page and the payroll API carry the note "Statutory deductions (PF/ESI/PT/TDS) are not calculated by this app." The net figure is therefore not a final take-home amount.
+
+### Record 24. Agency OS runs on one server (B-30, B-57, D-23)
+
+**Status:** In force. The documentation moved from the README to [Deployment](deployment.md#scaling-one-server).
+
+**Context.** The rate limits are counted in memory and uploaded files are on the server's own disk. Neither is shared between servers.
+
+**Choice.** Run one server with one persistent disk, and document what stops working with more. The reason for preferring this is not recorded.
+
+**Alternatives considered.** The deployment guide names what several servers would need: a shared store such as Redis for rate limits and object storage for files.
+
+**Consequence.** Capacity grows by using a larger server, not more servers.
+
+### Record 25. Files move out of the database (D-23)
+
+**Status:** In force.
+
+**Context.** Older versions stored copies of uploaded files as text inside Postgres.
+
+**Choice.** Files live on the upload disk. A command moves the old ones: it copies each file, checks its size and hash, and only then clears the database copy. It can be stopped and run again. Files that fail are left in place and reported.
+
+**Consequence.** The move is not automatic. The operator runs `npm run files:migrate`, as described in [Deployment](deployment.md#moving-files-out-of-postgres).
+
+### Record 26. The Telegram position is saved (B-57)
+
+**Status:** In force.
+
+**Choice.** The position in the Telegram message queue is stored in the settings row (`telegram_update_offset`).
+
+**Consequence.** A restart does not lose messages. The position is saved after each message, so if the server stops while one is being handled, that one message is handled again after the restart. Only one server may poll the bot.
+
+### Record 27. Exposed passwords are replaced, not erased from history (D-09, I-20)
+
+**Status:** In force. The checklist moved from the README to [Security](security.md#security-checklist-for-the-repo-owner).
+
+**Context.** An early commit exposed part of a database password, and the original code had a well-known default administrator password.
+
+**Choice.** Do not rewrite the git history. Give the repository owner a checklist for changing every affected password and secret instead. Reason not recorded.
+
+**Consequence.** The old values stay readable, so they must be changed. The code cannot show whether that has been done.
+
+## Tools and tests
+
+### Record 28. npm is the only package manager
+
+**Status:** In force.
+
+**Choice.** The repository uses npm workspaces and one `package-lock.json`. Reason not recorded.
+
+### Record 29. Tests use a real, local Postgres
+
+**Status:** Superseded in part. Docker is no longer needed.
+
+**Choice.** Tests run against a throwaway Postgres database on the local machine and refuse any database that is not local.
+
+**What changed.** The original text used a Docker container. The test setup now starts an embedded Postgres when nothing is listening on the test port. It ignores `.env` files, so a developer's own database settings cannot redirect it.
+
+## Review findings cited in the code
+
+Many comments and test names carry an id from a code review of the project. Those ids are findings, not owner decisions. This section says what each cited one means. The description comes from the code and its tests.
+
+### Findings with a letter and a number
+
+| Id | What it means in the code |
+| --- | --- |
+| B-19 | When the AI calendar request fails, the server returns an error and saves nothing. It used to save prewritten posts and report success. |
+| B-27, BG-11 | Leave requests are checked for valid dates, overlaps and remaining balance, and are approved in one database transaction. |
+| B-28 | See [Record 23](#record-23-statutory-payroll-deductions-are-not-calculated-b-28). |
+| B-29 | Salary, bank and PAN details are visible only to payroll managers and to the employee concerned. |
+| B-30 | See [Record 24](#record-24-agency-os-runs-on-one-server-b-30-b-57-d-23). |
+| B-33, FB-07 | Lists can be loaded in pages of at most 200 rows. Paging is optional, because some screens filter and count the whole list in the browser. |
+| B-57 | See [Record 24](#record-24-agency-os-runs-on-one-server-b-30-b-57-d-23) and [Record 26](#record-26-the-telegram-position-is-saved-b-57). |
+| BG-08 | Overtime needs approval. See [Record 7](#record-7-overtime-is-paid-at-15-times-the-hourly-rate-after-approval). |
+| <a id="d-07"></a>D-07 | Deleting a task hides the task and its subtasks and keeps the rows, so time entries and reports keep their history. |
+| D-09, I-20 | See [Record 27](#record-27-exposed-passwords-are-replaced-not-erased-from-history-d-09-i-20). |
+| D-16 | The database checks that money is not negative and that a document's total equals its subtotal minus discounts plus tax. The totals check is skipped, with a warning, on an old database whose rows break it. |
+| D-22 | The holiday date became a real date column. Other dates and true/false flags stored as text gained format checks. |
+| D-23 | See [Record 24](#record-24-agency-os-runs-on-one-server-b-30-b-57-d-23) and [Record 25](#record-25-files-move-out-of-the-database-d-23). |
+| FA-13 | An unknown content status falls back to a default label instead of breaking the screen. |
+| FA-30 | Dashboard counts treat "accepted" and "approved" quotations as the same outcome, and "rejected" and "declined" likewise. |
+| FA-33 | Invoice, project and task lists can be filtered on the server, so a screen does not load everything to show one client. |
+| FG-19 | A client's change request is read from its full text, including text that imitates an attachment line. |
+| FG-24 | A file is uploaded and attached in one request, so a failure leaves no unattached file behind. |
+| FG-47 | The attendance line in a work report comes from real attendance rows. It used to be a fixed sentence. |
+| FG-55 | The public calendar opens on a month that has posts, and posts without a date are listed separately. |
+| FG-59 | A task linked to several content posts appears once in the task list. |
+
+### Findings with a section number
+
+These numbers are sections of the same review.
+
+| Number | What it means in the code |
+| --- | --- |
+| 4.1 | Sign-in checks: exact email match and no built-in passwords (Record 2). |
+| 4.2, 4.6 | User management checks: only a Super Admin can create or promote a Super Admin, or remove an administrator or manager account or change its role, email or status. Deleting a user keeps the row. |
+| 4.3 | Upload checks (Record 3). |
+| 4.15 | The web app refreshes only the data a change affects, and polls at most once a minute while the tab is visible. |
+| 5.1 | Each request checks access to the individual record, not only to the type of record. |
+| 5.1-2 | Token checks: type, cookie, header and version (Record 1). |
+| 5.1-17 | Visibility of salary and bank details; the same finding as B-29. |
+| 5.2-1 | Fixed project routes are registered before the route that takes an id. |
+| 5.2-2 | Synchronising a user's system role keeps the user's other roles. |
+| 5.2-4 | Leave rules; the same finding as B-27 and BG-11. |
+| 5.2-5 | A work report can only move between allowed statuses, and nobody approves their own report. |
+| 5.2-6 | Work report auto-fill uses the recorded hours and counts of the person the report belongs to. |
+| 5.2-7 | A decision in the approval centre is applied to the idea or task it concerns. |
+| 5.2-8 | An idea can only move between allowed statuses, and two simultaneous approvals create one post and one task. |
+| 5.2-9 | Daily operations reports match shoot crew to users and separate leave from absence. |
+| 5.2-10 | Shoot changes are validated, double-booked crew are refused by default, and the crew is notified. |
+| 5.2-11 | Automatic content assignment uses roles and departments, not fixed names. |
+| 5.2-12 | Business dates are calendar dates in India. |
+| 5.2-13 | Approving a batch of AI-proposed actions affects only that batch. |
+| 5.2-14 | An invalid time zone or date in a daily report request is a clear error. |
+| 5.2-15 | Simultaneous comments on a post are all kept. |
+| 5.2-16 | Project and milestone ids, statuses and edit rights are checked. |
+| 5.2-18 | The script generator states that its result is a template. |
+| 5.2-19 | Audit logs are paged. |
+| 5.2-21 | "Done" and "Completed" tasks both count as finished everywhere. |
+| 5.2-23 | Attendance permission, absence and month-filter checks. |
+| 5.2-25 | Meetings have allowed status moves. The two ways of recording a shoot were deliberately not merged; see [Known limitations](known-limitations.md#shoots-can-be-recorded-in-two-places). |
+| 5.2-26 | Notification paging, deletion and validation. |
+| 5.2-27 | A performance score with too little evidence is shown as missing, not as an invented number. |
+| 5.2-28 | Work report access, paging, notifications and deletion. The reports module lets a user see all reports; changing someone else's needs the permission to approve reports. |
+| 5.6-2 | All signed-in pages are declared in one route registry. |
+| 5.6-29 | Position data in revision requests and pinned comments. |
+| 5.6-30, 5.6-31 | Replacing one image keeps the others, and an upload does not force a status. |
+| 5.6-33 | Only a post in review can be approved in the approval studio. |
+| 5.6-37 | Allowed stage moves in the approval studio. |
+| 5.7-3 | Keyboard and screen-reader support. |
+| 5.7-7 | An administrator can reset a user's password, because there is no email flow. Only a Super Admin can reset an administrator or manager account. |
+| 5.8-1 | Pages and the Excel library are loaded only when needed. |
+| 5.8-2 | Paging stays optional; the same subject as B-33. |
+| 5.8-3 | Lists can return only selected fields, and attendance lists can be bounded. |
+| 5.8-4 | Invoice template images are read once. |
+
+### Checks from the money and payroll test round
+
+Comments that say "QA", and `tests/integration/phase4-fix-batch.test.ts`, use these labels. They came from a test round on the money and payroll work.
+
+| Label | What it means in the code |
+| --- | --- |
+| S1 | Rounding is half away from zero, applied to the decimal text of a number. |
+| S-2 | The payslip shows the divisor behind the per-day rate (Record 9). |
+| S3 | Who may approve overtime (Record 16). |
+| S4 | Old overtime is approved by the migration (Record 17). |
+| S5 | Finalizing includes everyone who worked in the month, even if they are inactive now. |
+| M1 | An unknown company state gives a warning when choosing between IGST and CGST plus SGST. |
+| M2 | A typed document number must fit the format, be unused, and not push the counter ahead. |
+| M3 | When the Cancel action is offered for an invoice. |
+| M4 | GST periods include documents whose stored date also has a time. |
+| M5, M6 | Helpers used by the database upgrade. |
+| M7 | An overtime approval and a payroll finalization at the same moment cannot lose data. |
+| M8 | A received purchase order cannot be received again. |
+| M9 | The payslip shows the exact overtime hourly rate. |
+| M10 | A month with nobody to pay cannot be finalized. |
+
+## Index of names and ids cited in the code
+
+| Cited as | Where to read |
+| --- | --- |
+| "Money" | [Money](#money), Record 6 |
+| "Payroll and GST rules" | [Payroll and GST rules](#payroll-and-gst-rules), Records 7 to 11 |
+| "Phase 4 contracts" | [Phase 4 contracts](#phase-4-contracts), Records 12 to 17 |
+| "Overtime approvers" | [Record 16](#record-16-overtime-approvers) |
+| "Phase 5 decisions" | [Phase 5 decisions](#phase-5-decisions), Records 18 to 22 |
+| "Phase 6 decision" | [Phase 6 decisions](#phase-6-decisions), Records 23 to 27 |
+| "owner decision 2026-12-16" on holidays | [Record 9](#record-9-paid-holidays-stay-in-the-pay-divisor) |
+| "owner decision 2026-12-16" on legacy overtime | [Record 17](#record-17-old-overtime-is-treated-as-approved) |
+| "user decision 2026-12-17", B-28 | [Record 23](#record-23-statutory-payroll-deductions-are-not-calculated-b-28) |
+| `pdf-print.ts`, "using the company state (decisions.md)" | [Record 13](#record-13-one-totals-rule-for-invoices-quotations-and-purchase-orders) |
+| B-30, D-23 | [Record 24](#record-24-agency-os-runs-on-one-server-b-30-b-57-d-23); for files, [Record 25](#record-25-files-move-out-of-the-database-d-23) |
+| B-57 | [Record 26](#record-26-the-telegram-position-is-saved-b-57) |
+| D-09, I-20 | [Record 27](#record-27-exposed-passwords-are-replaced-not-erased-from-history-d-09-i-20) |
+| B-19, B-27, B-29, B-33, BG-08, BG-11, D-07, D-16, D-22, FA-13, FA-30, FA-33, FB-07, FG-19, FG-24, FG-47, FG-55, FG-59 | [Findings with a letter and a number](#findings-with-a-letter-and-a-number) |
+| 4.1 to 4.15 and 5.1 to 5.8-4 | [Findings with a section number](#findings-with-a-section-number) |
+| S1 to S5, S-2, M1 to M10 | [Checks from the money and payroll test round](#checks-from-the-money-and-payroll-test-round) |

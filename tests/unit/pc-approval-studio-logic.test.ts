@@ -82,6 +82,8 @@ describe("studio dates and the one month rule", () => {
     expect(isOverdueApproval(post({ scheduledAt: "2026-12-15", status: "IN_REVIEW" }), today)).toBe(true);
     expect(isOverdueApproval(post({ scheduledAt: "2026-12-16", status: "IN_REVIEW" }), today)).toBe(false);
     expect(isOverdueApproval(post({ scheduledAt: "2026-12-01", status: "PUBLISHED" }), today)).toBe(false);
+    // COMPLETED is a published post the server has verified: finished, not overdue
+    expect(isOverdueApproval(post({ scheduledAt: "2026-12-01", status: "COMPLETED" }), today)).toBe(false);
     expect(isOverdueApproval(post({ scheduledAt: "garbage", status: "IDEA" }), today)).toBe(false);
   });
 
@@ -92,6 +94,7 @@ describe("studio dates and the one month rule", () => {
     expect(isAwaitingReview(post({ status: "PRODUCTION", scheduledAt: "2026-12-17" }), today)).toBe(true);
     expect(isAwaitingReview(post({ status: "PRODUCTION", scheduledAt: "2026-12-17", internalApprovalStatus: "APPROVED" }), today)).toBe(false);
     expect(isAwaitingReview(post({ status: "PUBLISHED", scheduledAt: "2026-12-17" }), today)).toBe(false);
+    expect(isAwaitingReview(post({ status: "COMPLETED", scheduledAt: "2026-12-17" }), today)).toBe(false);
   });
 });
 
@@ -103,8 +106,10 @@ describe("approval gating (5.6-33)", () => {
       expect(gate.ok).toBe(false);
       expect(gate.reason).toMatch(/In Review/);
     }
-    for (const status of ["ADMIN_APPROVED", "SCHEDULED", "SCHEDULING", "PUBLISHED", "POSTED"]) {
-      expect(approvalGate(post({ status })).ok).toBe(false);
+    for (const status of ["ADMIN_APPROVED", "SCHEDULED", "SCHEDULING", "PUBLISHED", "POSTED", "COMPLETED"]) {
+      const gate = approvalGate(post({ status }));
+      expect(gate.ok).toBe(false);
+      expect(gate.reason).toMatch(/nothing left to approve/);
     }
     expect(approvalGate(post({})).ok).toBe(false); // missing status reads as Idea
     expect(approvalGate(null).ok).toBe(false);
@@ -129,7 +134,7 @@ describe("stepper transitions (5.6-37)", () => {
     expect(getStageStep("SHOOTING")).toBe(1);
     expect(getStageStep("DESIGNING")).toBe(2);
     expect(getStageStep("IN_REVIEW")).toBe(3);
-    for (const s of ["ADMIN_APPROVED", "SCHEDULED", "SCHEDULING", "PUBLISHED", "POSTED"]) expect(getStageStep(s)).toBe(4);
+    for (const s of ["ADMIN_APPROVED", "SCHEDULED", "SCHEDULING", "PUBLISHED", "POSTED", "COMPLETED"]) expect(getStageStep(s)).toBe(4);
   });
 
   it("refuses SCHEDULED without both approvals, a date and a manager", () => {
@@ -147,7 +152,7 @@ describe("stepper transitions (5.6-37)", () => {
 
   it("never writes ADMIN_APPROVED from the stepper and locks published posts", () => {
     expect(checkStepTransition({ post: base, targetStatus: "ADMIN_APPROVED", isManager: true }).allowed).toBe(false);
-    for (const status of ["PUBLISHED", "POSTED", "SCHEDULING"]) {
+    for (const status of ["PUBLISHED", "POSTED", "SCHEDULING", "COMPLETED"]) {
       expect(checkStepTransition({ post: { ...base, status }, targetStatus: "IDEA", isManager: true }).allowed).toBe(false);
     }
   });

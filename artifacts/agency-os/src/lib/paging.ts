@@ -2,7 +2,7 @@
  * Pure helpers for paged lists (Phase 6 follow-up, FB-07 / B-33).
  *
  * The list endpoints take an opt-in `?limit=&offset=` (at most 200) and always answer with the whole result size in
- * the `X-Total-Count` header. No React in here: unit-tested in tests/unit/paging.test.ts.
+ * the `X-Total-Count` header. No React in here: unit-tested in tests/unit/paging-and-reset.test.ts.
  */
 
 /** Rows shown per page in every paged table. */
