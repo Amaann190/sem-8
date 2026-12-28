@@ -17,9 +17,9 @@ import { eq, ilike, or, and, inArray, desc, asc, sql, isNull } from "drizzle-orm
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
-import { requirePermission, isManagerRole } from "../middleware/auth";
+import { hasPermission, requireAnyPermission, requirePermission, isManagerRole } from "../middleware/auth";
 import { canManageModuleSection, hasConfiguredModule } from "../middleware/moduleAccess";
-import { assertClientAccess } from "../lib/clientAccess";
+import { accessibleClientIds, assertClientAccess } from "../lib/clientAccess";
 import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
 import { round2, toMoney } from "../lib/money";
 import { todayIST } from "../lib/ist";
@@ -178,6 +178,20 @@ router.post("/", requirePermission("clients.create"), validateBody(CreateClientB
   const sanitized = sanitizeClient(body, false);
   const [row] = await db.insert(clientsTable).values(sanitized).returning();
   return res.status(201).json(row);
+}));
+
+// Client names for the optional client picker of project and report screens. The same clients as GET /clients, but an
+// account that may not see clients gets an empty list instead of a 403. Registered before "/:id".
+router.get("/options", requireAnyPermission("clients.view", "projects.view", "reports.view", "content.view"), asyncHandler(async (req, res) => {
+  if (!hasPermission(req, "clients.view")) return res.json([]);
+  const visibleIds = await accessibleClientIds(req);
+  if (visibleIds && visibleIds.length === 0) return res.json([]);
+  const rows = await db
+    .select({ id: clientsTable.id, companyName: clientsTable.companyName })
+    .from(clientsTable)
+    .where(and(isNull(clientsTable.deletedAt), visibleIds ? inArray(clientsTable.id, visibleIds) : undefined))
+    .orderBy(clientsTable.companyName, clientsTable.id);
+  return res.json(rows);
 }));
 
 router.get("/:id", requirePermission("clients.view"), asyncHandler(async (req, res) => {

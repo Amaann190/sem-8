@@ -1,6 +1,7 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAssignableUsers } from "@/hooks/use-assignable-users";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,11 +91,7 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
     enabled: expanded,
   });
 
-  const { data: users } = useQuery<Array<{ id: string; name: string }>>({
-    queryKey: ["users-list"],
-    queryFn: () => apiJson<Array<{ id: string; name: string }>>("/api/users").catch(() => []),
-    enabled: dialogOpen && isAdmin,
-  });
+  const users = useAssignableUsers({ enabled: dialogOpen && isAdmin });
 
   // Only this project's tasks (the server filters by `projectId`).
   const { data: allTasks } = useQuery<SubprojectTask[]>({

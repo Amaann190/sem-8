@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  useListContentPosts, useListClients, useListUsers, useCreateCalendarShare, useListCalendarShares,
+  useListContentPosts, useListClients, useCreateCalendarShare, useListCalendarShares,
   getListContentPostsQueryKey,
 } from "@workspace/api-client-react";
+import { useAssignableUsers } from "@/hooks/use-assignable-users";
 import { toast } from "sonner";
 import { AlertTriangle } from "lucide-react";
 import { useAuth } from "@/App";
@@ -94,8 +95,7 @@ export default function ContentPage() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [selectedDayViewDate, setSelectedDayViewDate] = useState<string | null>(null);
 
-  const { data: usersData } = useListUsers();
-  const users = (usersData ?? []) as UserOption[];
+  const users: UserOption[] = useAssignableUsers() ?? [];
 
   const month = format(currentMonth, "yyyy-MM");
   const canViewClientDirectory = canManageModule(user, "clients");

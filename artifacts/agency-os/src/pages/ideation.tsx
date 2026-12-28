@@ -2,7 +2,8 @@ import { safeHttpUrl } from "@/lib/pdf-utils";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useListClients, useListUsers } from "@workspace/api-client-react";
+import { useListClients } from "@workspace/api-client-react";
+import { useAssignableUsers } from "@/hooks/use-assignable-users";
 import { toast } from "sonner";
 import { useAuth } from "@/App";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -98,7 +99,7 @@ export default function IdeationPage() {
   const busyRef = useRef(false); // blocks a second click before React re-renders the disabled state
 
   const { data: clients = [] } = useListClients();
-  const { data: users = [] } = useListUsers();
+  const users = useAssignableUsers() ?? [];
 
   const { data: overview, isError: overviewFailed, error: overviewError } = useQuery<IdeationExportOverview>({
     queryKey: ["/api/ideation/overview", clientId, month],

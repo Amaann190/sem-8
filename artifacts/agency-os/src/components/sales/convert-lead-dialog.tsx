@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Rocket, CheckCircle2 } from "lucide-react";
 import { serverMessage } from "@/lib/server-error";
+import { useAuth } from "@/App";
+import { hasModuleAccess } from "@/lib/permissions";
 
 const SELECT_CLASS =
   "w-full h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
@@ -18,6 +20,7 @@ const SELECT_CLASS =
 export function ConvertLeadDialog({ lead, onClose }: { lead: Lead | null; onClose: () => void }) {
   const qc = useQueryClient();
   const [, setLocation] = useLocation();
+  const { user } = useAuth();
   const [retainer, setRetainer] = useState("");
   const [template, setTemplate] = useState("SOCIAL_MEDIA");
   const [doc, setDoc] = useState("INVOICE");
@@ -40,7 +43,8 @@ export function ConvertLeadDialog({ lead, onClose }: { lead: Lead | null; onClos
         qc.invalidateQueries({ queryKey: ["projects"] });
         qc.invalidateQueries({ queryKey: ["tasks"] });
         onClose();
-        if (data.client?.id) setLocation(`/clients/${data.client.id}`);
+        // Sales staff without the Clients module cannot open the client page, so they stay where they are.
+        if (data.client?.id && hasModuleAccess(user, "clients")) setLocation(`/clients/${data.client.id}`);
       },
       onError: (err: unknown) => toast.error(serverMessage(err, "Failed to convert lead")),
     },

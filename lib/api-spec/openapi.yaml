@@ -265,6 +265,26 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /users/assignees:
+    get:
+      operationId: listAssignableUsers
+      tags:
+        - users
+      summary: List team members work can be assigned to
+      description: "Active team members with name and role only. Needs one of projects.create, projects.edit, content.view or ideation.view (not users.view)."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AssignableUser"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /users/audit-logs:
     get:
       operationId: listAuditLogs
@@ -623,6 +643,26 @@ paths:
                 $ref: "#/components/schemas/Client"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /clients/options:
+    get:
+      operationId: listClientOptions
+      tags:
+        - clients
+      summary: List client names for a picker
+      description: "The clients GET /clients would return, with id and name only. Empty (not 403) for an account without clients.view. Needs one of clients.view, projects.view, reports.view or content.view."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ClientOption"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -10686,6 +10726,30 @@ components:
         orderIndex:
           type:
             - integer
+            - "null"
+    ClientOption:
+      type: object
+      required:
+        - id
+        - companyName
+      properties:
+        id:
+          type: string
+        companyName:
+          type: string
+    AssignableUser:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        systemRole:
+          type:
+            - string
             - "null"
     ProjectRequest:
       type: object

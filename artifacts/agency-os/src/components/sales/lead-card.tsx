@@ -2,19 +2,20 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Lead } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
-import { Trash2, Edit2, Calendar, Phone, IndianRupee } from "lucide-react";
+import { Trash2, Edit2, Calendar, Phone, IndianRupee, Rocket } from "lucide-react";
 import { cn, formatDateOnly } from "@/lib/utils";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { callBucket } from "./lead-logic";
+import { callBucket, isUnconvertedWin } from "./lead-logic";
 
 /** A lead card on the kanban board (also used, without drag behaviour, inside the DragOverlay). */
 export function SortableLeadCard({
-  lead, onDelete, isDragOverlay, onEdit,
+  lead, onDelete, isDragOverlay, onEdit, onConvert,
 }: {
   lead: Lead;
   onDelete?: (lead: Lead) => void;
   isDragOverlay?: boolean;
   onEdit?: (lead: Lead) => void;
+  onConvert?: (lead: Lead) => void;
 }) {
   const confirmAction = useConfirm();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: lead.id });
@@ -109,6 +110,20 @@ export function SortableLeadCard({
         <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2 bg-muted/30 p-1.5 rounded border border-border/40 font-mono whitespace-pre-wrap">
           {lead.description}
         </p>
+      )}
+
+      {onConvert && !isDragOverlay && isUnconvertedWin(lead) && (
+        <Button
+          type="button" size="sm"
+          className="w-full h-7 mt-2 gap-1 text-xs bg-emerald-700 hover:bg-emerald-800 text-white"
+          aria-label={`Convert ${lead.title} to client`}
+          // The whole card is the drag handle: keep presses and Enter/Space on the button from lifting it.
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onConvert(lead); }}
+        >
+          <Rocket className="h-3 w-3" /> Convert to client
+        </Button>
       )}
     </div>
   );

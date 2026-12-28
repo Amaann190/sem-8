@@ -1272,6 +1272,18 @@ export interface MilestoneUpdate {
   orderIndex?: number | null;
 }
 
+export interface ClientOption {
+  id: string;
+  companyName: string;
+}
+
+export interface AssignableUser {
+  id: string;
+  name: string;
+  /** @nullable */
+  systemRole?: string | null;
+}
+
 /**
  * List endpoints add joined names (project, requester) as extra keys.
  */

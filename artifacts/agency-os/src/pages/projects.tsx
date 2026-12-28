@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   useCreateProject, useUpdateProject, useDeleteProject,
-  useListClients, useListUsers, getListProjectsQueryKey, getListClientsQueryKey, getListUsersQueryKey,
+  useListClientOptions, getListProjectsQueryKey,
   type Project,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/App";
 import { canManageModule, isManagerOrAdminRole } from "@/lib/permissions";
 import { serverMessage } from "@/lib/server-error";
+import { useAssignableUsers } from "@/hooks/use-assignable-users";
 import { ProjectDetailModal } from "@/components/projects/project-detail-modal";
 import { ProjectCard } from "@/components/projects/project-card";
 import { ProjectFormDialog } from "@/components/projects/project-form-dialog";
@@ -72,14 +73,8 @@ export default function ProjectsPage() {
   // and shown 50 at a time.
   const { items: projects, isLoading, isError: projectsError, error: projectsErr, refetch: refetchProjects } = usePagedList<Project>("/api/projects", { all: true });
   const [page, setPage] = usePageState(`${search}|${statusFilter}`);
-  const canViewClients = isManagerOrAdminRole(user) || canManageModule(user, "clients") || isAdmin;
-  const canViewUsers = isManagerOrAdminRole(user) || canManageModule(user, "team") || isAdmin;
-  const { data: clients } = useListClients(undefined, {
-    query: { enabled: Boolean(user) && canViewClients, queryKey: getListClientsQueryKey() },
-  });
-  const { data: users } = useListUsers({
-    query: { enabled: Boolean(user) && canViewUsers, queryKey: getListUsersQueryKey() },
-  });
+  const { data: clients } = useListClientOptions();
+  const users = useAssignableUsers();
 
   const refresh = () => qc.invalidateQueries({ queryKey: getListProjectsQueryKey() });
 

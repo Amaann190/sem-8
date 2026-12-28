@@ -15,8 +15,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SearchBar } from "@/components/common/SearchBar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { TrendingUp, Calendar, Phone, Mail, FileText, ArrowRight } from "lucide-react";
+import { TrendingUp, Calendar, Phone, Mail, FileText, ArrowRight, Rocket } from "lucide-react";
 import { cn, formatDateOnly } from "@/lib/utils";
+import { ConvertLeadDialog } from "@/components/sales/convert-lead-dialog";
+import { isUnconvertedWin, shouldOfferConversion } from "@/components/sales/lead-logic";
 
 type LeadRow = Lead & { description?: string | null; notes?: string | null; nextCallDate?: string | null };
 
@@ -35,6 +37,7 @@ export default function EmployeeLeadsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [selectedLead, setSelectedLead] = useState<LeadRow | null>(null);
+  const [convertLead, setConvertLead] = useState<Lead | null>(null);
 
   // Form states for lead update
   const [stage, setStage] = useState("");
@@ -83,7 +86,12 @@ export default function EmployeeLeadsPage() {
       description,
       notes,
     };
-    updateLeadMutation.mutate({ id: selectedLead.id, data });
+    const previousStage = selectedLead.stage;
+    updateLeadMutation.mutate({ id: selectedLead.id, data }, {
+      onSuccess: (saved) => {
+        if (shouldOfferConversion(previousStage, saved)) setConvertLead(saved);
+      },
+    });
   };
 
   return (
@@ -183,12 +191,25 @@ export default function EmployeeLeadsPage() {
                       Update Lead <ArrowRight className="h-3.5 w-3.5" />
                     </span>
                   </div>
+
+                  {isUnconvertedWin(l) && (
+                    <Button
+                      type="button" size="sm"
+                      className="w-full h-8 gap-1.5 text-xs bg-emerald-700 hover:bg-emerald-800 text-white"
+                      aria-label={`Convert ${l.title} to client`}
+                      onClick={(e) => { e.stopPropagation(); setConvertLead(l); }}
+                    >
+                      <Rocket className="h-3.5 w-3.5" /> Convert to client
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             );
           })}
         </div>
       )}
+
+      <ConvertLeadDialog lead={convertLead} onClose={() => setConvertLead(null)} />
 
       {/* Edit Lead Modal for Employee */}
       <Dialog open={!!selectedLead} onOpenChange={(open) => !open && setSelectedLead(null)}>

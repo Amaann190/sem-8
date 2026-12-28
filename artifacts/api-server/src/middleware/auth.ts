@@ -112,6 +112,8 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
   (req as Request & { userId: string }).userId = userId;
   (req as any).userSystemRole = user.systemRole;
   (req as any).userRoleText = user.role;
+  // Router-level guards (routes/meetings.ts) read this before any permission middleware has run.
+  (req as any).userConfiguredModules = parseConfiguredModules(user.allowedModules);
   // Per-request cache: the permission middleware reuses this row instead of reading the user a second time.
   // It lives only on this request, so a role or module change is always seen by the next request.
   (req as any).authUserRow = user;

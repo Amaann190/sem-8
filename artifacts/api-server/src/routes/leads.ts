@@ -415,26 +415,27 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
 
     await tx.update(leadsTable).set({ convertedClientId: client.id }).where(eq(leadsTable.id, leadId));
   }
-  });
 
-  // Audit Log
-  try {
-    await db.insert(auditLogsTable as any).values({
-      userId: requesterId,
-      action: "CONVERT_LEAD",
-      entity: "lead",
-      entityId: leadId,
-      metadata: {
-        leadTitle: lead.title,
-        clientId: createdClient?.id,
-        projectId: createdProject?.id,
-        tasksCreated: createdTasks.length,
-        documentType: createDocument,
-      },
-    });
-  } catch (err) {
-    logger.warn({ err, leadId: lead.id }, "Lead conversion succeeded but the activity log entry failed");
-  }
+  // 5. Audit entry, inside the transaction: a conversion that cannot be recorded fails and is rolled back.
+  const [requester] = await tx.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, requesterId));
+  await tx.insert(auditLogsTable).values({
+    adminUserId: requesterId,
+    adminUserName: requester?.name ?? null,
+    // audit_logs targets users: keep the required target id and name the lead in the target name and details.
+    targetUserId: requesterId,
+    targetUserName: `Lead: ${lead.title}`,
+    action: "CONVERT_LEAD",
+    reason: "Won lead converted to client",
+    details: JSON.stringify({
+      leadId,
+      leadTitle: lead.title,
+      clientId: createdClient?.id ?? null,
+      projectId: createdProject?.id ?? null,
+      tasksCreated: createdTasks.length,
+      documentType: createDocument,
+    }),
+  });
+  });
 
   // Notify Admins
   try {

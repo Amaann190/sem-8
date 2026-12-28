@@ -93,6 +93,16 @@ describe("canAccessRoute", () => {
     expect(can({ systemRole: "X", allowedModules: ["users"] }, "/users")).toBe(true);
   });
 
+  it("Meetings is offered only to accounts the meetings API lets in", () => {
+    for (const p of ["/meetings", "/employee/meetings"]) {
+      expect(can({ systemRole: "EMPLOYEE", allowedModules: ["meetings"] }, p)).toBe(true);
+      // The Time module alone gets a 403 from the API, whether it is configured or a role default.
+      expect(can({ systemRole: "EMPLOYEE", allowedModules: ["time"] }, p)).toBe(false);
+      expect(can({ systemRole: "DESIGNER" }, p)).toBe(false);
+      expect(can({ systemRole: "MANAGER" }, p)).toBe(true);
+    }
+  });
+
   it("settings and user management need their module", () => {
     expect(can(employee, "/settings")).toBe(false);
     expect(can({ systemRole: "X", allowedModules: ["settings"] }, "/settings")).toBe(true);

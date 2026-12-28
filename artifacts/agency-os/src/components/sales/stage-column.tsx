@@ -11,12 +11,13 @@ import { Button } from "@/components/ui/button";
 import { PAGE_SIZE } from "@/lib/paging";
 
 export function DroppableStage({
-  stage, stageLeads, onDelete, onEdit,
+  stage, stageLeads, onDelete, onEdit, onConvert,
 }: {
   stage: (typeof STAGES)[number];
   stageLeads: Lead[];
   onDelete: (lead: Lead) => void;
   onEdit: (lead: Lead) => void;
+  onConvert: (lead: Lead) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.key });
   // A board cannot be paged, so a long column shows its first 50 cards and a button for the rest.
@@ -40,7 +41,7 @@ export function DroppableStage({
       <div className="p-2 space-y-2 flex-1 min-h-[150px]">
         <SortableContext items={visibleLeads.map((l) => l.id)} strategy={verticalListSortingStrategy}>
           {visibleLeads.map((lead) => (
-            <SortableLeadCard key={lead.id} lead={lead} onDelete={onDelete} onEdit={onEdit} />
+            <SortableLeadCard key={lead.id} lead={lead} onDelete={onDelete} onEdit={onEdit} onConvert={onConvert} />
           ))}
         </SortableContext>
 

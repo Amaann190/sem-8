@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import {
   useCreateLead, useUpdateLead, useDeleteLead,
   useGetPipelineSummary, getListLeadsQueryKey, getListScheduledCallsQueryKey, getGetPipelineSummaryQueryKey,
@@ -24,7 +25,7 @@ import { DroppableStage } from "@/components/sales/stage-column";
 import { SalesTasksTab } from "@/components/sales/sales-tasks-tab";
 import { LeadFormDialog } from "@/components/sales/lead-form-dialog";
 import { ConvertLeadDialog } from "@/components/sales/convert-lead-dialog";
-import { leadFormToPayload, type LeadFormValues } from "@/components/sales/lead-logic";
+import { leadFormToPayload, shouldOfferConversion, type LeadFormValues } from "@/components/sales/lead-logic";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
 import { usePagedList, type ListPage } from "@/hooks/use-paged-list";
 
@@ -111,10 +112,15 @@ export default function SalesPage() {
 
   const handleFormSubmit = (values: LeadFormValues, leadId: string | null) => {
     if (createMutation.isPending || updateMutation.isPending) return;
+    // Saving a lead as Won asks for the conversion details, exactly like dragging it to Won.
+    const previousStage = leadId ? editLead?.stage : null;
+    const onSuccess = (saved: Lead) => {
+      if (shouldOfferConversion(previousStage, saved)) setConvertLead(saved);
+    };
     if (leadId) {
-      updateMutation.mutate({ id: leadId, data: leadFormToPayload(values, "edit") });
+      updateMutation.mutate({ id: leadId, data: leadFormToPayload(values, "edit") }, { onSuccess });
     } else {
-      createMutation.mutate({ data: leadFormToPayload(values, "create") });
+      createMutation.mutate({ data: leadFormToPayload(values, "create") }, { onSuccess });
     }
   };
 
@@ -127,10 +133,12 @@ export default function SalesPage() {
     setActiveLead(null);
     if (!over) return;
     const leadId = String(active.id);
-    const newStage = String(over.id);
+    // Cards are drop targets too: landing on one means the column it sits in.
+    const newStage = leads.find((l) => l.id === over.id)?.stage ?? String(over.id);
     const lead = leads.find((l) => l.id === leadId);
     if (!lead || lead.stage === newStage || !isStageKey(newStage)) return;
-    if (newStage === "WON") {
+    // A lead that already has its client is only moved back; converting it again would be refused.
+    if (newStage === "WON" && !lead.convertedClientId) {
       setConvertLead(lead);
       return;
     }
@@ -246,10 +254,16 @@ export default function SalesPage() {
                     stageLeads={filteredLeads.filter((l) => l.stage === stage.key)}
                     onDelete={(lead) => { if (!deleteMutation.isPending) deleteMutation.mutate({ id: lead.id }); }}
                     onEdit={openEdit}
+                    onConvert={setConvertLead}
                   />
                 ))}
               </div>
-              <DragOverlay>{activeLead ? <SortableLeadCard lead={activeLead} isDragOverlay /> : null}</DragOverlay>
+              {/* On document.body: the page's fade-in leaves a transform behind, which would shift this fixed overlay
+                  (and with it the drop position) by the width of the sidebar. */}
+              {createPortal(
+                <DragOverlay>{activeLead ? <SortableLeadCard lead={activeLead} isDragOverlay /> : null}</DragOverlay>,
+                document.body,
+              )}
             </DndContext>
           )}
         </>

@@ -4,11 +4,9 @@ import {
   useListProjects,
   useCreateProject,
   useUpdateProject,
-  useListClients,
-  useListUsers,
-  getListClientsQueryKey,
+  useListClientOptions,
+  getListClientOptionsQueryKey,
   getListProjectsQueryKey,
-  getListUsersQueryKey,
 } from "@workspace/api-client-react";
 import type { Project, ProjectInput } from "@workspace/api-client-react";
 import { errorMessage } from "@/lib/api-fetch";
@@ -44,6 +42,7 @@ import { Input } from "@/components/ui/input";
 import { SearchBar } from "@/components/common/SearchBar";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { useAssignableUsers } from "@/hooks/use-assignable-users";
 import { ProjectDetailModal } from "@/components/projects/project-detail-modal";
 import {
   FolderKanban,
@@ -120,12 +119,11 @@ export default function EmployeeProjectsPage() {
 
   const { data: projectList, isLoading, isError, error: loadError, refetch } = useListProjects();
   const projects = projectList as ProjectRow[] | undefined;
-  const { data: clients } = useListClients(undefined, {
-    query: { queryKey: getListClientsQueryKey(), enabled: Boolean(user) },
+  // Both lists only fill the pickers of the "Create New Project" dialog.
+  const { data: clients } = useListClientOptions({
+    query: { queryKey: getListClientOptionsQueryKey(), enabled: createDialogOpen },
   });
-  const { data: users } = useListUsers({
-    query: { queryKey: getListUsersQueryKey(), enabled: Boolean(user) },
-  });
+  const users = useAssignableUsers({ enabled: createDialogOpen });
 
   // Permission check: managers, admins, or users granted access to projects module
   const canManageProjects = Boolean(

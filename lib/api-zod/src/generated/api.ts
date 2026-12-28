@@ -170,6 +170,18 @@ export const CreateUserBody = zod.object({
 
 
 /**
+ * Active team members with name and role only. Needs one of projects.create, projects.edit, content.view or ideation.view (not users.view).
+ * @summary List team members work can be assigned to
+ */
+export const ListAssignableUsersResponseItem = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "systemRole": zod.string().nullish()
+})
+export const ListAssignableUsersResponse = zod.array(ListAssignableUsersResponseItem)
+
+
+/**
  * Newest first. Without limit/offset the latest 100 rows are returned. Header X-Total-Count carries the total.
  * @summary List access audit logs
  */
@@ -497,6 +509,17 @@ export const CreateClientBody = zod.object({
   "panNumber": zod.string().nullish(),
   "shippingAddress": zod.string().nullish()
 })
+
+
+/**
+ * The clients GET /clients would return, with id and name only. Empty (not 403) for an account without clients.view. Needs one of clients.view, projects.view, reports.view or content.view.
+ * @summary List client names for a picker
+ */
+export const ListClientOptionsResponseItem = zod.object({
+  "id": zod.string(),
+  "companyName": zod.string()
+})
+export const ListClientOptionsResponse = zod.array(ListClientOptionsResponseItem)
 
 
 /**

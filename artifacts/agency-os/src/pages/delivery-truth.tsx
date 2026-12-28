@@ -3,7 +3,7 @@ import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { useListClients } from "@workspace/api-client-react";
+import { useListClientOptions } from "@workspace/api-client-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -85,7 +85,7 @@ export default function DeliveryTruthPage() {
   const [freezing, setFreezing] = useState(false);
   const [exporting, setExporting] = useState(false);
 
-  const { data: clients = [] } = useListClients();
+  const { data: clients = [] } = useListClientOptions();
 
   const validMonth = MONTH_PATTERN.test(month);
 

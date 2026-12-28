@@ -45,6 +45,8 @@ const NAV_GROUP_ORDER: readonly NavGroupId[] = ["overview", "operations", "finan
 export interface RouteAccess {
   /** Open to anyone holding ANY of these modules (the Super Admin always passes). Omit: every signed-in user. */
   modules?: readonly string[];
+  /** Modules that open the route only for a manager-class `systemRole`: the API lets those in without `modules`. */
+  managerModules?: readonly string[];
   /** Manager-class accounts only (the server's exact role list), plus the Super Admin. */
   manager?: boolean;
   /** The Super Admin only. */
@@ -108,8 +110,8 @@ export const ROUTES = [
   { id: "tasks", path: "/tasks", label: "Tasks", icon: "check", access: { modules: ["tasks"] }, nav: { admin: { group: "operations" } } },
   { id: "employee-tasks", path: "/employee/tasks", label: "My Tasks", icon: "check", access: { modules: ["tasks"] }, nav: { employee: { group: "operations" } } },
   { id: "workload", path: "/workload", label: "Team Workload", icon: "users", iconClass: "text-sky-700 dark:text-sky-400", access: { modules: ["tasks", "projects", "team"] }, nav: { admin: { group: "operations" } } },
-  { id: "meetings", path: "/meetings", label: "Meetings", icon: "calendarDays", iconClass: "text-blue-600 dark:text-blue-400", access: { modules: ["meetings", "time"] }, nav: { admin: { group: "operations" } } },
-  { id: "employee-meetings", path: "/employee/meetings", label: "Meetings", icon: "calendarDays", iconClass: "text-blue-600 dark:text-blue-400", access: { modules: ["meetings", "time"] }, nav: { employee: { group: "operations" } } },
+  { id: "meetings", path: "/meetings", label: "Meetings", icon: "calendarDays", iconClass: "text-blue-600 dark:text-blue-400", access: { modules: ["meetings"], managerModules: ["time"] }, nav: { admin: { group: "operations" } } },
+  { id: "employee-meetings", path: "/employee/meetings", label: "Meetings", icon: "calendarDays", iconClass: "text-blue-600 dark:text-blue-400", access: { modules: ["meetings"], managerModules: ["time"] }, nav: { employee: { group: "operations" } } },
   { id: "content", path: "/content", label: "Content Calendar", icon: "calendar", access: { modules: ["content"] }, nav: { admin: { group: "operations" } } },
   { id: "employee-content", path: "/employee/content-calendar", label: "Content Calendar", icon: "calendar", access: { modules: ["content"] }, nav: { employee: { group: "operations" } } },
   { id: "ideation", path: "/ideation", label: "Content Ideation", icon: "lightbulb", iconClass: "text-amber-700 dark:text-amber-400", access: { modules: ["ideation", "content"] }, nav: { admin: { group: "operations" }, employee: { group: "operations" } } },
@@ -241,7 +243,8 @@ export function canAccessRoute(
   if (superAdmin) return true;
   if (access.manager && !isManagerClass(user)) return false;
   if (!access.modules || access.modules.length === 0) return true;
-  return access.modules.some((module) => hasModuleAccess(user, module));
+  if (access.modules.some((module) => hasModuleAccess(user, module))) return true;
+  return isManagerRole(user.systemRole) && (access.managerModules ?? []).some((module) => hasModuleAccess(user, module));
 }
 
 // ─── Navigation ─────────────────────────────────────────────────────────

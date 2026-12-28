@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
-import { requirePermission } from "../middleware/auth";
+import { requireAnyPermission, requirePermission } from "../middleware/auth";
 import { syncUserEmployeeAndRole } from "../services/userService";
 import { parsePagination, setTotalCount, MAX_PAGE_SIZE } from "../lib/pagination";
 import { isRootUser, countOtherActiveRoots, normalizeRoleName, ROLE_NAME_PATTERN, isElevatedRoleName } from "../lib/userGuards";
@@ -86,6 +86,17 @@ router.get("/audit-logs", requirePermission("users.view"), asyncHandler(async (r
 router.get("/", requirePermission("users.view"), asyncHandler(async (req, res) => {
   const rows = await db.select(USER_SAFE_COLS).from(usersTable).where(isNull(usersTable.deletedAt));
   return res.json(rows.map(parseModules));
+}));
+
+// Active team members to pick from when assigning work. The full team list above needs users.view, which the Projects,
+// Content and Ideation modules do not grant, so this returns only what an assignee picker shows.
+router.get("/assignees", requireAnyPermission("projects.create", "projects.edit", "content.view", "ideation.view"), asyncHandler(async (_req, res) => {
+  const rows = await db
+    .select({ id: usersTable.id, name: usersTable.name, systemRole: usersTable.systemRole })
+    .from(usersTable)
+    .where(and(isNull(usersTable.deletedAt), eq(usersTable.isActive, true)))
+    .orderBy(usersTable.name, usersTable.id);
+  return res.json(rows);
 }));
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

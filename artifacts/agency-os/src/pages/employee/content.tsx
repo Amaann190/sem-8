@@ -1,7 +1,7 @@
 import { safeHttpUrl } from "@/lib/pdf-utils";
 import { useState, useRef, useEffect } from "react";
 import {
-  useListContentPosts, getListContentPostsQueryKey, useListClients, useListUsers,
+  useListContentPosts, getListContentPostsQueryKey, useListClients,
 } from "@workspace/api-client-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import {
   PLATFORM_ICON, getPostDateKey, getStatusConfig, isNeedsRevision, type PostRecord,
 } from "@/components/content/content-constants";
+import { useAssignableUsers } from "@/hooks/use-assignable-users";
 import { matchesSearch } from "@/components/content/page/filter-posts";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 
@@ -79,7 +80,7 @@ export default function EmployeeContentPage() {
 
   const { data: postsData, isLoading, isError, error: postsError, refetch } = useListContentPosts();
   const { data: clients } = useListClients();
-  const { data: users } = useListUsers();
+  const users = useAssignableUsers();
   const posts = (postsData ?? []) as EmployeePost[];
 
   // The search box narrows all three queues.

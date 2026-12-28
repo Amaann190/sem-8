@@ -46,6 +46,7 @@ import type {
   ApprovalDelegateInput,
   ApprovalItem,
   ApprovalRequest,
+  AssignableUser,
   Attachment,
   AttachmentInput,
   Attendance,
@@ -59,6 +60,7 @@ import type {
   ClientCalendarShareInput,
   ClientInput,
   ClientLifecycleEvent,
+  ClientOption,
   ClientProfitability,
   ClientUpdate,
   CloseContractInput,
@@ -1028,6 +1030,84 @@ export const useCreateUser = <TError = ErrorType<BadRequestResponse | Unauthoriz
       return useMutation(getCreateUserMutationOptions(options));
     }
 
+export const getListAssignableUsersUrl = () => {
+
+
+
+
+  return `/api/users/assignees`
+}
+
+/**
+ * Active team members with name and role only. Needs one of projects.create, projects.edit, content.view or ideation.view (not users.view).
+ * @summary List team members work can be assigned to
+ */
+export const listAssignableUsers = async ( options?: RequestInit): Promise<AssignableUser[]> => {
+
+  return customFetch<AssignableUser[]>(getListAssignableUsersUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAssignableUsersQueryKey = () => {
+    return [
+    `/api/users/assignees`
+    ] as const;
+    }
+
+
+export const getListAssignableUsersQueryOptions = <TData = Awaited<ReturnType<typeof listAssignableUsers>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAssignableUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAssignableUsersQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAssignableUsers>>> = ({ signal }) => listAssignableUsers({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAssignableUsers>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAssignableUsersQueryResult = NonNullable<Awaited<ReturnType<typeof listAssignableUsers>>>
+export type ListAssignableUsersQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary List team members work can be assigned to
+ */
+
+export function useListAssignableUsers<TData = Awaited<ReturnType<typeof listAssignableUsers>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAssignableUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAssignableUsersQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
 export const getListAuditLogsUrl = (params?: ListAuditLogsParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -1927,6 +2007,84 @@ export const useCreateClient = <TError = ErrorType<BadRequestResponse | Unauthor
       > => {
       return useMutation(getCreateClientMutationOptions(options));
     }
+
+export const getListClientOptionsUrl = () => {
+
+
+
+
+  return `/api/clients/options`
+}
+
+/**
+ * The clients GET /clients would return, with id and name only. Empty (not 403) for an account without clients.view. Needs one of clients.view, projects.view, reports.view or content.view.
+ * @summary List client names for a picker
+ */
+export const listClientOptions = async ( options?: RequestInit): Promise<ClientOption[]> => {
+
+  return customFetch<ClientOption[]>(getListClientOptionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListClientOptionsQueryKey = () => {
+    return [
+    `/api/clients/options`
+    ] as const;
+    }
+
+
+export const getListClientOptionsQueryOptions = <TData = Awaited<ReturnType<typeof listClientOptions>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listClientOptions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListClientOptionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listClientOptions>>> = ({ signal }) => listClientOptions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listClientOptions>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListClientOptionsQueryResult = NonNullable<Awaited<ReturnType<typeof listClientOptions>>>
+export type ListClientOptionsQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary List client names for a picker
+ */
+
+export function useListClientOptions<TData = Awaited<ReturnType<typeof listClientOptions>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listClientOptions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListClientOptionsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
 
 export const getGetClientUrl = (id: string,) => {
 

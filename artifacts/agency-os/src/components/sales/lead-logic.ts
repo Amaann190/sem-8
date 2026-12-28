@@ -17,6 +17,19 @@ export function callBucket(nextCallDate?: string | null, today: string = todayIS
   return "UPCOMING";
 }
 
+/** A lead in Won that has not produced its client yet: its card offers "Convert to client". */
+export function isUnconvertedWin(lead: { stage?: string | null; convertedClientId?: string | null }): boolean {
+  return lead.stage === "WON" && !lead.convertedClientId;
+}
+
+/** Did this save move the lead into Won without a client? Then the conversion dialog opens, as after a drag to Won. */
+export function shouldOfferConversion(
+  previousStage: string | null | undefined,
+  saved: { stage?: string | null; convertedClientId?: string | null },
+): boolean {
+  return previousStage !== "WON" && isUnconvertedWin(saved);
+}
+
 export interface LeadFormValues {
   title: string;
   stage: string;

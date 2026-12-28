@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
-import type { Client, Project, User } from "@workspace/api-client-react";
+import type { ClientOption, Project, AssignableUser } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -59,8 +59,8 @@ export function ProjectFormDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   project: Project | null;
-  clients: Client[];
-  users: User[];
+  clients: ClientOption[];
+  users: AssignableUser[];
   saving: boolean;
   onSubmit: (data: ProjectPatch & { name: string }, editId: string | null) => void;
 }) {
