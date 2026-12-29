@@ -11,9 +11,21 @@ import type { PostRecord } from "./content-constants";
 /** Body of POST/PATCH /api/content-posts (the server validates and ignores what it does not know). */
 export type PostPayload = Record<string, unknown>;
 
+const LIFECYCLE_KEY = "content-post-lifecycle";
+
 export function invalidateContentQueries(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: [LIFECYCLE_KEY] });
   qc.invalidateQueries({ queryKey: getListContentPostsQueryKey() });
   qc.invalidateQueries({ queryKey: getListTasksQueryKey() });
+}
+
+/** Puts the row a write returned into the loaded lists, so the next action names its version before the lists have reloaded. */
+export function storeInLists(qc: QueryClient, row: Partial<PostRecord> | null | undefined) {
+  if (!row?.id) return;
+  qc.setQueriesData<PostRecord[]>({ queryKey: getListContentPostsQueryKey() }, (list) =>
+    Array.isArray(list)
+      ? list.map((p) => (p.id === row.id && (p.version ?? 0) < (row.version ?? 0) ? { ...p, ...row } : p))
+      : list);
 }
 
 /** Create / update / delete a content post and refresh the content + task caches afterwards. */
@@ -28,7 +40,14 @@ export function useContentPostMutations() {
   const update = useMutation<PostRecord, Error, { id: string; data: PostPayload }>({
     mutationFn: ({ id, data }) =>
       apiJson<PostRecord>(`/api/content-posts/${encodeURIComponent(id)}`, { method: "PATCH", body: data }),
-    onSuccess: refresh,
+    onSuccess: (row) => {
+      storeInLists(qc, row);
+      refresh();
+    },
+    // 409: the post is not what the screen shows any more. Load its real state; the user's own edits stay in the form.
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 409) refresh();
+    },
   });
   const remove = useMutation<void, Error, { id: string }>({
     mutationFn: ({ id }) => apiJson<void>(`/api/content-posts/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -46,13 +65,17 @@ export function useAutoAssignMonth() {
   });
 }
 
-/** Manager confirms a client approval on the client's behalf. */
+/** Manager confirms a client approval on the client's behalf; `version` is the post they looked at. */
 export function useClientApprove() {
   const qc = useQueryClient();
-  return useMutation<unknown, Error, { id: string }>({
-    mutationFn: ({ id }) => apiJson(`/api/content/${encodeURIComponent(id)}/client-approve`, { method: "POST" }),
-    onSuccess: () => invalidateContentQueries(qc),
-    // 409: the post is no longer In Review; refresh so the screen shows its real state next to the server's message.
+  return useMutation<{ post?: PostRecord } | null, Error, { id: string; version?: number }>({
+    mutationFn: ({ id, version }) =>
+      apiJson(`/api/content/${encodeURIComponent(id)}/client-approve`, { method: "POST", body: { version } }),
+    onSuccess: (answer) => {
+      storeInLists(qc, answer?.post);
+      invalidateContentQueries(qc);
+    },
+    // 409: the post was changed or is no longer In Review; refresh so the screen shows its real state next to the server's message.
     onError: (err) => {
       if ((err as { status?: number } | null)?.status === 409) invalidateContentQueries(qc);
     },
@@ -110,6 +133,7 @@ export interface CreativeVersionItem {
 
 /** The delivery-state columns of a content post (the list endpoint does not return them). */
 export interface PostLifecycle {
+  status?: string | null;
   internalApprovalStatus?: string | null;
   approvalStatus?: string | null;
   clientApprovalStatus?: string | null;
@@ -139,7 +163,7 @@ export function hasLifecycleFields(p: PostLifecycle | null | undefined): boolean
 }
 
 function lifecycleKey(postId: string) {
-  return ["content-post-lifecycle", postId] as const;
+  return [LIFECYCLE_KEY, postId] as const;
 }
 
 /**
@@ -186,13 +210,24 @@ export function usePostVersions(postId: string) {
 
 export function useLifecycleActions(postId: string, onChanged: (row?: PostLifecycle) => void) {
   const base = `/api/content-posts/${encodeURIComponent(postId)}`;
+  const qc = useQueryClient();
+  // Each of these moves the post, so the calendar, the open form and the task board read it again.
+  const changed = (row?: PostLifecycle) => {
+    onChanged(row);
+    storeInLists(qc, row as Partial<PostRecord> | undefined);
+    invalidateContentQueries(qc);
+  };
+  const refreshOnConflict = (err: Error) => {
+    if (err instanceof ApiError && err.status === 409) invalidateContentQueries(qc);
+  };
   const uploadVersion = useMutation<
-    { approvalInvalidated?: boolean; version: { versionNumber: number } },
+    { approvalInvalidated?: boolean; version: { versionNumber: number }; post?: PostLifecycle },
     Error,
     Record<string, unknown>
   >({
     mutationFn: (body) => apiJson(`${base}/versions`, { method: "POST", body }),
-    onSuccess: () => onChanged(),
+    onSuccess: (data) => changed(data.post),
+    onError: refreshOnConflict,
   });
   const addComment = useMutation<unknown, Error, { versionId: string; comment: string; timestampSec?: number }>({
     mutationFn: ({ versionId, ...body }) =>
@@ -201,15 +236,18 @@ export function useLifecycleActions(postId: string, onChanged: (row?: PostLifecy
   });
   const finalUpload = useMutation<PostLifecycle, Error, Record<string, unknown>>({
     mutationFn: (body) => apiJson<PostLifecycle>(`${base}/final-upload`, { method: "POST", body }),
-    onSuccess: (row) => onChanged(row),
+    onSuccess: changed,
+    onError: refreshOnConflict,
   });
   const publish = useMutation<PostLifecycle, Error, Record<string, unknown>>({
     mutationFn: (body) => apiJson<PostLifecycle>(`${base}/publish`, { method: "POST", body }),
-    onSuccess: (row) => onChanged(row),
+    onSuccess: changed,
+    onError: refreshOnConflict,
   });
   const verify = useMutation<PostLifecycle, Error, void>({
     mutationFn: () => apiJson<PostLifecycle>(`${base}/verify-publication`, { method: "POST" }),
-    onSuccess: (row) => onChanged(row),
+    onSuccess: changed,
+    onError: refreshOnConflict,
   });
   return { uploadVersion, addComment, finalUpload, publish, verify };
 }

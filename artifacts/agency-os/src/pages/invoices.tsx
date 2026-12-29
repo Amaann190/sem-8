@@ -21,6 +21,7 @@ import { formatINR } from "@/lib/money";
 import { ensureCompanySettings } from "@/hooks/use-company-settings";
 import { InvoiceBuilder } from "@/components/invoices/invoice-builder";
 import { GstLedgerPanel } from "@/components/invoices/gst-ledger-panel";
+import { AgeingPanel } from "@/components/invoices/ageing-panel";
 import { InvoiceRow, isInvoiceDelayed } from "@/components/invoices/invoice-row";
 import { RecordPaymentDialog } from "@/components/invoices/record-payment-dialog";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
@@ -46,6 +47,7 @@ export default function InvoicesPage() {
   const [editInvoiceState, setEditInvoice] = useState<Invoice | null>(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [typeFilter, setTypeFilter] = useState<"ALL" | "TAX_INVOICE" | "PROFORMA" | "DELAYED">("ALL");
+  const [clientFilter, setClientFilter] = useState<{ id: string; name: string } | null>(null);
   const [paymentTargetInvoice, setPaymentTargetInvoice] = useState<Invoice | null>(null);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [generatingRetainers, setGeneratingRetainers] = useState(false);
@@ -54,9 +56,9 @@ export default function InvoicesPage() {
   // Status goes to the server. The Tax / Proforma / Delayed views are worked out in the browser (and sorted by due date),
   // so those load every invoice; the "All" view pages on the server (50 per page, newest first).
   const browserFilter = typeFilter !== "ALL";
-  const [page, setPage] = usePageState(`${statusFilter}|${typeFilter}`);
+  const [page, setPage] = usePageState(`${statusFilter}|${typeFilter}|${clientFilter?.id ?? ""}`);
   const { items: invoices, total: invoiceTotal, isLoading, isError, isPageChanging } = usePagedList<Invoice>("/api/invoices", {
-    params: { status: statusFilter !== "ALL" ? statusFilter : undefined },
+    params: { status: statusFilter !== "ALL" ? statusFilter : undefined, clientId: clientFilter?.id },
     all: browserFilter,
     page,
   });
@@ -273,6 +275,9 @@ export default function InvoicesPage() {
           </>
         )}
       </div>
+
+      {/* Receivables ageing: who owes how much for how long */}
+      <AgeingPanel selectedClient={clientFilter} onSelectClient={setClientFilter} />
 
       {/* Filter Tabs & Status Select */}
       <div className="flex flex-wrap items-center justify-between gap-3">

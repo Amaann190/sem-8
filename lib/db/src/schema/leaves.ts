@@ -15,6 +15,7 @@ export const leaveStatusEnum = pgEnum("leave_status", [
   "PENDING",
   "APPROVED",
   "REJECTED",
+  "CANCELLED",
 ]);
 
 export const leaveRequestsTable = pgTable("leave_requests", {
@@ -32,7 +33,7 @@ export const leaveRequestsTable = pgTable("leave_requests", {
   }),
   rejectReason: text("reject_reason"),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
-  /** Working days charged to the balance when approved (null until approved). */
+  /** Leave days that still count (null until approved): goes down when days are cancelled, cut off or worked. */
   daysCharged: integer("days_charged"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
 }, (table) => [

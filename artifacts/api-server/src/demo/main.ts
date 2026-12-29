@@ -215,7 +215,7 @@ async function printSummary(
     ["Users", "users"], ["Clients", "clients"], ["Leads", "leads"], ["Projects", "projects"], ["Subprojects", "subprojects"], ["Milestones", "project_milestones"],
     ["Tasks", "tasks"], ["Content posts", "content_posts"], ["Uploaded files", "stored_files"], ["Content ideas", "content_ideas"], ["Shoots", "shoots"], ["Meetings", "meetings"],
     ["Quotations", "quotations"], ["Invoices", "invoices"], ["Payments", "payments"], ["Vendors", "vendors"], ["Purchase orders", "purchase_orders"],
-    ["Expenses", "employee_expenses"], ["Attendance rows", "attendance"], ["Leave requests", "leave_requests"], ["Holidays", "holidays"],
+    ["Expenses", "employee_expenses"], ["Attendance rows", "attendance"], ["Corrections", "attendance_corrections"], ["Leave requests", "leave_requests"], ["Holidays", "holidays"],
     ["Payslips", "payslips"], ["Work reports", "work_reports"], ["Time entries", "time_entries"], ["Approval requests", "approval_requests"], ["Notifications", "notifications"],
   ];
   const lines: string[] = ["", `Demo data created for ${ctx.today} (India).`, "", "Records:"];

@@ -2,12 +2,13 @@ import { Router, type Request } from "express";
 import { db } from "@workspace/db";
 import {
   usersTable,
+  attendanceCorrectionsTable,
   agencySettingsTable,
   payrollRunsTable,
   payslipsTable,
   auditLogsTable,
 } from "@workspace/db/schema";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, like } from "drizzle-orm";
 import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
 import { isValidUUID } from "../lib/validation";
 import { asyncHandler } from "../lib/asyncHandler";
@@ -27,11 +28,14 @@ import {
 import {
   canManagePayroll,
   canSeeSensitivePay,
+  isRootRequest,
   maskTail,
   PAYROLL_BASE_PERMISSION,
   requirePayrollManage,
   requireRootOnly,
 } from "../lib/payrollAccess";
+import { parsePayDetailsInput, toPayDetails, writePayAudit, type PayDetails, type PayDetailsField } from "../lib/payDetails";
+import { isProtectedAccount } from "../lib/userGuards";
 import { validateBody } from "../middleware/validate";
 import { ReopenPayrollRunBody } from "@workspace/api-zod";
 
@@ -116,10 +120,10 @@ interface Identifiers {
   panNumber: string | null;
 }
 
-async function loadIdentifiers(userIds: string[]): Promise<Map<string, Identifiers>> {
+async function loadIdentifiers(userIds: string[], executor: typeof db = db): Promise<Map<string, Identifiers>> {
   const map = new Map<string, Identifiers>();
   if (userIds.length === 0) return map;
-  const rows = await db
+  const rows = await executor
     .select({
       id: usersTable.id,
       bankAccountNo: usersTable.bankAccountNo,
@@ -132,6 +136,15 @@ async function loadIdentifiers(userIds: string[]): Promise<Map<string, Identifie
   return map;
 }
 
+/**
+ * Where a finalized payslip was paid to, saved in its `detail` (account already masked). Later changes to the
+ * employee's bank or PAN must not alter it. Null for payslips finalized before this was saved.
+ */
+function snapshotIdentifiers(detail: unknown): Identifiers | null {
+  const v = detail && typeof detail === "object" ? (detail as Record<string, unknown>).identifiers : undefined;
+  return v && typeof v === "object" ? (v as Identifiers) : null;
+}
+
 /** Bank account is always masked; IFSC and PAN only for payroll managers or the employee themself. */
 function withIdentifiers<T extends { userId: string }>(req: Request, row: T, ids: Identifiers | undefined) {
   const full = canSeeSensitivePay(req, row.userId);
@@ -141,6 +154,15 @@ function withIdentifiers<T extends { userId: string }>(req: Request, row: T, ids
     bankIfsc: ids?.bankIfsc ? (full ? ids.bankIfsc : maskTail(ids.bankIfsc)) : "N/A",
     panNumber: ids?.panNumber ? (full ? ids.panNumber : maskTail(ids.panNumber)) : "N/A",
   };
+}
+
+/** Attendance corrections of the month nobody has decided yet: they cannot be approved once it is finalized. */
+async function countPendingCorrections(month: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(attendanceCorrectionsTable)
+    .where(and(eq(attendanceCorrectionsTable.status, "PENDING"), like(attendanceCorrectionsTable.date, `${month}-%`)));
+  return row.n;
 }
 
 async function writeAudit(actorId: string, action: string, month: string, reason: string | null, details: Record<string, unknown>) {
@@ -171,6 +193,7 @@ router.get("/summary", requirePermission(PAYROLL_BASE_PERMISSION), asyncHandler(
   const run = await getRun(db, month);
   let employees: ReturnType<typeof toApiRow>[];
   let workingDays: number;
+  const savedIds = new Map<string, Identifiers>();
 
   if (run?.status === "FINALIZED") {
     const filters = [eq(payslipsTable.runId, run.id)];
@@ -178,6 +201,10 @@ router.get("/summary", requirePermission(PAYROLL_BASE_PERMISSION), asyncHandler(
     const slips = await db.select().from(payslipsTable).where(and(...filters));
     slips.sort((a, b) => a.employeeName.localeCompare(b.employeeName));
     employees = slips.map(snapshotToApiRow);
+    for (const s of slips) {
+      const ids = snapshotIdentifiers(s.detail);
+      if (ids) savedIds.set(s.userId, ids);
+    }
     workingDays = run.workingDays ?? slips[0]?.workingDays ?? 0;
   } else {
     const live = await computeMonthPayroll(db, month, manager ? {} : { userIds: [requesterId] });
@@ -186,7 +213,7 @@ router.get("/summary", requirePermission(PAYROLL_BASE_PERMISSION), asyncHandler(
   }
 
   const idMap = await loadIdentifiers(employees.map((e) => e.userId));
-  const withIds = employees.map((e) => withIdentifiers(req, e, idMap.get(e.userId)));
+  const withIds = employees.map((e) => withIdentifiers(req, e, savedIds.get(e.userId) ?? idMap.get(e.userId)));
   const sum = (pick: (e: (typeof withIds)[number]) => number) => round2(withIds.reduce((acc, e) => acc + pick(e), 0));
 
   return res.json({
@@ -198,6 +225,8 @@ router.get("/summary", requirePermission(PAYROLL_BASE_PERMISSION), asyncHandler(
     workingDaysInMonth: workingDays,
     totalDaysInMonth: info.daysInMonth,
     employeeCount: withIds.length,
+    // Payroll managers only: the page warns about these before the month is finalized.
+    ...(manager ? { pendingCorrections: await countPendingCorrections(month) } : {}),
     totalOutflow: sum((e) => e.net),
     totalGrossPayout: sum((e) => e.gross),
     totalLopAmount: sum((e) => e.lopAmount),
@@ -241,6 +270,15 @@ router.post("/runs/:month/finalize", requirePayrollManage, asyncHandler(async (r
       // Nothing to pay: finalizing would lock overtime approvals for the month for no payslips.
       throw createError(`There are no employees to pay for ${month}, so it cannot be finalized`, 400, "NO_PAYROLL_ROWS", "month");
     }
+    const idMap = await loadIdentifiers(calc.rows.map((r) => r.userId), executor);
+    const identifiersOf = (userId: string): Identifiers => {
+      const ids = idMap.get(userId);
+      return {
+        bankAccountNo: ids?.bankAccountNo ? maskTail(ids.bankAccountNo) : null,
+        bankIfsc: ids?.bankIfsc ?? null,
+        panNumber: ids?.panNumber ?? null,
+      };
+    };
     await executor.delete(payslipsTable).where(eq(payslipsTable.runId, run.id));
     if (calc.rows.length > 0) {
       await executor.insert(payslipsTable).values(
@@ -267,7 +305,7 @@ router.post("/runs/:month/finalize", requirePayrollManage, asyncHandler(async (r
           overtimePay: r.calc.overtimePay,
           gross: r.calc.gross,
           net: r.calc.net,
-          detail: { ...r.calc.detail, pendingOvertimeHours: r.calc.pendingOvertimeHours, payDivisorDays: r.calc.payDivisorDays } as Record<string, unknown>,
+          detail: { ...r.calc.detail, pendingOvertimeHours: r.calc.pendingOvertimeHours, payDivisorDays: r.calc.payDivisorDays, identifiers: identifiersOf(r.userId) } as Record<string, unknown>,
         })),
       );
     }
@@ -325,11 +363,89 @@ router.post("/runs/:month/reopen", requireRootOnly, validateBody(ReopenPayrollRu
   return res.json(runToApi(updated, month));
 }));
 
+const PAY_COLUMNS = {
+  id: usersTable.id,
+  name: usersTable.name,
+  systemRole: usersTable.systemRole,
+  role: usersTable.role,
+  isDelegatedAdmin: usersTable.isDelegatedAdmin,
+  monthlySalary: usersTable.monthlySalary,
+  bankAccountNo: usersTable.bankAccountNo,
+  bankIfsc: usersTable.bankIfsc,
+  panNumber: usersTable.panNumber,
+};
+
+type PayRow = { id: string; name: string; systemRole: string | null; role: string | null; isDelegatedAdmin: boolean | null } & {
+  [K in keyof PayDetails]: PayDetails[K] | null;
+};
+
+/**
+ * Same rule as routes/users.ts: only a Super Admin administers a protected account (Super Admin, delegated admin or
+ * manager-level role). Your own bank and PAN are yours to keep up to date. The salary is Super Admin only for everyone.
+ */
+function canSetBankOf(req: Request, row: PayRow): boolean {
+  return isRootRequest(req) || row.id === (req as any).userId || !isProtectedAccount(row);
+}
+
+function payDetailsToApi(req: Request, row: PayRow) {
+  return {
+    userId: row.id,
+    name: row.name,
+    monthlySalary: Number(row.monthlySalary) || 0,
+    // Masked like everywhere else in payroll; IFSC and PAN are shown to payroll managers.
+    bankAccountNo: row.bankAccountNo ? maskTail(row.bankAccountNo) : null,
+    bankIfsc: row.bankIfsc || null,
+    panNumber: row.panNumber || null,
+    canEditSalary: isRootRequest(req),
+    canEditBank: canSetBankOf(req, row),
+  };
+}
+
+// GET /api/payroll/:userId/pay-details — salary, bank and PAN of one employee (payroll manage).
+// Inactive and removed employees are included: they stay on the register of a month they worked in.
+router.get("/:userId/pay-details", requirePayrollManage, asyncHandler(async (req, res) => {
+  const userId = req.params.userId as string;
+  if (!isValidUUID(userId)) throw createError("Invalid user ID format", 400);
+  const [row] = await db.select(PAY_COLUMNS).from(usersTable).where(eq(usersTable.id, userId));
+  if (!row) throw createError("Employee not found", 404);
+  return res.json(payDetailsToApi(req, row));
+}));
+
+// PATCH /api/payroll/:userId/pay-details — set them (payroll manage; salary Super Admin only). Finalized months are snapshots and do not change.
+router.patch("/:userId/pay-details", requirePayrollManage, asyncHandler(async (req, res) => {
+  const userId = req.params.userId as string;
+  if (!isValidUUID(userId)) throw createError("Invalid user ID format", 400);
+  const actorId = (req as any).userId as string;
+  const patch = parsePayDetailsInput(req.body);
+
+  const saved = await db.transaction(async (tx) => {
+    const [row] = await tx.select(PAY_COLUMNS).from(usersTable).where(eq(usersTable.id, userId)).for("update");
+    if (!row) throw createError("Employee not found", 404);
+    if (!canSetBankOf(req, row)) {
+      throw createError("This person has a manager-level role or admin access. Only a Super Admin can change their pay details.", 403, "PROTECTED_ACCOUNT");
+    }
+    const before = toPayDetails(row);
+    const after: PayDetails = { ...before, ...patch };
+    const changedFields = (Object.keys(patch) as PayDetailsField[]).filter((f) => after[f] !== before[f]);
+    if (changedFields.includes("monthlySalary") && !isRootRequest(req)) {
+      throw createError("Only a Super Admin can change a salary.", 403, "SALARY_SUPER_ADMIN_ONLY", "monthlySalary");
+    }
+    if (changedFields.length === 0) return row;
+
+    await tx.update(usersTable).set({ ...after, updatedAt: new Date(), updatedBy: actorId }).where(eq(usersTable.id, userId));
+    await writePayAudit(tx, actorId, row, before, after, changedFields);
+    return { ...row, ...after };
+  });
+  return res.json(payDetailsToApi(req, saved));
+}));
+
 interface PayslipView {
   month: string;
   finalized: boolean;
   row: ReturnType<typeof toApiRow>;
   detail: Record<string, unknown>;
+  /** Saved bank and PAN of a finalized payslip; null means "read the current ones". */
+  identifiers: Identifiers | null;
 }
 
 async function loadPayslip(userId: string, month: string): Promise<PayslipView> {
@@ -341,7 +457,7 @@ async function loadPayslip(userId: string, month: string): Promise<PayslipView> 
       .where(and(eq(payslipsTable.runId, run.id), eq(payslipsTable.userId, userId)))
       .limit(1);
     if (!slip) throw createError("No payslip exists for this employee in the finalized month", 404);
-    return { month, finalized: true, row: snapshotToApiRow(slip), detail: slip.detail ?? {} };
+    return { month, finalized: true, row: snapshotToApiRow(slip), detail: slip.detail ?? {}, identifiers: snapshotIdentifiers(slip.detail) };
   }
   const live = await computeMonthPayroll(db, month, { userIds: [userId] });
   const r = live.rows[0];
@@ -351,6 +467,7 @@ async function loadPayslip(userId: string, month: string): Promise<PayslipView> 
     finalized: false,
     row: liveToApiRow(r, live.totalDaysInMonth),
     detail: { ...r.calc.detail, pendingOvertimeHours: r.calc.pendingOvertimeHours },
+    identifiers: null,
   };
 }
 
@@ -367,7 +484,7 @@ router.get("/:userId/payslip", requirePermission(PAYROLL_BASE_PERMISSION), async
   assertCanViewPayslip(req, userId);
   const month = readMonth(req.query.month);
   const view = await loadPayslip(userId, month);
-  const ids = (await loadIdentifiers([userId])).get(userId);
+  const ids = view.identifiers ?? (await loadIdentifiers([userId])).get(userId);
   return res.json({
     month,
     finalized: view.finalized,
@@ -388,7 +505,7 @@ router.get("/:userId/payslip-pdf", requirePermission(PAYROLL_BASE_PERMISSION), a
   const info = parseMonth(month)!;
 
   const view = await loadPayslip(userId, month);
-  const ids = (await loadIdentifiers([userId])).get(userId);
+  const ids = view.identifiers ?? (await loadIdentifiers([userId])).get(userId);
   const e = withIdentifiers(req, view.row, ids);
   const [settings] = await db
     .select({ agencyName: agencySettingsTable.agencyName })

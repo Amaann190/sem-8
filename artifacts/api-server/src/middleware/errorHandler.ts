@@ -126,6 +126,26 @@ export function errorShape(_req: Request, res: Response, next: NextFunction): vo
   next();
 }
 
+export const UNSAVABLE_CHARACTER = {
+  status: 400,
+  message: "The text contains a hidden character that cannot be saved. Type the text again without pasting it, then try once more.",
+  code: "INVALID_VALUE",
+};
+
+/**
+ * The live client links work without signing in, so their token must not reach the logs. Replaces the token in
+ * the address of a public API route, of a shared page, or in a query value, and keeps the rest of the address.
+ */
+export function maskPublicTokens(url: string): string {
+  const [address, ...query] = url.split("?");
+  const path = address.replace(
+    /^((?:https?:\/\/[^/]+)?\/+(?:(?:api\/+(?:v1\/+)?)?public\/+(?:portal|client-portal|calendar|content|content-calendar|proposals?)|portal|share\/+(?:calendar|content|proposal)|content-calendar\/+share)\/+)[^/]+/i,
+    "$1[token]",
+  );
+  if (!query.length) return path;
+  return `${path}?${query.join("?").replace(/(^|[?&])(token|share|shareToken|proposal)=[^&]*/gi, "$1$2=[token]")}`;
+}
+
 /** The node-postgres error behind an error (drizzle wraps it as `cause`). */
 function pgErrorOf(err: any): { code: string; constraint?: string; table?: string; detail?: string; routine?: string } | null {
   for (let e = err, depth = 0; e && depth < 4; e = e.cause, depth++) {
@@ -137,7 +157,7 @@ function pgErrorOf(err: any): { code: string; constraint?: string; table?: strin
 }
 
 /**
- * Database constraint errors are the caller's problem, not a server fault. Returns the client error to send
+ * Constraint errors, unusable values and clashes with another request are not server faults. Returns the client error to send
  * (status, message, code) or null for a Postgres error we do not translate. The SQL detail (table, column,
  * values) is logged by the caller and never put in the response.
  */
@@ -168,10 +188,19 @@ export function mapPgError(err: unknown): { status: number; message: string; cod
     case "22003":
     case "22001":
       return { status: 400, message: "A value has an invalid format", code: "INVALID_VALUE" };
+    case "22021": // a NUL character in a text value
+    case "22P05": // the same inside a JSON value
+      return UNSAVABLE_CHARACTER;
+    case "40P01": // deadlock: Postgres rolled this transaction back so the other one could finish
+    case "40001": // serialization failure
+      return { status: 409, message: "Someone else was changing the same records at the same moment. Please try again.", code: "CONFLICT" };
     default:
       return null;
   }
 }
+
+/** What the upload parser (busboy) reports for a broken multipart body. These errors have no status and no code. */
+const BROKEN_UPLOAD = new Set(["Malformed part header", "Unexpected end of form"]);
 
 function zodMessage(err: ZodError): string {
   const first = err.issues[0];
@@ -206,8 +235,8 @@ export function errorHandler(
   if (mapped) {
     const pg = pgErrorOf(err);
     logger.warn(
-      { pgCode: pg?.code, constraint: pg?.constraint, table: pg?.table, method: req.method, url: req.url, userId: (req as any).userId },
-      "Database constraint error mapped to client error",
+      { pgCode: pg?.code, constraint: pg?.constraint, table: pg?.table, method: req.method, url: maskPublicTokens(req.url), userId: (req as any).userId },
+      "Database error mapped to client error",
     );
     if (res.headersSent) return;
     res.status(mapped.status).json(buildErrorBody(mapped.status, mapped.message, { code: mapped.code }));
@@ -217,6 +246,8 @@ export function errorHandler(
   // Library errors (body-parser, multer) carry a 4xx status/limit code rather than statusCode.
   const libStatus = (err as any).status;
   let status = err.statusCode ?? (typeof libStatus === "number" && libStatus >= 400 && libStatus < 600 ? libStatus : undefined);
+  const brokenUpload = status === undefined && BROKEN_UPLOAD.has(err.message);
+  if (brokenUpload) status = 400;
   if (status === undefined) {
     const code = (err as any).code;
     status = typeof code === "string" && code.startsWith("LIMIT_") ? 413 : 500;
@@ -228,7 +259,7 @@ export function errorHandler(
       {
         err, // with its cause and stack; lib/logSafeError keeps query values out
         method: req.method,
-        url: req.url,
+        url: maskPublicTokens(req.url),
         userId,
         statusCode: status,
       },
@@ -237,9 +268,10 @@ export function errorHandler(
   } else {
     logger.warn(
       {
-        message: err.message,
+        // Express repeats the undecodable part of the address in this message, and that part can be a token.
+        message: err instanceof URIError ? "Failed to decode the address" : err.message,
         method: req.method,
-        url: req.url,
+        url: maskPublicTokens(req.url),
         userId,
         statusCode: status,
       },
@@ -250,7 +282,11 @@ export function errorHandler(
   // Never leak internal error text (database messages, stack hints) for unexpected server errors.
   // Deliberate errors raised with createError() carry a statusCode and keep their message.
   const unexpected = status >= 500 && !err.statusCode;
-  const publicMessage = unexpected ? "Internal server error" : err.message || "Request failed";
+  const publicMessage = unexpected
+    ? "Internal server error"
+    : brokenUpload
+      ? "The file could not be read. Please choose it again."
+      : err.message || "Request failed";
   const libCode = (err as any).type === "entity.parse.failed" ? "INVALID_JSON" : undefined;
 
   if (res.headersSent) return;

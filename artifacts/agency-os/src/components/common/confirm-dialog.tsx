@@ -48,6 +48,8 @@ const ConfirmContext = createContext<ConfirmApi | null>(null);
  */
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DialogState>(null);
+  // What the dialog shows. It is kept after closing, so the words do not change while the dialog fades out.
+  const [shown, setShown] = useState<DialogState>(null);
   const [text, setText] = useState("");
   const resolver = useRef<((value: { confirmed: boolean; text: string }) => void) | null>(null);
 
@@ -55,6 +57,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     // A second request while one is open cancels the first.
     resolver.current?.({ confirmed: false, text: "" });
     setText("");
+    setShown(options);
     setState(options);
     return new Promise<{ confirmed: boolean; text: string }>((resolve) => {
       resolver.current = resolve;
@@ -78,8 +81,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     setState(null);
   };
 
-  const destructive = state?.destructive !== false;
-  const blocked = !!state?.withInput && !!state.required && text.trim() === "";
+  const destructive = shown?.destructive !== false;
+  const blocked = !!shown?.withInput && !!shown.required && text.trim() === "";
 
   return (
     <ConfirmContext.Provider value={api}>
@@ -92,27 +95,27 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{state?.title}</AlertDialogTitle>
-            {state?.description ? (
+            <AlertDialogTitle>{shown?.title}</AlertDialogTitle>
+            {shown?.description ? (
               <AlertDialogDescription asChild>
-                <div>{state.description}</div>
+                <div>{shown.description}</div>
               </AlertDialogDescription>
             ) : null}
           </AlertDialogHeader>
-          {state?.withInput ? (
+          {shown?.withInput ? (
             <div className="space-y-1.5">
-              {state.inputLabel ? <label className="text-sm font-medium">{state.inputLabel}</label> : null}
-              <Textarea aria-label={state.inputLabel || "Details"}
+              {shown.inputLabel ? <label className="text-sm font-medium">{shown.inputLabel}</label> : null}
+              <Textarea aria-label={shown.inputLabel || "Details"}
                 autoFocus
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={state.inputPlaceholder}
+                placeholder={shown.inputPlaceholder}
                 rows={3}
               />
             </div>
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>{state?.cancelLabel ?? "Cancel"}</AlertDialogCancel>
+            <AlertDialogCancel>{shown?.cancelLabel ?? "Cancel"}</AlertDialogCancel>
             <AlertDialogAction
               disabled={blocked}
               className={cn(destructive && "bg-destructive text-white hover:bg-destructive/90")}
@@ -121,7 +124,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                 if (!blocked) settle(true);
               }}
             >
-              {state?.confirmLabel ?? (destructive ? "Delete" : "Confirm")}
+              {shown?.confirmLabel ?? (destructive ? "Delete" : "Confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

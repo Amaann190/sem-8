@@ -17,7 +17,7 @@ export function LeadFormDialog({
   saving: boolean;
   onSubmit: (values: LeadFormValues, leadId: string | null) => void;
 }) {
-  const { register, control, setValue, handleSubmit, reset, formState: { errors } } = useForm<LeadFormValues>({
+  const { register, control, setValue, handleSubmit, reset, formState: { errors, isDirty } } = useForm<LeadFormValues>({
     defaultValues: EMPTY_LEAD_FORM,
   });
 
@@ -27,7 +27,7 @@ export function LeadFormDialog({
 
   const isEdit = !!lead;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} unsavedChanges={isDirty}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">

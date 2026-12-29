@@ -1,4 +1,4 @@
-import { usePromptText } from "@/components/common/confirm-dialog";
+import { useConfirm, usePromptText } from "@/components/common/confirm-dialog";
 import { serverMessage } from "@/lib/server-error";
 import { useState, useCallback, useEffect } from "react";
 import { useSearch } from "wouter";
@@ -12,7 +12,8 @@ import {
 import type { LeaveRequestInput } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
-import { apiJson } from "@/lib/api-fetch";
+import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { ApprovedLeaves } from "@/components/leaves/approved-leaves";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -66,10 +67,12 @@ const LEAVE_STATUS_MAP: Record<string, { label: string; className: string }> = {
   PENDING: { label: "Pending", className: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" },
   APPROVED: { label: "Approved", className: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
   REJECTED: { label: "Rejected", className: "bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30" },
+  CANCELLED: { label: "Cancelled", className: "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-500/15 dark:text-slate-300 dark:border-slate-500/30" },
 };
 
 export default function LeavesPage() {
   const promptText = usePromptText();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const { user } = useAuth();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -146,6 +149,7 @@ export default function LeavesPage() {
       },
       onError: (err: unknown) => {
         toast.error(serverMessage(err, "Failed to approve request"));
+        refreshLeaves(); // it may be decided or withdrawn already
       },
     },
   });
@@ -158,6 +162,7 @@ export default function LeavesPage() {
       },
       onError: (err: unknown) => {
         toast.error(serverMessage(err, "Failed to reject request"));
+        refreshLeaves();
       },
     },
   });
@@ -194,6 +199,27 @@ export default function LeavesPage() {
     });
     if (reason === null) return;
     rejectMutation.mutate({ id, data: reason.trim() ? { reason: reason.trim() } : undefined });
+  };
+
+  const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+  const handleWithdraw = async (id: string) => {
+    if (withdrawingId) return;
+    if (!(await confirm({
+      title: "Withdraw this leave request?",
+      description: "It has not been decided yet. Nothing is taken from your balance.",
+      confirmLabel: "Withdraw",
+      cancelLabel: "Keep request",
+    }))) return;
+    setWithdrawingId(id);
+    try {
+      await apiJson(`/api/leaves/${encodeURIComponent(id)}/withdraw`, { method: "POST" });
+      toast.success("Leave request withdrawn");
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not withdraw the request"));
+    } finally {
+      setWithdrawingId(null);
+      refreshLeaves();
+    }
   };
 
   const calculateDays = (start: string, end: string) => {
@@ -250,6 +276,7 @@ export default function LeavesPage() {
               Pending Approvals ({allLeaves?.length ?? 0})
             </TabsTrigger>
           )}
+          {canApprove && <TabsTrigger value="approved">Approved Leave</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="my-leaves">
@@ -307,6 +334,11 @@ export default function LeavesPage() {
                             {l.status === "REJECTED" && rejectReason && (
                               <p className="text-xs text-muted-foreground mt-1">{rejectReason}</p>
                             )}
+                            {l.status === "PENDING" && (
+                              <Button size="sm" variant="ghost" className="ml-2 h-7 text-xs" disabled={withdrawingId !== null} onClick={() => void handleWithdraw(l.id)}>
+                                Withdraw
+                              </Button>
+                            )}
                           </TableCell>
                         </TableRow>
                       );
@@ -317,6 +349,12 @@ export default function LeavesPage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {canApprove && (
+          <TabsContent value="approved">
+            <ApprovedLeaves currentUserId={user?.id} />
+          </TabsContent>
+        )}
 
         {canApprove && (
           <TabsContent value="approvals">

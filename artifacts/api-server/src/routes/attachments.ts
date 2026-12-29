@@ -13,6 +13,7 @@ import {
 } from "@workspace/db/schema";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
+import { logger } from "../lib/logger";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import {
@@ -25,6 +26,10 @@ import { canEmployeeAccessTask } from "../middleware/taskAccess";
 import { safeHttpUrl } from "../lib/htmlSafety";
 import { upload, persistSmallUpload, discardUpload } from "./uploads";
 import { mimeForExtension } from "../lib/uploadPolicy";
+import { scheduleUploadCleanup } from "../lib/storedFileCleanup";
+import { PRE_APPROVAL, normalizeContentStatus } from "../lib/contentStages";
+import { findPostForUpdate, listOf, updatePost, withdrawApproval, type ContentPost } from "../lib/contentMoves";
+import type { DbTx } from "../lib/contentTaskStatus";
 
 const router = Router();
 
@@ -186,6 +191,34 @@ router.get("/", requirePermission("attachments.view"), asyncHandler(async (req, 
   return res.json(result);
 }));
 
+/** The content post a task works on, locked for a change. With several, the newest: the one the task list shows. */
+async function lockLinkedPost(tx: DbTx, taskId: string): Promise<ContentPost | null> {
+  const [linked] = await tx
+    .select({ id: contentPostsTable.id })
+    .from(contentPostsTable)
+    .where(eq(contentPostsTable.linkedTaskId, taskId))
+    .orderBy(desc(contentPostsTable.createdAt))
+    .limit(1);
+  return linked ? findPostForUpdate(tx, linked.id) : null;
+}
+
+/**
+ * Lets a task's files change its post's creative, but only while the post is in production. What was approved or
+ * published stays as it is: `creativeMayChange` would allow a change to an approved post because that takes the approval
+ * back, and work on a task must not do that. In review, an approval already given is withdrawn, as when the post itself
+ * is edited.
+ */
+async function changePostCreative(
+  tx: DbTx,
+  post: ContentPost,
+  changes: Partial<Pick<ContentPost, "mediaUrls" | "mediaFiles" | "coverImageUrl">>,
+  actorId: string | null,
+): Promise<void> {
+  if (!(PRE_APPROVAL as readonly string[]).includes(normalizeContentStatus(post.status))) return;
+  const withdrawn = await withdrawApproval(tx, post, "The creative was changed after approval");
+  await updatePost(tx, post, { ...changes, ...withdrawn }, actorId);
+}
+
 /** Inserts the attachment row (and syncs task artwork to the linked content post). Shared by both POST routes. */
 async function createAttachment(
   req: any,
@@ -205,29 +238,25 @@ async function createAttachment(
   // If attached to a task, sync deliverable artwork directly to linked content studio post
   if (sanitized.entityType === "task") {
     try {
-      const [linkedPost] = await db
-        .select({
-          id: contentPostsTable.id,
-          mediaUrls: contentPostsTable.mediaUrls,
-          coverImageUrl: contentPostsTable.coverImageUrl,
-        })
-        .from(contentPostsTable)
-        .where(eq(contentPostsTable.linkedTaskId, sanitized.entityId));
-
-      if (linkedPost) {
-        const existingMedia = Array.isArray(linkedPost.mediaUrls) ? linkedPost.mediaUrls : [];
-        const merged = Array.from(new Set([...existingMedia, sanitized.url]));
-        await db
-          .update(contentPostsTable)
-          .set({
-            mediaUrls: merged,
-            mediaFiles: merged,
+      await db.transaction(async (tx) => {
+        const linkedPost = await lockLinkedPost(tx, sanitized.entityId);
+        if (!linkedPost) return;
+        const media = listOf(linkedPost.mediaUrls);
+        if (media.includes(sanitized.url)) return;
+        await changePostCreative(
+          tx,
+          linkedPost,
+          {
+            mediaUrls: [...media, sanitized.url],
+            mediaFiles: Array.from(new Set([...listOf(linkedPost.mediaFiles), ...media, sanitized.url])),
             ...(!linkedPost.coverImageUrl ? { coverImageUrl: sanitized.url } : {}),
-          })
-          .where(eq(contentPostsTable.id, linkedPost.id));
-      }
-    } catch (syncErr) {
-      // Non-fatal sync
+          },
+          uploadedBy,
+        );
+      });
+    } catch (err) {
+      // The attachment is saved; the post is unchanged, its approval included.
+      logger.warn({ err, taskId: sanitized.entityId }, "Could not add a task's file to its content post");
     }
   }
   return row;
@@ -317,26 +346,29 @@ router.delete("/:id", requirePermission("attachments.upload"), asyncHandler(asyn
     throw createError("Forbidden: You can only delete attachments you uploaded", 403);
   }
 
-  await db.delete(fileAttachmentsTable).where(eq(fileAttachmentsTable.id, id));
+  await db.transaction(async (tx) => {
+    // The post is locked before the row goes, so it cannot be approved between the stage check and the change.
+    const post = normalizedType === "task" || normalizedType === "tasks" ? await lockLinkedPost(tx, attachment.entityId) : null;
+    await tx.delete(fileAttachmentsTable).where(eq(fileAttachmentsTable.id, id));
 
-  // Work removed from a task also leaves the content post it was synced to.
-  if (normalizedType === "task" || normalizedType === "tasks") {
-    const [post] = await db
-      .select({ id: contentPostsTable.id, mediaUrls: contentPostsTable.mediaUrls, coverImageUrl: contentPostsTable.coverImageUrl })
-      .from(contentPostsTable)
-      .where(eq(contentPostsTable.linkedTaskId, attachment.entityId));
-    if (post) {
-      const media = (Array.isArray(post.mediaUrls) ? post.mediaUrls : []).filter((u) => u !== attachment.url);
-      await db
-        .update(contentPostsTable)
-        .set({
-          mediaUrls: media,
-          mediaFiles: media,
-          ...(post.coverImageUrl === attachment.url ? { coverImageUrl: media[0] ?? null } : {}),
-        })
-        .where(eq(contentPostsTable.id, post.id));
-    }
-  }
+    // Work removed from a task also leaves the content post it was synced to. A post past production keeps it (see
+    // changePostCreative), and its link then keeps the file.
+    if (!post) return;
+    const without = (list: unknown) => listOf(list).filter((u) => u !== attachment.url);
+    const media = without(post.mediaUrls);
+    const files = without(post.mediaFiles);
+    const wasCover = post.coverImageUrl === attachment.url;
+    if (!wasCover && media.length === listOf(post.mediaUrls).length && files.length === listOf(post.mediaFiles).length) return;
+    await changePostCreative(
+      tx,
+      post,
+      { mediaUrls: media, mediaFiles: files, ...(wasCover ? { coverImageUrl: media[0] ?? null } : {}) },
+      userId ?? null,
+    );
+  });
+
+  // The attachment is gone whatever happens to the file, which is removed later if nothing refers to it.
+  scheduleUploadCleanup(attachment.url);
   return res.status(204).send();
 }));
 

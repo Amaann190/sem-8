@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { ApprovalCard } from "./ApprovalCard";
+import { revisionGate } from "../post-moves";
 import { useStudio } from "./studio-context";
 import { formatClock } from "./studio-logic";
 import { commentsOf } from "./types";
@@ -14,6 +15,7 @@ export function DecisionPane() {
   const { revisionNote, setRevisionNote, pendingPin } = draft;
   const { seek } = player;
   const comments = commentsOf(activePost);
+  const revision = activePost ? revisionGate(activePost) : null;
 
   return (
     <aside className="w-80 sm:w-88 shrink-0 border-l bg-card/40 flex flex-col justify-between overflow-y-auto p-3 sm:p-3.5 space-y-3">
@@ -115,7 +117,7 @@ export function DecisionPane() {
               size="sm"
               variant="outline"
               onClick={() => actions.routeRevision("EDITOR")}
-              disabled={isSubmitting}
+              disabled={isSubmitting || !revision?.ok}
               className="h-7 text-xs px-1 border-rose-300 hover:bg-rose-50 text-rose-700 dark:text-rose-300 font-medium"
             >
               <Scissors className="h-3 w-3 mr-1" /> Editor
@@ -124,7 +126,7 @@ export function DecisionPane() {
               size="sm"
               variant="outline"
               onClick={() => actions.routeRevision("VIDEOGRAPHER")}
-              disabled={isSubmitting}
+              disabled={isSubmitting || !revision?.ok}
               className="h-7 text-xs px-1 border-orange-300 hover:bg-orange-50 text-orange-700 dark:text-orange-300 font-medium"
             >
               <Camera className="h-3 w-3 mr-1" /> Reshoot
@@ -133,12 +135,13 @@ export function DecisionPane() {
               size="sm"
               variant="outline"
               onClick={() => actions.routeRevision("STRATEGIST")}
-              disabled={isSubmitting}
+              disabled={isSubmitting || !revision?.ok}
               className="h-7 text-xs px-1 border-blue-300 hover:bg-blue-50 text-blue-700 dark:text-blue-300 font-medium"
             >
               <FileText className="h-3 w-3 mr-1" /> Script Fix
             </Button>
           </div>
+          {revision?.reason && <p className="text-xs text-muted-foreground">{revision.reason}</p>}
         </div>
       </div>
 

@@ -21,7 +21,7 @@ import { getCompanySettings } from "../lib/companySettings";
 import { allocateDocumentNumber } from "../lib/documentNumbers";
 import { childRows, runTotals } from "../lib/financeDocs";
 import { lineItemsJson, resolveGstType, round2, todayIST, toNumber } from "../lib/money";
-import { setLinkedTaskStatus } from "../lib/contentTaskStatus";
+import { findPostForUpdate, ownerForStage, sendBackChanges, updatePost, type ContentPost } from "../lib/contentMoves";
 import { appendComment } from "../lib/contentComments";
 import { priceProposalSelection, ProposalSelectionError, type PricedProposal } from "../lib/proposalPricing";
 
@@ -89,11 +89,32 @@ function canClientReview(p: { status?: string | null; internalApprovalStatus?: s
   return p.status === "IN_REVIEW" && p.internalApprovalStatus === "APPROVED";
 }
 
-/** The same rule inside the UPDATE, so a post that moved on between the read and the write is not overwritten. */
-const reviewableWhere = (postId: string) =>
-  and(eq(contentPostsTable.id, postId), eq(contentPostsTable.status, "IN_REVIEW"), eq(contentPostsTable.internalApprovalStatus, "APPROVED"));
+/** A post the client sent back stays on their calendar with their own feedback while the team reworks it. */
+function isClientRework(p: { status?: string | null; internalApprovalStatus?: string | null; approvalStatus?: string | null }) {
+  return p.status === "PRODUCTION" && p.internalApprovalStatus === "APPROVED" && ["REJECTED", "NEEDS_CHANGES"].includes(p.approvalStatus ?? "");
+}
+
+const isShownToClient = (p: Parameters<typeof isClientRework>[0]) =>
+  !INTERNAL_ONLY_STATUSES.includes(String(p.status || "").toUpperCase()) || isClientRework(p);
 
 const NOT_REVIEWABLE = "This item is not ready for client review";
+const POST_CHANGED = "This post changed after you opened it. Please look at the new version, then decide.";
+const BAD_VERSION = "version must be the version number of the post you opened";
+const PORTAL_LINK_INVALID = "This portal link is not valid. Please ask your account manager for a new one.";
+
+/** The version of the post the client was looking at, when the page sent it (null: not a version number). */
+function seenVersion(req: { body?: any }): number | null | undefined {
+  const version = req.body?.version;
+  if (version === undefined) return undefined;
+  return Number.isInteger(version) ? version : null;
+}
+
+/** Why the client's decision cannot be taken: the post is not up for review, or it is not the version they looked at. */
+function decisionRefusal(post: ContentPost, seen: number | undefined) {
+  if (!canClientReview(post)) return { error: NOT_REVIEWABLE };
+  if (seen !== undefined && seen !== post.version) return { error: POST_CHANGED, code: "VERSION_CONFLICT" };
+  return null;
+}
 
 function clip(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -109,7 +130,8 @@ function publicPost(p: any) {
     platform: p.platform,
     contentType: p.contentType,
     format: p.format,
-    status: p.status,
+    // The team's production stage is not the client's business: a post being reworked for them reads as in review.
+    status: isClientRework(p) ? "IN_REVIEW" : p.status,
     approvalStatus: p.approvalStatus,
     scheduledAt: p.scheduledAt,
     mediaUrls: p.mediaUrls,
@@ -124,21 +146,29 @@ function publicPost(p: any) {
         ? p.rejectionNote
         : null,
     needsRevision: p.needsRevision,
+    version: p.version,
     canReview: canClientReview(p),
   };
 }
 
-async function reopenLinkedTask(taskId: string, note: string) {
-  try {
-    // No signed-in actor: the client asked for the rework through the share link.
-    await setLinkedTaskStatus(taskId, "IN_PROGRESS", null, { priority: "URGENT", assignmentNote: note });
-  } catch (tErr) {
-    logger.warn({ tErr }, "Failed to reopen linked task for revision");
-  }
+/**
+ * Stores the client's decision, or answers why it cannot be taken. The post is locked while it is checked, and its
+ * task moves in the same transaction. There is no signed-in actor.
+ */
+function decideAsClient(postId: string, clientId: string, seen: number | undefined, changes: (post: ContentPost) => Record<string, unknown>, taskNote?: string) {
+  return db.transaction(async (tx) => {
+    const post = await findPostForUpdate(tx, postId);
+    if (!post || post.clientId !== clientId) return { refusal: { error: NOT_REVIEWABLE } };
+    const refusal = decisionRefusal(post, seen);
+    if (refusal) return { refusal };
+    const maker = ownerForStage("PRODUCTION", post);
+    const rework = taskNote === undefined ? {} : { priority: "URGENT", assignmentNote: taskNote, ...(maker ? { assigneeId: maker } : {}) };
+    return { post: await updatePost(tx, post, changes(post), null, rework) };
+  });
 }
 
 // ─── GET Client Shared Calendar ──────────────────────────────
-router.get(["/calendar/:shareToken", "/content/:shareToken", "/content-calendar/:shareToken"], async (req, res) => {
+router.get(["/calendar/:shareToken", "/content/:shareToken", "/content-calendar/:shareToken"], async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const queryToken = getQueryParam(req.query.token);
@@ -164,7 +194,7 @@ router.get(["/calendar/:shareToken", "/content/:shareToken", "/content-calendar/
       .from(contentPostsTable)
       .where(eq(contentPostsTable.clientId, share.clientId));
     const posts = allPosts
-      .filter((p) => !INTERNAL_ONLY_STATUSES.includes(String(p.status || "").toUpperCase()))
+      .filter(isShownToClient)
       .map(publicPost);
 
     res.setHeader("Referrer-Policy", "no-referrer");
@@ -178,13 +208,12 @@ router.get(["/calendar/:shareToken", "/content/:shareToken", "/content-calendar/
       posts,
     });
   } catch (err) {
-    logger.error({ err }, "[publicCalendar] Error fetching calendar");
-    return res.status(500).json({ error: "Internal server error" });
+    return next(err);
   }
 });
 
 // ─── Approve Post ──────────────────────────────────────────────
-router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/approve/:postId", "/content-calendar/:shareToken/approve/:postId"], async (req, res) => {
+router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/approve/:postId", "/content-calendar/:shareToken/approve/:postId"], async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
@@ -205,22 +234,20 @@ router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/appr
       return res.status(404).json({ error: "Content item not found" });
     }
 
-    if (!canClientReview(post)) {
-      return res.status(409).json({ error: NOT_REVIEWABLE });
-    }
+    const seen = seenVersion(req);
+    if (seen === null) return res.status(400).json({ error: BAD_VERSION });
+    const refusal = decisionRefusal(post, seen);
+    if (refusal) return res.status(409).json(refusal);
 
-    const [updatedPost] = await db
-      .update(contentPostsTable)
-      .set({
-        status: "ADMIN_APPROVED",
-        approvalStatus: "APPROVED",
-        approvedAt: new Date(),
-        rejectionNote: null,
-        needsRevision: "false",
-      })
-      .where(reviewableWhere(postId))
-      .returning();
-    if (!updatedPost) return res.status(409).json({ error: NOT_REVIEWABLE });
+    const decision = await decideAsClient(postId, share.clientId, seen, () => ({
+      status: "ADMIN_APPROVED",
+      approvalStatus: "APPROVED",
+      approvedBy: null,
+      approvedAt: new Date(),
+      rejectionNote: null,
+      needsRevision: "false",
+    }));
+    if (decision.refusal) return res.status(409).json(decision.refusal);
 
     // Notify agency team
     const [client] = await db.select({ companyName: clientsTable.companyName }).from(clientsTable).where(eq(clientsTable.id, share.clientId));
@@ -238,15 +265,14 @@ router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/appr
       referenceType: "CONTENT",
     }).catch((err) => notificationLogger.error({ err }, "Error notifying team of content approval"));
 
-    return res.json(publicPost(updatedPost));
+    return res.json(publicPost(decision.post));
   } catch (err) {
-    logger.error({ err }, "[publicCalendar] Error approving post");
-    return res.status(500).json({ error: "Internal server error" });
+    return next(err);
   }
 });
 
 // ─── Reject Post ──────────────────────────────────────────────
-router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/reject/:postId", "/content-calendar/:shareToken/reject/:postId"], async (req, res) => {
+router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/reject/:postId", "/content-calendar/:shareToken/reject/:postId"], async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
@@ -269,25 +295,21 @@ router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/rejec
       return res.status(404).json({ error: "Content item not found" });
     }
 
-    if (!canClientReview(post)) {
-      return res.status(409).json({ error: NOT_REVIEWABLE });
-    }
+    const seen = seenVersion(req);
+    if (seen === null) return res.status(400).json({ error: BAD_VERSION });
+    const refusal = decisionRefusal(post, seen);
+    if (refusal) return res.status(409).json(refusal);
     const rejectionNote = clip(reason, 1000) || "Rejected by client";
 
-    const [updatedPost] = await db
-      .update(contentPostsTable)
-      .set({
-        approvalStatus: "REJECTED",
-        rejectionNote,
-        needsRevision: "true",
-      })
-      .where(reviewableWhere(postId))
-      .returning();
-    if (!updatedPost) return res.status(409).json({ error: NOT_REVIEWABLE });
+    const decision = await decideAsClient(
+      postId,
+      share.clientId,
+      seen,
+      (current) => ({ ...sendBackChanges(current), approvalStatus: "REJECTED", rejectionNote }),
+      `[Client Rejection]: ${rejectionNote}`,
+    );
+    if (decision.refusal) return res.status(409).json(decision.refusal);
 
-    if (post.linkedTaskId) {
-      await reopenLinkedTask(post.linkedTaskId, `[Client Rejection]: ${rejectionNote}`);
-    }
     if (post.assigneeId) {
       NotificationService.createNotification({
         userId: post.assigneeId,
@@ -317,15 +339,14 @@ router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/rejec
       referenceType: "CONTENT",
     }).catch((err) => notificationLogger.error({ err }, "Error notifying team of content rejection"));
 
-    return res.json(publicPost(updatedPost));
+    return res.json(publicPost(decision.post));
   } catch (err) {
-    logger.error({ err }, "[publicCalendar] Error rejecting post");
-    return res.status(500).json({ error: "Internal server error" });
+    return next(err);
   }
 });
 
 // ─── Request Changes ──────────────────────────────────────────
-router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareToken/request-changes/:postId", "/content-calendar/:shareToken/request-changes/:postId"], async (req, res) => {
+router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareToken/request-changes/:postId", "/content-calendar/:shareToken/request-changes/:postId"], async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
@@ -360,9 +381,10 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
       return res.status(404).json({ error: "Content item not found" });
     }
 
-    if (!canClientReview(post)) {
-      return res.status(409).json({ error: NOT_REVIEWABLE });
-    }
+    const seen = seenVersion(req);
+    if (seen === null) return res.status(400).json({ error: BAD_VERSION });
+    const refusal = decisionRefusal(post, seen);
+    if (refusal) return res.status(409).json(refusal);
     const subject = clip(rawSubject, 200);
     const description = clip(rawDescription, 2000);
     const category = clip(rawCategory, 50);
@@ -381,22 +403,20 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
       createdAt: new Date().toISOString(),
     };
 
-    const [updatedPost] = await db
-      .update(contentPostsTable)
-      .set({
+    // The post goes back to production and its task reopens in the Task Board with URGENT priority.
+    const decision = await decideAsClient(
+      postId,
+      share.clientId,
+      seen,
+      (current) => ({
+        ...sendBackChanges(current),
         approvalStatus: "NEEDS_CHANGES",
-        needsRevision: "true",
         rejectionNote: `${subject || "Revision"}: ${description || ""}`,
-        comments: appendComment(newComment) as any,
-      })
-      .where(reviewableWhere(postId))
-      .returning();
-    if (!updatedPost) return res.status(409).json({ error: NOT_REVIEWABLE });
-
-    // Reopen linked task in Task Board with URGENT priority
-    if (post.linkedTaskId) {
-      await reopenLinkedTask(post.linkedTaskId, `[Client Revision Request]: ${subject || "Revision"}: ${description || ""}`);
-    }
+        comments: appendComment(newComment),
+      }),
+      `[Client Revision Request]: ${subject || "Revision"}: ${description || ""}`,
+    );
+    if (decision.refusal) return res.status(409).json(decision.refusal);
 
     // Notify agency team
     const [client] = await db.select({ companyName: clientsTable.companyName }).from(clientsTable).where(eq(clientsTable.id, share.clientId));
@@ -428,15 +448,14 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
       referenceType: "CONTENT",
     }).catch((err) => notificationLogger.error({ err }, "Error notifying team of change request"));
 
-    return res.json(publicPost(updatedPost));
+    return res.json(publicPost(decision.post));
   } catch (err) {
-    logger.error({ err }, "[publicCalendar] Error requesting changes");
-    return res.status(500).json({ error: "Internal server error" });
+    return next(err);
   }
 });
 
 // ─── Submit Content Idea ─────────────────────────────────────
-router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/content-calendar/:shareToken/ideas"], async (req, res) => {
+router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/content-calendar/:shareToken/ideas"], async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const queryToken = getQueryParam(req.query.token);
@@ -490,13 +509,12 @@ router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/cont
 
     return res.status(201).json(publicPost(newPost));
   } catch (err) {
-    logger.error({ err }, "[publicCalendar] Error submitting idea");
-    return res.status(500).json({ error: "Internal server error" });
+    return next(err);
   }
 });
 
 // ─── Public Frame.io-Style Pin Comment on Video/Image ───────────
-router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:shareToken/posts/:postId/pin-comment", "/content-calendar/:shareToken/posts/:postId/pin-comment"], async (req, res) => {
+router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:shareToken/posts/:postId/pin-comment", "/content-calendar/:shareToken/posts/:postId/pin-comment"], async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
@@ -540,17 +558,16 @@ router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:share
 
     return res.status(201).json({ success: true, comment: newComment });
   } catch (err) {
-    logger.error({ err }, "[publicCalendar] Error pinning visual comment");
-    return res.status(500).json({ error: "Internal server error" });
+    return next(err);
   }
 });
 
 // ─── Public Client Portal (Deliverables, Content, Projects, Invoices) ───
-router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
+router.get(["/portal/:token", "/client-portal/:token"], async (req, res, next) => {
   try {
     const token = String(req.params.token || "").trim();
     if (!token || token.length > 128) {
-      return res.status(404).json({ error: "Client portal not found or expired token" });
+      return res.status(404).json({ error: PORTAL_LINK_INVALID });
     }
     const [client] = await db
       .select()
@@ -558,20 +575,20 @@ router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
       .where(and(eq(clientsTable.portalToken, token), isNull(clientsTable.deletedAt)));
 
     if (!client) {
-      return res.status(404).json({ error: "Client portal not found or expired token" });
+      return res.status(404).json({ error: PORTAL_LINK_INVALID });
     }
     if (client.portalTokenExpiresAt && new Date(client.portalTokenExpiresAt) < new Date()) {
       return res.status(410).json({ error: "This portal link has expired. Please ask your account manager for a new one." });
     }
 
-    // 1. Content posts (client-safe projection; internal production stages hidden)
+    // 1. Content posts (the same client-safe view as the shared calendar)
     const allPosts = await db
       .select()
       .from(contentPostsTable)
       .where(eq(contentPostsTable.clientId, client.id))
       .orderBy(asc(contentPostsTable.scheduledAt));
     const posts = allPosts
-      .filter((p) => !INTERNAL_ONLY_STATUSES.includes(String(p.status || "").toUpperCase()))
+      .filter(isShownToClient)
       .map(publicPost);
 
     // 2. Projects & Milestones (allow-listed columns only)
@@ -679,8 +696,7 @@ router.get(["/portal/:token", "/client-portal/:token"], async (req, res) => {
       }),
     });
   } catch (err) {
-    logger.error({ err }, "[publicPortal] Error retrieving client portal data");
-    return res.status(500).json({ error: "Internal server error" });
+    return next(err);
   }
 });
 
@@ -702,7 +718,7 @@ async function findProposalByShareToken(rawToken: unknown) {
 const isProposalExpired = (validUntil: string | null) => Boolean(validUntil) && validUntil!.slice(0, 10) < todayIST();
 const EXPIRED_PROPOSAL = "This proposal has expired. Please ask the agency for an updated one.";
 
-router.get(["/proposals/:token", "/proposal/:token"], async (req, res) => {
+router.get(["/proposals/:token", "/proposal/:token"], async (req, res, next) => {
   try {
     const proposal = await findProposalByShareToken(req.params.token);
 
@@ -742,12 +758,11 @@ router.get(["/proposals/:token", "/proposal/:token"], async (req, res) => {
       signedAt: proposal.signedAt || null,
     });
   } catch (err) {
-    logger.error({ err }, "[publicProposal] Error fetching proposal");
-    return res.status(500).json({ error: "Internal server error" });
+    return next(err);
   }
 });
 
-router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, res) => {
+router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, res, next) => {
   try {
     const { signatureName, selectedTierId, selectedAddOnIds = [] } = req.body || {};
 
@@ -879,8 +894,7 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
       },
     });
   } catch (err) {
-    logger.error({ err }, "[publicProposal] Error accepting proposal");
-    return res.status(500).json({ error: "Internal server error" });
+    return next(err);
   }
 });
 

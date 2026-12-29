@@ -9,6 +9,7 @@ import { apiJson } from "@/lib/api-fetch";
 import { buildUploadPatch } from "./studio-logic";
 import type { PostRecord, ScriptScene, ShotItem } from "./types";
 import type { RevisionPayload } from "./studio-logic";
+import { usePostWrites } from "./use-post-writes";
 
 export interface ShareInfo {
   id: string;
@@ -41,8 +42,16 @@ export interface UpcomingCheck {
   totalUrgent?: number;
 }
 
-export const patchContentPost = (id: string, body: Record<string, unknown>) =>
-  apiJson(`/api/content/${encodeURIComponent(id)}`, { method: "PATCH", body });
+/** Answer of batch-approve: `changed` lists the posts left alone because they were changed after they were opened. */
+export interface BatchApproveResult {
+  count?: number;
+  changed?: string[];
+  /** The approved posts as they are stored now. */
+  posts?: PostRecord[];
+}
+
+const patchContentPost = (id: string, body: Record<string, unknown>) =>
+  apiJson<PostRecord>(`/api/content/${encodeURIComponent(id)}`, { method: "PATCH", body });
 
 /** Upload a file and return its URL. */
 export async function uploadAsset(file: File): Promise<string> {
@@ -58,33 +67,54 @@ export async function uploadAsset(file: File): Promise<string> {
 export const listClientShares = (clientId: string) =>
   apiJson<ShareInfo[]>(`/api/content/shares?clientId=${encodeURIComponent(clientId)}`);
 
+/**
+ * Writes take the post as the person had it on screen: approvals and saves that build on its content send its version,
+ * so the server answers 409 instead of approving or overwriting something they have not seen.
+ */
 export function useStudioApi() {
-  const approveInternal = useMutation({
-    mutationFn: (id: string) => apiJson(`/api/content/${encodeURIComponent(id)}/internal-approve`, { method: "POST" }),
-  });
+  const writes = usePostWrites();
 
-  const approveClient = useMutation({
-    mutationFn: (id: string) => apiJson(`/api/content/${encodeURIComponent(id)}/client-approve`, { method: "POST" }),
-  });
+  const approve = (post: PostRecord, action: "internal-approve" | "client-approve") =>
+    writes.write(post, ({ id, version }) =>
+      apiJson(`/api/content/${encodeURIComponent(id)}/${action}`, { method: "POST", body: { version } }));
+
+  const approveInternal = useMutation({ mutationFn: (post: PostRecord) => approve(post, "internal-approve") });
+
+  const approveClient = useMutation({ mutationFn: (post: PostRecord) => approve(post, "client-approve") });
 
   const batchApprove = useMutation({
-    mutationFn: (ids: string[]) => apiJson<{ count?: number }>("/api/content/batch-approve", { method: "POST", body: { ids } }),
+    mutationFn: (posts: PostRecord[]) =>
+      writes.enqueue(async () => {
+        const result = await apiJson<BatchApproveResult>("/api/content/batch-approve", {
+          method: "POST",
+          body: { ids: posts.map((p) => p.id), versions: Object.fromEntries(posts.map((p) => [p.id, writes.latest(p).version])) },
+        });
+        result?.posts?.forEach(writes.onStored);
+        return result;
+      }),
   });
 
   const routeRevision = useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: RevisionPayload }) =>
-      apiJson(`/api/content/${encodeURIComponent(id)}/handoff`, {
-        method: "POST",
-        body: { action: "ROUTE_REVISION", payload },
-      }),
+    mutationFn: ({ post, payload }: { post: PostRecord; payload: RevisionPayload }) =>
+      writes.write(post, ({ id }) =>
+        apiJson(`/api/content/${encodeURIComponent(id)}/handoff`, {
+          method: "POST",
+          body: { action: "ROUTE_REVISION", payload },
+        })),
   });
+
+  /** A save that replaces content the person saw. */
+  const saveOver = (post: PostRecord, body: Record<string, unknown>) =>
+    writes.write(post, ({ id, version }) => patchContentPost(id, { ...body, version }));
 
   const checkUpcoming = useMutation({
     mutationFn: () => apiJson<UpcomingCheck>("/api/content/check-upcoming-approvals", { method: "POST" }),
   });
 
+  /** `overwrites`: the body replaces content. Left out for one independent field (a person, the stage). */
   const patchPost = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) => patchContentPost(id, body),
+    mutationFn: ({ post, body, overwrites }: { post: PostRecord; body: Record<string, unknown>; overwrites?: boolean }) =>
+      overwrites ? saveOver(post, body) : writes.write(post, ({ id }) => patchContentPost(id, body)),
   });
 
   /** Upload a file, then attach it to the post (media list, primary link, cover). */
@@ -96,14 +126,17 @@ export function useStudioApi() {
       keepStatus?: boolean;
     }) => {
       const url = await uploadAsset(args.file);
-      const patch = buildUploadPatch({
-        post: args.post,
-        url,
-        isImage: args.file.type.startsWith("image/"),
-        replaceSlide: args.replaceSlide,
-        keepStatus: args.keepStatus,
-      });
-      await patchContentPost(args.post.id, patch);
+      await writes.write(args.post, (post) =>
+        patchContentPost(post.id, {
+          ...buildUploadPatch({
+            post,
+            url,
+            isImage: args.file.type.startsWith("image/"),
+            replaceSlide: args.replaceSlide,
+            keepStatus: args.keepStatus,
+          }),
+          version: post.version,
+        }));
       return url;
     },
   });
@@ -123,7 +156,7 @@ export function useStudioApi() {
       if (!data?.success || !Array.isArray(data.scriptScenes) || !Array.isArray(data.shotList)) {
         throw new Error("The script generator did not return a usable result");
       }
-      await patchContentPost(args.post.id, {
+      await saveOver(args.post, {
         conceptHook: data.conceptHook,
         scriptBody: data.scriptBody,
         scriptScenes: data.scriptScenes,
@@ -149,6 +182,7 @@ export function useStudioApi() {
     routeRevision,
     checkUpcoming,
     patchPost,
+    saveOver,
     uploadAndAttach,
     applyScriptTemplate,
     fastTrackUpload,

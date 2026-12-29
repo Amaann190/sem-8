@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { PostRecord } from "./types";
 
 /**
  * A post field that is edited with read-modify-write (the QC checklist, the shot list).
@@ -6,14 +7,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
  * Every change is applied to a local copy at once and saved in order, so two quick clicks build on each
  * other instead of both starting from the same stale server value and the second save overwriting the first.
  * The local copy is dropped once nothing is in flight and the server value has caught up (or changed).
+ * `save` gets the post the local copy started from, so its version says which server value the change builds on.
  */
 export function useOptimisticField<T>(
-  postId: string | null | undefined,
+  post: PostRecord | null,
   serverValue: T,
-  save: (next: T, postId: string) => Promise<unknown>,
+  save: (next: T, post: PostRecord) => Promise<unknown>,
   onError: (err: unknown) => void,
 ): { value: T; update: (change: (base: T) => T) => Promise<boolean>; pending: boolean } {
-  const [local, setLocal] = useState<{ postId: string; value: T } | null>(null);
+  const postId = post?.id;
+  const [local, setLocal] = useState<{ post: PostRecord; value: T } | null>(null);
   const [pending, setPending] = useState(false);
   const inFlight = useRef(0);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -25,8 +28,11 @@ export function useOptimisticField<T>(
   errorRef.current = onError;
   serverRef.current = serverValue;
 
-  const value = local && local.postId === postId ? local.value : serverValue;
+  const mine = local && local.post.id === postId ? local : null;
+  const value = mine ? mine.value : serverValue;
   latest.current = value;
+  const startedFrom = useRef(post);
+  startedFrom.current = mine ? mine.post : post;
 
   const serverKey = JSON.stringify(serverValue ?? null);
   useEffect(() => {
@@ -35,14 +41,15 @@ export function useOptimisticField<T>(
 
   const update = useCallback(
     (change: (base: T) => T): Promise<boolean> => {
-      if (!postId) return Promise.resolve(false);
+      const from = startedFrom.current;
+      if (!from) return Promise.resolve(false);
       const next = change(latest.current);
       latest.current = next;
-      setLocal({ postId, value: next });
+      setLocal({ post: from, value: next });
       inFlight.current += 1;
       setPending(true);
       const run = chain.current
-        .then(() => saveRef.current(next, postId))
+        .then(() => saveRef.current(next, from))
         .then(
           () => true,
           (err: unknown) => {

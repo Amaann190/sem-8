@@ -15,15 +15,28 @@ import type { PostRecord } from "./content-constants";
 import {
   useLifecycleActions, usePostLifecycle, usePostVersions, type PostLifecycle,
 } from "./use-content-api";
+import { creativeGate, editWithdrawsApproval, evidenceGate, finalUploadGate, type Gate } from "./post-moves";
 
 const UNKNOWN = "NOT LOADED";
+
+const LINK_HELP = "must be a full link that starts with https://";
+/** What the server accepts as a link: a web address or a file uploaded here. */
+const isLink = (value: string) => {
+  const link = value.trim();
+  return link.startsWith("/") ? /^\/api(\/v1)?\/uploads\/[\w.-]+$/.test(link) : safeHttpUrl(link) !== null;
+};
+
+/** Why the action above it is not available. */
+function GateNote({ gate }: { gate: Gate }) {
+  return gate.ok ? null : <p className="text-xs text-muted-foreground">{gate.reason}</p>;
+}
 
 export function DeliveryLifecyclePanel({
   post,
   onUpdated,
 }: {
   post: PostRecord & PostLifecycle;
-  onUpdated?: () => void;
+  onUpdated?: (row?: PostLifecycle) => void;
 }) {
   const confirmAction = useConfirm();
   const { lifecycle, known, applyUpdate } = usePostLifecycle(post);
@@ -33,7 +46,7 @@ export function DeliveryLifecyclePanel({
   const refresh = (row?: PostLifecycle) => {
     if (row) applyUpdate(row);
     versionsQuery.refetch();
-    onUpdated?.();
+    onUpdated?.(row);
   };
   const actions = useLifecycleActions(post.id, refresh);
   const busy =
@@ -115,12 +128,19 @@ export function DeliveryLifecyclePanel({
   async function recordFinalUpload() {
     const missing = (Object.entries(uploadForm) as Array<[string, string]>).filter(([, v]) => !v.trim());
     if (missing.length > 0) {
-      toast.error("File name, type, version and storage location are all required");
+      toast.error("File name, type, version and link are all required");
+      return;
+    }
+    const location = uploadForm.finalStorageLocation.trim();
+    const ownFiles = [lifecycle.assetsLink, ...(post.mediaFiles ?? []), ...(post.mediaUrls ?? [])];
+    if (!isLink(location) && !ownFiles.includes(location)) {
+      toast.error(`The link to the final file ${LINK_HELP}`);
       return;
     }
     try {
-      await actions.finalUpload.mutateAsync(uploadForm);
-      toast.success("Final asset uploaded — awaiting publishing");
+      const row = await actions.finalUpload.mutateAsync(uploadForm);
+      if (row.status === "IN_REVIEW") toast.info("Final asset recorded. It differs from the approved creative, so the post is back in review.");
+      else toast.success("Final asset uploaded — awaiting publishing");
     } catch (err) {
       toast.error(errorMessage(err, "Failed to record final upload"));
     }
@@ -129,6 +149,10 @@ export function DeliveryLifecyclePanel({
   async function submitPublication() {
     if (!pubForm.publishedPlatform.trim() || !pubForm.publishedAccount.trim() || !pubForm.publishedUrl.trim() || !pubForm.publicationProofUrl.trim()) {
       toast.error("Platform, client account, live URL and proof URL are all required");
+      return;
+    }
+    if (!isLink(pubForm.publishedUrl) || !isLink(pubForm.publicationProofUrl)) {
+      toast.error(`The ${isLink(pubForm.publishedUrl) ? "proof screenshot" : "live post"} link ${LINK_HELP}`);
       return;
     }
     try {
@@ -156,6 +180,10 @@ export function DeliveryLifecyclePanel({
   }
 
   const lc = lifecycle;
+  const versionGate = creativeGate(lc);
+  const uploadGate = finalUploadGate(lc);
+  const publishingGate = evidenceGate(lc);
+  const isLive = lc.status === "PUBLISHED" || lc.status === "POSTED";
   const creativeOk = lc.internalApprovalStatus === "APPROVED" || lc.approvalStatus === "APPROVED";
   const clientOk = lc.clientApprovalStatus === "APPROVED" || lc.clientApprovalStatus === "NOT_REQUIRED" || !lc.clientApprovalStatus;
   const uploadedOk = lc.finalUploadStatus === "UPLOADED";
@@ -246,10 +274,14 @@ export function DeliveryLifecyclePanel({
                 onChange={(e) => setVerForm((p) => ({ ...p, note: e.target.value }))}
                 className="h-8 text-xs flex-1"
               />
-              <Button size="sm" className="h-8 text-xs gap-1.5 shrink-0" disabled={busy} onClick={uploadVersion}>
+              <Button size="sm" className="h-8 text-xs gap-1.5 shrink-0" disabled={busy || !versionGate.ok} onClick={uploadVersion}>
                 <UploadCloud className="h-3.5 w-3.5" /> Upload New Version
               </Button>
             </div>
+            <GateNote gate={versionGate} />
+            {versionGate.ok && editWithdrawsApproval(lc) && (
+              <p className="text-xs text-muted-foreground">A new version sends this post back to review.</p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -323,12 +355,13 @@ export function DeliveryLifecyclePanel({
               </div>
             </div>
             <div>
-              <Label className="text-xs">Storage URL / Drive Location *</Label>
-              <Input aria-label="Storage URL / Drive Location" value={uploadForm.finalStorageLocation} onChange={(e) => setUploadForm((p) => ({ ...p, finalStorageLocation: e.target.value }))} className="h-8 text-xs mt-1" />
+              <Label className="text-xs">Link to the Final File *</Label>
+              <Input aria-label="Link to the Final File" placeholder="https://drive.google.com/…" value={uploadForm.finalStorageLocation} onChange={(e) => setUploadForm((p) => ({ ...p, finalStorageLocation: e.target.value }))} className="h-8 text-xs mt-1" />
             </div>
-            <Button size="sm" variant="outline" className="w-full h-8 text-xs" disabled={busy} onClick={recordFinalUpload}>
+            <Button size="sm" variant="outline" className="w-full h-8 text-xs" disabled={busy || !uploadGate.ok} onClick={recordFinalUpload}>
               Mark Final Asset Uploaded
             </Button>
+            <GateNote gate={uploadGate} />
           </CardContent>
         </Card>
 
@@ -358,15 +391,16 @@ export function DeliveryLifecyclePanel({
               <Input aria-label="Proof Screenshot URL" value={pubForm.publicationProofUrl} onChange={(e) => setPubForm((p) => ({ ...p, publicationProofUrl: e.target.value }))} placeholder="https://..." className="h-8 text-xs mt-1" />
             </div>
             <div className="flex gap-2">
-              <Button size="sm" className="flex-1 h-8 text-xs" disabled={busy} onClick={submitPublication}>
-                Submit Live URL
+              <Button size="sm" className="flex-1 h-8 text-xs" disabled={busy || !publishingGate.ok} onClick={submitPublication}>
+                {isLive ? "Update Live URL & Proof" : "Submit Live URL"}
               </Button>
-              {((publishedOk && !verifiedOk) || !known) && (
+              {isLive && lc.publishedUrl && publishedOk && !verifiedOk && (
                 <Button size="sm" variant="outline" className="h-8 text-xs text-emerald-700 dark:text-emerald-400 gap-1" disabled={busy} onClick={verifyPublication}>
                   <CheckCircle2 className="h-3.5 w-3.5" /> Verify
                 </Button>
               )}
             </div>
+            <GateNote gate={publishingGate} />
           </CardContent>
         </Card>
       </div>

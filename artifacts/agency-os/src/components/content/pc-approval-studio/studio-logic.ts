@@ -4,6 +4,7 @@
  * so every rule here is unit-tested (tests/unit/pc-approval-studio-logic.test.ts).
  */
 import { currentMonthIST, toISTDateString, todayIST } from "@/lib/ist";
+import { PRODUCTION_STAGES } from "../post-moves";
 import type { PostRecord, Pin, RevisionTarget } from "./types";
 
 // ─── statuses ───────────────────────────────────────────────────────────
@@ -156,8 +157,7 @@ export interface Gate {
 
 /**
  * Approve / batch-approve are only for posts that are In Review. The server forces IN_REVIEW on
- * internal-approve and ADMIN_APPROVED on batch-approve for any id, so approving a published or
- * still-in-production post would silently rewrite its stage.
+ * internal-approve and ADMIN_APPROVED on batch-approve, and refuses a post in any other stage.
  */
 export function approvalGate(post: Pick<PostRecord, "status"> | null | undefined): Gate {
   if (!post) return { ok: false, reason: "No post selected." };
@@ -187,7 +187,7 @@ export type StepCheck =
 /**
  * May the pipeline stepper write `targetStatus` for this post?
  *  - published / posted / scheduling posts are locked,
- *  - SCHEDULED needs a manager, a scheduled date and both approvals,
+ *  - SCHEDULED needs a manager, a scheduled date and an approved post (both approvals, and past the review stage),
  *  - moving back to an earlier stage asks for confirmation,
  *  - re-clicking the current stage is a no-op.
  */
@@ -203,13 +203,18 @@ export function checkStepTransition(args: {
     return { allowed: false, reason: `A ${statusLabel(current).toLowerCase()} post can't be moved from the studio.` };
   }
 
+  if (current === "CANCELLED") {
+    return { allowed: false, reason: "A cancelled post can't be moved from the studio." };
+  }
+
   if (targetStatus === "SCHEDULED") {
     if (current === "SCHEDULED") return { allowed: false, reason: "Already scheduled.", silent: true };
     if (!isManager) {
       return { allowed: false, reason: "Content approval and scheduling can only be done by a manager or administrator." };
     }
-    const clientApproved = post.approvalStatus === "APPROVED" || current === "ADMIN_APPROVED";
-    if (!clientApproved || post.internalApprovalStatus !== "APPROVED") {
+    // Approvals on a post still in production belong to an earlier version of it.
+    const inProduction = (PRODUCTION_STAGES as readonly string[]).includes(current);
+    if (inProduction || post.approvalStatus !== "APPROVED" || post.internalApprovalStatus !== "APPROVED") {
       return { allowed: false, reason: "Approve the post (manager and client) before scheduling it." };
     }
     if (!dateKeyOf(post.scheduledAt)) {
@@ -235,7 +240,7 @@ export function checkStepTransition(args: {
       confirm: {
         title: `Move back to ${statusLabel(targetStatus)}?`,
         description: wasApproved
-          ? `This post is ${statusLabel(current)}. Moving it back takes it out of the approval and publishing queue; its earlier approval stays on record.`
+          ? `This post is ${statusLabel(current)}. Moving it back takes it out of the approval and publishing queue, and it has to be approved again.`
           : `This post is ${statusLabel(current)}. Moving it back to an earlier stage reopens that stage's work.`,
         confirmLabel: "Move back",
       },

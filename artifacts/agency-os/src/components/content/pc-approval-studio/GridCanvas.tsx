@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { formatPostDate } from "./format-date";
 import { gridMediaUrl, parseMediaUrl } from "./media";
+import { creativeGate } from "../post-moves";
 import { useStudio } from "./studio-context";
 import type { PostRecord } from "./types";
 
@@ -78,10 +79,11 @@ export function GridCanvas({ displayedGridSlice }: Props) {
                       </Badge>
                     </div>
 
-                    <div className="absolute bottom-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity">
+                    <div title={creativeGate(p).reason} className="absolute bottom-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity">
                       <Button
                         size="sm"
                         variant="secondary"
+                        disabled={!creativeGate(p).ok}
                         onClick={(e) => {
                           e.stopPropagation();
                           actions.pickTileUpload(p.id);

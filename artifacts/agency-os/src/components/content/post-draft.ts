@@ -25,6 +25,7 @@ export function draftFromPost(post: PostRecord): PostDraft {
     rejectionNote: post.rejectionNote ?? "",
     customProperties: post.customProperties ?? [],
     comments: post.comments ?? [],
+    version: post.version,
   };
 }
 
@@ -53,9 +54,12 @@ export function draftToPayload(draft: PostDraft): Record<string, unknown> {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Only the fields the user changed, with the version they were changed from. Empty when nothing changed. */
 export function changedPayload(baseline: PostDraft, draft: PostDraft): Record<string, unknown> {
   const before = draftToPayload(baseline);
-  return Object.fromEntries(Object.entries(draftToPayload(draft)).filter(([key, value]) => !same(value, before[key])));
+  const changes = Object.fromEntries(Object.entries(draftToPayload(draft)).filter(([key, value]) => !same(value, before[key])));
+  if (Object.keys(changes).length > 0 && baseline.version !== undefined) changes.version = baseline.version;
+  return changes;
 }
 
 /** Newer server values replace the fields the user has not touched; their own edits stay. */

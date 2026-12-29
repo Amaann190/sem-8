@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import {
   PLATFORM_ICON, getPostAttachmentUrl, getPostDateKey, getStatusConfig, triggerFileDownload, type PostRecord,
 } from "../content-constants";
+import { publishGate } from "../post-moves";
 import { isRevisionPost } from "./filter-posts";
 import { postDisplayLabel, type ClientChoice, type LightboxState, type UserOption } from "./types";
 import { clickable } from "@/lib/a11y";
@@ -176,9 +177,8 @@ export function DayPostsDialog({
                   const selectedUserId = isAllClientsView
                     ? (post.publisherId || "none")
                     : (post.assigneeId || "none");
-                  const canMarkDone =
-                    canManage ||
-                    (Boolean(post.publisherId) && post.publisherId === currentUserId);
+                  const mayMarkDone = canManage || (Boolean(post.publisherId) && post.publisherId === currentUserId);
+                  const doneGate = publishGate(post);
                   const isDone = isDonePost(post.status);
 
                   return (
@@ -222,9 +222,10 @@ export function DayPostsDialog({
                           <CheckCircle2 className="h-3.5 w-3.5" /> Done
                         </Badge>
                       ) : (
-                        canMarkDone && (
+                        mayMarkDone && (
                           <Button
                             type="button"
+                            disabled={!doneGate.ok}
                             size="sm"
                             className="h-8 px-2.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white gap-1"
                             onClick={() => onMarkDone(post.id)}
@@ -233,6 +234,9 @@ export function DayPostsDialog({
                             <Check className="h-3.5 w-3.5" /> Done
                           </Button>
                         )
+                      )}
+                      {!isDone && mayMarkDone && !doneGate.ok && (
+                        <p className="text-xs text-muted-foreground max-w-[180px]">{doneGate.reason}</p>
                       )}
                     </>
                   );

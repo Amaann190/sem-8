@@ -21,6 +21,51 @@ import { grantableModules, hasSelectedModule, moduleLabel, toggleModule } from "
 import { roleLabelFor } from "@/lib/role-config";
 import { RoleMatrixEditor } from "@/components/access/role-matrix-editor";
 
+// Field names as stored in an audit row, in the words the screens use.
+const AUDIT_FIELD_LABELS: Record<string, string> = {
+  monthlySalary: "Monthly salary",
+  bankAccountNo: "Bank account",
+  bankIfsc: "IFSC",
+  panNumber: "PAN",
+  isActive: "Active",
+  systemRole: "Role",
+  isDelegatedAdmin: "Delegated admin",
+  portalMode: "Portal mode",
+  viewAllClients: "View all clients",
+  allowedModules: "Modules",
+};
+
+function auditValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "none";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  return String(value);
+}
+
+/** One line per changed field. Old and new value are shown when the server sent both; some viewers get field names only. */
+function auditDetailLines(raw: string): string[] {
+  let details: any;
+  try {
+    details = JSON.parse(raw);
+  } catch {
+    return [raw];
+  }
+  const fields = details?.changedFields;
+  if (!Array.isArray(fields) || fields.length === 0) return [JSON.stringify(details)];
+  const lines: string[] = [];
+  const namesOnly: string[] = [];
+  for (const field of fields.map(String)) {
+    const label = AUDIT_FIELD_LABELS[field] ?? field;
+    const key = field === "systemRole" ? "role" : field; // access rows store the role under "role"
+    const before = details.before?.[key];
+    const after = details.after?.[key];
+    // Lists (modules) already have their own column with what was added and removed.
+    if ((before === undefined && after === undefined) || Array.isArray(before) || Array.isArray(after)) namesOnly.push(label);
+    else lines.push(`${label}: ${auditValue(before)} → ${auditValue(after)}`);
+  }
+  if (namesOnly.length > 0) lines.push(`Changed: ${namesOnly.join(", ")}`);
+  return lines;
+}
+
 export function UserAccessManagement() {
   const qc = useQueryClient();
   const { user: currentUser } = useAuth();
@@ -356,7 +401,7 @@ export function UserAccessManagement() {
                     <thead className="bg-muted/50 border-y text-muted-foreground uppercase text-xs font-semibold">
                       <tr>
                         <th className="py-2.5 px-4">Timestamp</th>
-                        <th className="py-2.5 px-4">Admin User</th>
+                        <th className="py-2.5 px-4">Done By</th>
                         <th className="py-2.5 px-4">Target User</th>
                         <th className="py-2.5 px-4">Action</th>
                         <th className="py-2.5 px-4">Permissions Modified</th>
@@ -369,8 +414,8 @@ export function UserAccessManagement() {
                           <td className="py-2.5 px-4 whitespace-nowrap text-muted-foreground">
                             {log.createdAt ? new Date(log.createdAt).toLocaleString() : "—"}
                           </td>
-                          <td className="py-2.5 px-4 font-medium">{log.adminUserName || "Admin"}</td>
-                          <td className="py-2.5 px-4 font-medium">{log.targetUserName || "User"}</td>
+                          <td className="py-2.5 px-4 font-medium">{log.adminUserName || "Unknown"}</td>
+                          <td className="py-2.5 px-4 font-medium">{log.targetUserName || "Unknown"}</td>
                           <td className="py-2.5 px-4">
                             <Badge
                               variant="secondary"
@@ -402,15 +447,7 @@ export function UserAccessManagement() {
                              <div>{log.reason || "—"}</div>
                              {log.details && (
                                <div className="mt-1 max-w-sm text-xs font-mono whitespace-pre-wrap break-words text-muted-foreground">
-                                 {(() => {
-                                   try {
-                                     const details = JSON.parse(log.details);
-                                     const changed = details.changedFields?.join(", ");
-                                     return changed ? `Changed: ${changed}` : JSON.stringify(details);
-                                   } catch {
-                                     return log.details;
-                                   }
-                                 })()}
+                                 {auditDetailLines(log.details).map((line, i) => <div key={i}>{line}</div>)}
                                </div>
                              )}
                            </td>

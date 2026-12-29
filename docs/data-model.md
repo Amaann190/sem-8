@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-Agency OS keeps its data in one PostgreSQL database with 81 tables. The table definitions are in `lib/db/src/schema/`. This page was checked against commit d421135.
+Agency OS keeps its data in one PostgreSQL database with 82 tables. The table definitions are in `lib/db/src/schema/`. This page was checked against the Phase 2 work of 2026-12-29.
 
 The diagrams show the core tables and their key columns, not every column. A line between two tables always means a foreign key. In a line such as `clients ||--o{ projects`, one client has any number of projects. `|o` in place of `||` means the link may be empty. `PK` marks a primary key, `FK` a foreign key and `UK` a unique column.
 
@@ -18,7 +18,7 @@ The diagrams show the core tables and their key columns, not every column. A lin
 
 ## Sales
 
-A lead moves through sales stages and, when it is won, is linked to the client it became. Quotations and proposals are written for a client. An accepted quotation can be converted to an invoice, and the quotation keeps the invoice's id. When a client signs a proposal that has a value, the server also creates an approved quotation. No column links that quotation to its proposal; only its notes mention the proposal's title.
+A lead moves through sales stages and, when it is won, is linked to the client it became. Quotations and proposals are written for a client. An accepted quotation can be converted to an invoice, and the quotation keeps the invoice's id. When a client signs a proposal that has a value, the server also creates an approved quotation. No column links that quotation to its proposal; only its notes mention the proposal's title. The token of a client's portal link is in `clients.portal_token`; turning the link off empties it.
 
 ```mermaid
 erDiagram
@@ -183,6 +183,7 @@ erDiagram
         text approval_status
         text scheduled_at
         text publishing_status
+        integer version
     }
     creative_versions {
         text id PK
@@ -336,6 +337,26 @@ erDiagram
 
 Each person is a row in `users`. The `employees` table adds job details such as the employee code and joining date. Payroll reads the salary only from `users.monthly_salary`; the `salary` column in `employees` is no longer used. Attendance has one row per person per day and carries the overtime claim and its approval. Finalizing a month creates one `payroll_runs` row and one payslip per person. `holidays` has no foreign key; payroll matches it by date.
 
+Bank account, IFSC and PAN are plain text columns of `users`. A finalized payslip keeps its own copy in `payslips.detail`, under `identifiers`: the IFSC, the PAN and the last four characters of the account number. A payslip that was finalized before this copy existed shows the current details.
+
+Each row of `attendance_corrections` is one correction of one day. It is either a request by the employee or a direct correction by a manager, which is stored as `APPROVED` at once. The `requested_` columns for times and status hold what is asked for. An empty time means "leave as it is", except that `ABSENT` clears both times. An empty status keeps the status of a day that already counts as worked, unless the check-in time is corrected; otherwise the normal check-in rule sets it. `before` and `after` hold the day's values and are filled when the correction is applied. `before` stays empty if the day had no attendance row.
+
+- The database checks that `date` has the form `YYYY-MM-DD`, that `status` is `PENDING`, `APPROVED`, `REJECTED` or `WITHDRAWN`, and that `requested_status` is empty, `PRESENT`, `HALF_DAY` or `ABSENT`.
+- The unique index `attendance_corrections_one_pending_idx` allows one `PENDING` row per person and day. The other indexes are on `user_id` with `date`, on `status`, on `requested_by` and on `decided_by`.
+
+A leave request is `PENDING`, `APPROVED`, `REJECTED` or `CANCELLED`. `days_charged` is empty until approval and then holds the leave days that still count. Requests approved before this column existed have no value; they count for every leave day they cover. Payroll reads the date range of an approved request, so a day that stops being leave is also taken out of that range:
+
+| What happens | What the data looks like afterwards |
+| --- | --- |
+| The employee withdraws a pending request | `CANCELLED`, dates unchanged, `days_charged` still empty |
+| Approved leave is cancelled before any day of it was taken | `CANCELLED`, dates unchanged, `days_charged` 0 |
+| Leave is cut short, or cancelled after some of it was taken | Still `APPROVED`, with an earlier `end_date` |
+| The first or last leave day is worked | Still `APPROVED`, with a later `start_date` or an earlier `end_date` |
+| A leave day in the middle is worked | Two `APPROVED` requests, one on each side of that day; the later one keeps the id |
+| The only leave day is worked | `CANCELLED`, dates unchanged, `days_charged` 0 |
+
+Days that go back are taken off the used days in `leave_balances`; unpaid leave has no balance. `audit_logs` keeps the original dates and the number of days returned.
+
 ```mermaid
 erDiagram
     users |o--o{ users : "manages"
@@ -343,6 +364,9 @@ erDiagram
     users |o--o{ employees : "manages"
     users ||--o{ attendance : "records"
     users |o--o{ attendance : "reviews overtime"
+    users ||--o{ attendance_corrections : "has day corrected"
+    users |o--o{ attendance_corrections : "requests"
+    users |o--o{ attendance_corrections : "decides"
     users ||--o{ leave_requests : "requests"
     users |o--o{ leave_requests : "reviews"
     users ||--o{ leave_balances : "is allotted"
@@ -354,6 +378,9 @@ erDiagram
         text name
         text role
         numeric monthly_salary
+        text bank_account_no
+        text bank_ifsc
+        text pan_number
         text manager_id FK
         boolean is_active
     }
@@ -375,6 +402,23 @@ erDiagram
         text overtime_status
         text overtime_approved_by FK
     }
+    attendance_corrections {
+        text id PK
+        text user_id FK
+        text date
+        timestamptz requested_check_in_at
+        timestamptz requested_check_out_at
+        text requested_status
+        text reason
+        text requested_by FK
+        text status
+        text decided_by FK
+        timestamptz decided_at
+        text decision_note
+        jsonb before
+        jsonb after
+        timestamptz created_at
+    }
     leave_requests {
         text id PK
         text user_id FK
@@ -382,6 +426,7 @@ erDiagram
         text start_date
         text end_date
         leave_status status
+        integer days_charged
         text reviewed_by FK
     }
     leave_balances {
@@ -417,6 +462,7 @@ erDiagram
         numeric overtime_pay
         numeric gross
         numeric net
+        jsonb detail
     }
 ```
 
@@ -424,7 +470,15 @@ erDiagram
 
 A user's rights come from two places. The older fields on `users` hold the role, the system role, the allowed modules and the delegated-administrator flag. The newer tables give a role a set of permissions, each with a scope such as `OWN`, `TEAM` or `ORG`. `user_permission_overrides` allows or denies one permission for one person.
 
-There is no sessions table. Active refresh sessions are a JSON list in `users.refresh_sessions`, and raising `users.token_version` cancels every token of that user. `audit_logs` stores the ids of the administrator and the affected user without foreign keys.
+There is no sessions table. Active refresh sessions are a JSON list in `users.refresh_sessions`, and raising `users.token_version` cancels every token of that user. `audit_logs` stores the ids of the person who acted and the affected user without foreign keys.
+
+Besides administrative actions, `audit_logs` records:
+
+- **Leave:** `LEAVE_WITHDRAWN`, `LEAVE_CANCELLED`, `LEAVE_CUT_SHORT` and `LEAVE_DAY_WORKED`.
+- **Pay details:** `PAY_DETAILS_UPDATED`, with the values before and after. Account number and PAN keep only their last four characters.
+- **Client portal links:** `PORTAL_LINK_CREATED`, `PORTAL_LINK_RENEWED` and `PORTAL_LINK_REVOKED`, with the client's name and never the token. No user is affected, so the row repeats the id of the person who acted.
+
+An attendance correction has no action of its own there; its row in `attendance_corrections` is the record. If the corrected day is taken out of approved leave, `LEAVE_DAY_WORKED` is written as well.
 
 ```mermaid
 erDiagram
@@ -528,10 +582,10 @@ sequenceDiagram
         API->>DB: status ADMIN_APPROVED, approval_status APPROVED
     else Client asks for changes
         Client->>API: Request changes with a comment
-        API->>DB: approval_status NEEDS_CHANGES, linked task IN_PROGRESS
+        API->>DB: status PRODUCTION, approval_status NEEDS_CHANGES, linked task IN_PROGRESS
     else Client rejects
         Client->>API: Reject the post
-        API->>DB: approval_status REJECTED, linked task IN_PROGRESS
+        API->>DB: status PRODUCTION, approval_status REJECTED, linked task IN_PROGRESS
     end
     Manager->>API: Schedule the post
     API->>DB: status SCHEDULED if both approvals and a date exist
@@ -543,11 +597,12 @@ sequenceDiagram
     API->>DB: status COMPLETED, verification_status SYSTEM_VERIFIED
 ```
 
-- Changing the creative or the caption after approval cancels the approvals and returns the post to `IN_REVIEW`. The creative of a published post cannot be changed through the edit form.
+- Changing the creative, an existing caption or the client after approval cancels the approvals and returns the post to `IN_REVIEW`. A final file that is not the approved creative does the same. The creative and the client of a published post cannot be changed.
 - After a client asks for changes or rejects a post, the creator sends it for review again. Both approvals then start from the beginning.
 - A manager can also record the client's approval inside the app.
 - A person posts the content on the social network. The app only records it.
-- The server enforces the order for client review and for scheduling, but not when a publication is recorded. See [Recording a publication does not check approvals](known-limitations.md#recording-a-publication-does-not-check-approvals).
+- The server enforces the order for client review, scheduling and publishing. A post can be scheduled or marked as published only when both approvals are `APPROVED`.
+- `content_posts.version` goes up when the post changes; comments do not count. An edit, an approval or a rejection can send the version the person had on screen. If it is no longer the current one, the server refuses with status 409 and saves nothing.
 
 ## Sign-in and session refresh
 
@@ -664,7 +719,8 @@ Four tables are marked "not used": they exist in the schema, but no API code rea
 | --- | --- |
 | `employees` | Job details of a user. |
 | `attendance` | Daily attendance and overtime. |
-| `leave_requests` | Leave requests and their review. |
+| `attendance_corrections` | Requested and direct corrections of an attendance day. |
+| `leave_requests` | Leave requests, their review and later changes. |
 | `leave_balances` | Yearly leave allowance and use per person. |
 | `holidays` | Company holidays, paid or unpaid. |
 | `payroll_runs` | Payroll state of each month. |
@@ -678,13 +734,13 @@ Four tables are marked "not used": they exist in the schema, but no API code rea
 
 | Table | Purpose |
 | --- | --- |
-| `users` | Accounts, sign-in data, salary and access fields. |
+| `users` | Accounts, sign-in data, salary, bank details and access fields. |
 | `roles` | Named roles. |
 | `permissions` | Permission codes. |
 | `user_roles` | Roles given to users. |
 | `role_permissions` | Permissions and scopes given to roles. |
 | `user_permission_overrides` | Permissions allowed or denied for one user. |
-| `audit_logs` | Record of administrative actions. |
+| `audit_logs` | Record of administrative actions and of changes to leave, pay details and portal links. |
 | `user_hidden_items` | Records a user has hidden from their own view. |
 | `agency_settings` | Company details and application settings, in one row. |
 

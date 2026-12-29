@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
@@ -14,6 +14,7 @@ import { dayInputValue } from "../task-dates";
 import { TaskDeliverablesUploader } from "../task-deliverables-uploader";
 import { TaskBrief } from "../task-brief";
 import type { TaskRow } from "../task-types";
+import { typedTextChanged, valuesChanged } from "@/lib/unsaved-changes";
 
 interface Props {
   open: boolean;
@@ -29,21 +30,33 @@ interface Props {
 export function EditApprovedTaskDialog({ open, onOpenChange, task, canViewProjects, isPending, onSubmit, onAttachmentsChanged }: Props) {
   const [status, setStatus] = useState("TODO");
   const [deliverables, setDeliverables] = useState("");
+  const [initial, setInitial] = useState({ status, deliverables });
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (!open || !task) return;
-    setStatus(isCompletedTask(task.status) ? "IN_REVIEW" : task.status || "TODO");
-    setDeliverables(task.deliverables || "");
+    const seed = {
+      status: isCompletedTask(task.status) ? "IN_REVIEW" : task.status || "TODO",
+      deliverables: task.deliverables || "",
+    };
+    setInitial(seed);
+    setStatus(seed.status);
+    setDeliverables(seed.deliverables);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, task?.id]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      unsavedChanges={() => valuesChanged(initial, { status, deliverables }) || typedTextChanged(formRef.current)}
+    >
       <DialogContent className="max-w-xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit Approved Task</DialogTitle>
         </DialogHeader>
         <form
+          ref={formRef}
           key={task?.id}
           onSubmit={(e) => {
             e.preventDefault();

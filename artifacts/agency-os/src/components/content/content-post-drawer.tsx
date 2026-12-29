@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -36,6 +37,8 @@ interface ContentPostDrawerProps {
   /** Delete the post (the drawer asks for confirmation first). */
   onDelete: (id: string) => void;
   isDeleting?: boolean;
+  /** Load a post again after the server refused an action because somebody changed it. */
+  reloadPost?: (id: string) => void;
   newComment: string;
   setNewComment: (val: string) => void;
   /** Whether the viewer may edit every field. Defaults to the role check; the page passes its fuller rule. */
@@ -56,6 +59,7 @@ export function ContentPostDrawer({
   savePost,
   onDelete,
   isDeleting,
+  reloadPost,
   newComment,
   setNewComment,
   isDirty,
@@ -69,23 +73,16 @@ export function ContentPostDrawer({
     setDraft((d) => ({ ...d, [key]: value }));
   };
 
+  const openPostId = useRef<string | null>(null);
+  openPostId.current = panel.mode === "edit" ? panel.post.id : null;
+  // The post on screen now, for answers that arrive after the drawer was closed and opened again.
+  const shownPost = useRef<PostRecord | null>(null);
+  shownPost.current = activePost;
+
   const closePanel = () => setPanel({ mode: "closed" });
 
-  const requestClose = async () => {
-    if (isDirty) {
-      const ok = await confirmAction({
-        title: "Discard unsaved changes?",
-        description: "Your edits to this post have not been saved.",
-        confirmLabel: "Discard",
-        cancelLabel: "Keep editing",
-      });
-      if (!ok) return;
-    }
-    closePanel();
-  };
-
   return (
-    <Sheet open={panel.mode !== "closed"} onOpenChange={(open) => { if (!open) void requestClose(); }}>
+    <Sheet open={panel.mode !== "closed"} onOpenChange={(open) => { if (!open) closePanel(); }} unsavedChanges={Boolean(isDirty)}>
       <SheetContent className="w-full sm:max-w-2xl lg:max-w-3xl sm:w-[85vw] lg:w-[70vw] overflow-y-auto p-0" side="right">
         <div className="sticky top-0 z-10 bg-background/95 backdrop-blur-xs border-b border-border px-6 py-4 flex items-center justify-between">
           <SheetHeader className="text-left">
@@ -144,7 +141,8 @@ export function ContentPostDrawer({
               setField={setField}
               canManage={canManage}
               savePost={savePost}
-              closePanel={closePanel}
+              closePanel={() => { if (openPostId.current === activePost.id) closePanel(); }}
+              onConflict={() => reloadPost?.(activePost.id)}
             />
           )}
 
@@ -163,11 +161,11 @@ export function ContentPostDrawer({
             />
           )}
 
-          <BasicInfoSection draft={draft} setField={setField} canManage={canManage} clients={clients} clientsLoading={clientsLoading} />
+          <BasicInfoSection draft={draft} setField={setField} canManage={canManage} clients={clients} clientsLoading={clientsLoading} post={panel.mode === "edit" ? activePost : null} />
           <AssignmentSection draft={draft} setField={setField} canManage={canManage} users={users} />
           <SchedulingSection draft={draft} setField={setField} canManage={canManage} mode={panel.mode} />
-          <AssetsSection draft={draft} setField={setField} canManage={canManage} />
-          <ExtrasSection draft={draft} setField={setField} canManage={canManage} />
+          <AssetsSection draft={draft} setField={setField} canManage={canManage} post={panel.mode === "edit" ? activePost : null} />
+          <ExtrasSection draft={draft} setField={setField} canManage={canManage} post={panel.mode === "edit" ? activePost : null} />
 
           {panel.mode === "edit" && activePost && (
             <ActivityTimeline activePost={activePost} draft={draft} activeClientName={activeClient?.companyName} />
@@ -175,7 +173,16 @@ export function ContentPostDrawer({
 
           {/* Phase 3: Delivery Truth, Creative Versioning, Final Upload & Publication Proof */}
           {panel.mode === "edit" && activePost && (
-            <DeliveryLifecyclePanel key={activePost.id} post={activePost} />
+            <DeliveryLifecyclePanel
+              key={activePost.id}
+              post={activePost}
+              onUpdated={(row) => {
+                // The post may not be in the list on screen, so take the stored row; not after the drawer moved on,
+                // and not when a late answer is older than what the form already shows.
+                const stored = row as Partial<PostRecord> | undefined;
+                if (stored && openPostId.current === activePost.id && (stored.version ?? 0) >= (shownPost.current?.version ?? 0)) setPanel({ mode: "edit", post: { ...activePost, ...stored } });
+              }}
+            />
           )}
 
           <CommentsSection

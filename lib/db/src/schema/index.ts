@@ -8,6 +8,7 @@ export * from "./invoices";
 export * from "./quotations";
 export * from "./proposals";
 export * from "./attendance";
+export * from "./attendanceCorrections";
 export * from "./leaves";
 export * from "./settings";
 export * from "./purchaseOrders";

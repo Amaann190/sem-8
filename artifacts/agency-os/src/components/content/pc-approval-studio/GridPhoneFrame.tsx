@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatPostDate } from "./format-date";
 import { gridMediaUrl, parseMediaUrl } from "./media";
+import { creativeGate } from "../post-moves";
 import { useStudio } from "./studio-context";
 import type { PostRecord } from "./types";
 import { clickable } from "@/lib/a11y";
@@ -232,6 +233,8 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                     </Badge>
                     <button
                       type="button"
+                      title={creativeGate(p).reason}
+                      disabled={!creativeGate(p).ok}
                       onClick={(e) => {
                         e.stopPropagation();
                         actions.pickTileUpload(p.id);
@@ -328,17 +331,20 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                     >
                       <Play className="h-2 w-2" /> View
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        actions.pickTileUpload(p.id);
-                      }}
-                      className="h-5 text-[8.5px] px-1.5 py-0 gap-0.5 bg-primary/20 hover:bg-primary/30 text-primary border-primary/30"
-                    >
-                      <Upload className="h-2 w-2" /> Cut
-                    </Button>
+                    <span title={creativeGate(p).reason} className="inline-flex">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!creativeGate(p).ok}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          actions.pickTileUpload(p.id);
+                        }}
+                        className="h-5 text-[8.5px] px-1.5 py-0 gap-0.5 bg-primary/20 hover:bg-primary/30 text-primary border-primary/30"
+                      >
+                        <Upload className="h-2 w-2" /> Cut
+                      </Button>
+                    </span>
                   </div>
                 </div>
               </div>

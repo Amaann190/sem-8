@@ -11,6 +11,8 @@ The reasons behind these rules are in the [decision log](decisions.md#sign-in-fi
 - Changing a password, or "sign out everywhere", bumps the user's token version and invalidates every issued token.
 - There are no default or fallback passwords. Never commit `.env`; only `.env.example` is tracked. See [Security checklist for the repo owner](#security-checklist-for-the-repo-owner).
 - Uploaded files are restricted to an extension allow-list and served with `nosniff`, a sandbox CSP and download disposition, apart from images, PDF, audio and video.
+- Client links (portal, shared calendar and proposal) work without signing in, so their tokens are replaced by `[token]` in the server logs. A portal link can be renewed or turned off on the client's page; the old link then stops working. The audit log records who did it, without the token.
+- The Audit Trail is open to everyone with `users.view`. People who may not see other people's leave do not see the type, dates and reason in its leave entries. People without payroll rights see which pay details changed, but not the values.
 - Run the API behind HTTPS in production and set `ALLOWED_ORIGINS` explicitly if the web app lives on another origin.
 
 ## Security checklist for the repo owner

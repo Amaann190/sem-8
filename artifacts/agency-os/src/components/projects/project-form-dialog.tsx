@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MultiAssigneePicker } from "@/components/common/MultiAssigneePicker";
 import { STATUS_CONFIG, type ProjectPatch } from "./project-config";
 import { validateProjectDates } from "./project-logic";
+import { valuesChanged } from "@/lib/unsaved-changes";
 
 interface ProjectFormData {
   name: string;
@@ -64,16 +65,19 @@ export function ProjectFormDialog({
   saving: boolean;
   onSubmit: (data: ProjectPatch & { name: string }, editId: string | null) => void;
 }) {
-  const { register, handleSubmit, control, reset, getValues, formState: { errors } } = useForm<ProjectFormData>({
+  const { register, handleSubmit, control, reset, getValues, formState: { errors, isDirty } } = useForm<ProjectFormData>({
     defaultValues: EMPTY,
   });
   const [coAssignees, setCoAssignees] = useState<string[]>([]);
+  const [initialCoAssignees, setInitialCoAssignees] = useState<string[]>([]);
 
   // Seed the form every time the dialog opens (for the project being edited, or blank for a new one).
   useEffect(() => {
     if (!open) return;
     reset(project ? toForm(project) : EMPTY);
-    setCoAssignees(project && Array.isArray(project.coAssignees) ? project.coAssignees : []);
+    const team = project && Array.isArray(project.coAssignees) ? project.coAssignees : [];
+    setCoAssignees(team);
+    setInitialCoAssignees(team);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, project?.id]);
 
@@ -97,7 +101,7 @@ export function ProjectFormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} unsavedChanges={isDirty || valuesChanged(initialCoAssignees, coAssignees)}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{project ? "Edit Project" : "New Project"}</DialogTitle>

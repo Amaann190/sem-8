@@ -42,6 +42,7 @@ import {
   toNumber,
   type DocumentTotals,
 } from "../lib/money";
+import { buildAgeing, isReceivableOverdue, loadIssuedTaxInvoices } from "../lib/receivables";
 import { logger } from "../lib/logger";
 import { validateBody } from "../middleware/validate";
 import { CreateInvoiceBody, UpdateInvoiceBody, RecordInvoicePaymentBody } from "@workspace/api-zod";
@@ -280,14 +281,7 @@ async function withLines<T extends { id: string; lineItems?: any }>(row: T): Pro
 router.get("/financial-summary", requirePermission("invoices.view"), asyncHandler(async (_req, res) => {
   // Issued, non-deleted tax invoices only. Money collected comes from the payments table (the single source),
   // so partial payments count and drafts, cancelled invoices and proformas do not.
-  const result = await db.execute(sql`
-    WITH collected AS (
-      SELECT invoice_id, SUM(amount + COALESCE(tds_amount, 0)) AS paid
-      FROM payments WHERE deleted_at IS NULL AND status = 'SUCCESS' GROUP BY invoice_id
-    )
-    SELECT i.status, i.due_date, i.total, COALESCE(c.paid, 0) AS paid
-    FROM invoices i LEFT JOIN collected c ON c.invoice_id = i.id
-    WHERE i.deleted_at IS NULL AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'`);
+  const invoices = await loadIssuedTaxInvoices();
   const today = todayIST();
   const revenue: number[] = [];
   const billed: number[] = [];
@@ -295,19 +289,14 @@ router.get("/financial-summary", requirePermission("invoices.view"), asyncHandle
   const overdue: number[] = [];
   let paidCount = 0;
   let invoiceCount = 0;
-  for (const r of (result.rows ?? []) as Array<{ status: string; due_date: string | null; total: any; paid: any }>) {
-    const total = toMoney(r.total);
-    const paid = toMoney(r.paid);
-    if (r.status === "CANCELLED" || r.status === "DRAFT") continue;
+  for (const inv of invoices) {
     invoiceCount += 1;
-    if (r.status === "PAID") paidCount += 1;
-    billed.push(total);
-    revenue.push(paid);
-    const balance = round2(Math.max(0, total - paid));
-    if (balance <= 0) continue;
-    const isOverdue = r.status === "OVERDUE" || (r.due_date != null && String(r.due_date).slice(0, 10) < today);
-    outstanding.push(balance);
-    if (isOverdue) overdue.push(balance);
+    if (inv.status === "PAID") paidCount += 1;
+    billed.push(inv.total);
+    revenue.push(inv.paid);
+    if (inv.balance <= 0) continue;
+    outstanding.push(inv.balance);
+    if (isReceivableOverdue(inv, today)) overdue.push(inv.balance);
   }
   return res.json({
     // Billed = totals of issued, non-cancelled tax invoices. Collected = money actually received (payments + TDS).
@@ -321,6 +310,12 @@ router.get("/financial-summary", requirePermission("invoices.view"), asyncHandle
     paidCount,
     invoiceCount,
   });
+}));
+
+// GET /api/invoices/ageing: unpaid balances per client by days past the due date. Its totals equal the summary's
+// outstanding and overdue amounts, because both read the same invoices with the same rule.
+router.get("/ageing", requirePermission("invoices.view"), asyncHandler(async (_req, res) => {
+  return res.json(buildAgeing(await loadIssuedTaxInvoices()));
 }));
 
 // GET /api/invoices/next-number: the number the next create would get (a hint; the real number is allocated on save)

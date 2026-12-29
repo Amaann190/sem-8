@@ -5,18 +5,17 @@ import {
   usersTable as users,
   leaveBalancesTable,
   attendanceTable,
-  holidaysTable as holidays,
-  agencySettingsTable,
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, lte, inArray } from "drizzle-orm";
-import { inclusiveDayCount, isValidDateString, parseWeeklyWorkingDays, workingDatesInRange } from "../lib/payroll-calc";
+import { inclusiveDayCount, isValidDateString } from "../lib/payroll-calc";
 import { hasPermission, isManagerRole, requirePermission } from "../middleware/auth";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { notificationLogger } from "../lib/logger";
-import { isMonthFinalized, lockPayrollMonth } from "../lib/payroll-service";
+import { addDays, todayIST } from "../lib/ist";
+import { assertMonthsOpen, auditLeave, BALANCE_COLUMNS, cutLeave, lockOpenMonths, lockUserLeave, planLeaveCut, workingDaysFor } from "../services/leaveDays";
 import { validateBody } from "../middleware/validate";
 import { CreateLeaveRequestBody } from "@workspace/api-zod";
 
@@ -68,27 +67,6 @@ type LeaveType = (typeof LEAVE_TYPES)[number];
 const MAX_LEAVE_RANGE_DAYS = 60;
 const DEFAULT_BALANCE = { casualTotal: 12, sickTotal: 6, earnedTotal: 15 } as const;
 
-const BALANCE_COLUMNS = {
-  CASUAL: { used: "casualUsed", total: "casualTotal" },
-  SICK: { used: "sickUsed", total: "sickTotal" },
-  EARNED: { used: "earnedUsed", total: "earnedTotal" },
-} as const;
-
-/** Working days (configured weekdays, not holidays) in [start, end]. */
-async function workingDaysFor(executor: typeof db, start: string, end: string): Promise<string[]> {
-  const [settings] = await executor
-    .select({ workingDays: agencySettingsTable.workingDays })
-    .from(agencySettingsTable)
-    .where(eq(agencySettingsTable.id, "default"))
-    .limit(1);
-  const weekly = parseWeeklyWorkingDays(settings?.workingDays);
-  const holidayRows = await executor
-    .select({ date: holidays.date })
-    .from(holidays)
-    .where(and(gte(holidays.date, start), lte(holidays.date, end)));
-  return workingDatesInRange(start, end, weekly, holidayRows.map((h) => h.date));
-}
-
 router.post("/leaves", requirePermission("leave.apply"), validateBody(CreateLeaveRequestBody), asyncHandler(async (req, res) => {
   const { type, startDate, endDate, reason } = (req.body || {}) as {
     type?: string;
@@ -130,7 +108,7 @@ router.post("/leaves", requirePermission("leave.apply"), validateBody(CreateLeav
   const leave = await db.transaction(async (tx) => {
     const executor = tx as unknown as typeof db;
     // Serialize one user's leave applications so the overlap and balance checks cannot race.
-    await executor.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"leave:" + userId}))`);
+    await lockUserLeave(executor, userId);
 
     const days = await workingDaysFor(executor, start, end);
     if (days.length === 0) {
@@ -223,6 +201,16 @@ router.post("/leaves", requirePermission("leave.apply"), validateBody(CreateLeav
   return res.status(201).json({ ...leave, userName: user.name, createdAt: leave.createdAt?.toISOString() ?? null });
 }));
 
+/** The request, locked for a change together with everything else that touches this person's leave. */
+async function lockLeave(executor: typeof db, leaveId: string) {
+  const [owner] = await executor.select({ userId: leaveRequests.userId }).from(leaveRequests).where(eq(leaveRequests.id, leaveId)).limit(1);
+  if (!owner) throw createError("Not found", 404);
+  await lockUserLeave(executor, owner.userId);
+  const [leave] = await executor.select().from(leaveRequests).where(eq(leaveRequests.id, leaveId)).for("update").limit(1);
+  if (!leave) throw createError("Not found", 404);
+  return leave;
+}
+
 router.post("/leaves/:id/approve", requirePermission("leave.approve"), asyncHandler(async (req, res) => {
   const leaveId = req.params.id as string;
   if (!isValidUUID(leaveId)) {
@@ -233,13 +221,7 @@ router.post("/leaves/:id/approve", requirePermission("leave.approve"), asyncHand
   // One transaction: status, balance and attendance change together or not at all.
   const updated = await db.transaction(async (tx) => {
     const executor = tx as unknown as typeof db;
-    const [existing] = await executor
-      .select()
-      .from(leaveRequests)
-      .where(eq(leaveRequests.id, leaveId))
-      .for("update")
-      .limit(1);
-    if (!existing) throw createError("Not found", 404);
+    const existing = await lockLeave(executor, leaveId);
     if (existing.userId === userId) {
       throw createError("Forbidden: You cannot approve your own leave request", 403);
     }
@@ -249,14 +231,7 @@ router.post("/leaves/:id/approve", requirePermission("leave.approve"), asyncHand
 
     // A finalized month's payslips are saved: approving now would charge the balance without giving the pay back.
     // Same per-month lock as "finalize", months taken in calendar order.
-    for (let month = existing.startDate.slice(0, 7); month <= existing.endDate.slice(0, 7); ) {
-      await lockPayrollMonth(executor, month);
-      if (await isMonthFinalized(executor, month)) {
-        throw createError(`Payroll for ${month} is finalized. A Super Admin must reopen it before this leave can be approved.`, 409, "PAYROLL_FINALIZED");
-      }
-      const [y, m] = month.split("-").map(Number);
-      month = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
-    }
+    await lockOpenMonths(executor, existing.startDate, existing.endDate, "this leave can be approved");
 
     // Days the employee actually worked (PRESENT / HALF_DAY) are not leave: they are neither charged to the
     // balance nor overwritten.
@@ -386,6 +361,145 @@ router.post("/leaves/:id/reject", requirePermission("leave.approve"), asyncHandl
   }
 
   return res.json({ ...updated, createdAt: updated.createdAt?.toISOString() ?? null });
+}));
+
+// ---------------------------------------------------------------------------------------------
+// Withdraw, cancel, cut short. The employee takes back a request while it is pending. Once approved, only someone who
+// may approve leave ends it, and only for days that have not passed (today counts as not passed).
+// ---------------------------------------------------------------------------------------------
+
+// POST /api/leaves/:id/withdraw: your own pending request
+router.post("/leaves/:id/withdraw", requirePermission("leave.apply"), asyncHandler(async (req, res) => {
+  const leaveId = req.params.id as string;
+  if (!isValidUUID(leaveId)) throw createError("Invalid leave request ID format", 400);
+  const updated = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    const existing = await lockLeave(executor, leaveId);
+    if (existing.userId !== (req as any).userId) throw createError("Forbidden: You can only withdraw your own leave request", 403);
+    if (existing.status === "APPROVED") {
+      throw createError("This leave is already approved. Ask someone who approves leave to cancel it.", 409, "LEAVE_APPROVED");
+    }
+    if (existing.status !== "PENDING") throw createError(`Leave request has already been ${existing.status.toLowerCase()}`, 409);
+    const [row] = await executor.update(leaveRequests).set({ status: "CANCELLED" }).where(eq(leaveRequests.id, leaveId)).returning();
+    await auditLeave(executor, existing.userId, "LEAVE_WITHDRAWN", existing, null);
+    return row;
+  });
+
+  // The people who were asked to decide on it need not any more.
+  try {
+    const [owner] = await db.select({ name: users.name }).from(users).where(eq(users.id, updated.userId)).limit(1);
+    const approverIds = (await NotificationService.getLeaveApproverIds()).filter((id) => id !== updated.userId);
+    await NotificationService.createNotificationsForUsers(approverIds, {
+      title: "Leave request withdrawn",
+      message: `${owner?.name ?? "An employee"} withdrew the ${updated.type} leave request (${updated.startDate} to ${updated.endDate}). Nothing to decide.`,
+      type: "LEAVE",
+      priority: "LOW",
+      referenceId: updated.id,
+      referenceType: "LEAVE",
+      createdBy: updated.userId,
+    });
+  } catch (e) {
+    notificationLogger.warn({ err: e }, "Failed to notify approvers of a withdrawn leave request");
+  }
+  return res.json({ ...updated, createdAt: updated.createdAt?.toISOString() ?? null });
+}));
+
+type LeaveRow = typeof leaveRequests.$inferSelect;
+
+function assertEndable(leave: LeaveRow, actorId: string) {
+  if (leave.userId === actorId) throw createError("Forbidden: You cannot cancel or shorten your own approved leave", 403);
+  if (leave.status !== "APPROVED") throw createError("Only approved leave can be cancelled or cut short", 409, "LEAVE_NOT_APPROVED");
+  if (leave.endDate < todayIST()) {
+    throw createError("This leave is over, so it cannot be cancelled. If the person worked on one of the days, correct that day on the Attendance page.", 409, "LEAVE_OVER");
+  }
+}
+
+/** The first day to free: after the last day of leave that is kept, or, without one, today (or the start of a later leave). */
+function firstFreedDay(leave: LeaveRow, lastDay: unknown): string {
+  const today = todayIST();
+  if (lastDay === undefined) return leave.startDate > today ? leave.startDate : today;
+  if (!isValidDateString(lastDay)) throw createError("lastDay must be a real date as YYYY-MM-DD", 400, undefined, "lastDay");
+  // The person checked in after the list was opened, so the leave now starts later than the day that was chosen from it.
+  if (lastDay < leave.startDate && lastDay >= addDays(today, -1)) {
+    throw createError(
+      `This leave now runs from ${leave.startDate} to ${leave.endDate}, so it cannot end on ${lastDay}. Nothing was changed. Please look at it again. To end all of it, cancel the leave.`,
+      409,
+      "LEAVE_CHANGED",
+    );
+  }
+  // One day has no earlier last day, for example after another approver already cut the leave short.
+  if (leave.startDate === leave.endDate) {
+    throw createError(
+      `This leave is now only on ${leave.startDate}, so it cannot be cut short. Nothing was changed. To end it, cancel the leave.`,
+      409,
+      "LEAVE_CHANGED",
+    );
+  }
+  if (lastDay < leave.startDate || lastDay >= leave.endDate) {
+    throw createError(`The new last day must be from ${leave.startDate} to ${addDays(leave.endDate, -1)}`, 400, undefined, "lastDay");
+  }
+  if (addDays(lastDay, 1) < today) throw createError("Days that have passed stay taken. The new last day can be yesterday at the earliest.", 400, undefined, "lastDay");
+  return addDays(lastDay, 1);
+}
+
+// GET /api/leaves/:id/unused[?lastDay=]: what cancelling (or cutting after lastDay) gives back, for the confirm dialog
+router.get("/leaves/:id/unused", requirePermission("leave.approve"), asyncHandler(async (req, res) => {
+  const leaveId = req.params.id as string;
+  if (!isValidUUID(leaveId)) throw createError("Invalid leave request ID format", 400);
+  const [leave] = await db.select().from(leaveRequests).where(eq(leaveRequests.id, leaveId)).limit(1);
+  if (!leave) throw createError("Not found", 404);
+  assertEndable(leave, (req as any).userId);
+  const from = firstFreedDay(leave, req.query.lastDay);
+  await assertMonthsOpen(db, from, leave.endDate, "this leave can change");
+  const cut = await planLeaveCut(db, leave, from);
+  // includesToday: today stops being leave too, so it becomes an absence unless the person checks in. Not on a
+  // holiday or weekly day off: a holiday added after the approval leaves the day's leave row in place.
+  const today = todayIST();
+  const includesToday = cut.freed.includes(today) && (await workingDaysFor(db, today, today)).length > 0;
+  return res.json({ from, days: cut.freed.length, daysReturned: cut.daysReturned, whole: cut.whole, includesToday });
+}));
+
+async function endLeave(req: any, res: any, action: "LEAVE_CANCELLED" | "LEAVE_CUT_SHORT") {
+  const leaveId = req.params.id as string;
+  if (!isValidUUID(leaveId)) throw createError("Invalid leave request ID format", 400);
+  const actorId = req.userId as string;
+  const lastDay = action === "LEAVE_CUT_SHORT" ? req.body?.lastDay ?? null : undefined;
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 500) || null : null;
+
+  const { leave, cut } = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    const existing = await lockLeave(executor, leaveId);
+    assertEndable(existing, actorId);
+    const from = firstFreedDay(existing, lastDay);
+    await lockOpenMonths(executor, from, existing.endDate, "this leave can change");
+    return cutLeave(executor, existing, from, actorId, action, reason);
+  });
+
+  try {
+    await NotificationService.createNotification({
+      userId: leave.userId,
+      title: cut.whole ? "Leave cancelled" : "Leave cut short",
+      message: `Your ${leave.type} leave ${cut.whole ? `(${leave.startDate} to ${leave.endDate}) was cancelled` : `now ends on ${leave.endDate}`}.${reason ? ` Reason: ${reason}` : ""}`,
+      type: "LEAVE",
+      priority: "HIGH",
+      referenceId: leave.id,
+      referenceType: "LEAVE",
+      createdBy: actorId,
+    });
+  } catch (e) {
+    notificationLogger.warn({ err: e }, "Failed to notify user on leave cancellation");
+  }
+  return res.json({ ...leave, createdAt: leave.createdAt?.toISOString() ?? null, days: cut.freed.length, daysReturned: cut.daysReturned });
+}
+
+// POST /api/leaves/:id/cancel { reason? }: gives back every unused day of approved leave
+router.post("/leaves/:id/cancel", requirePermission("leave.approve"), asyncHandler(async (req, res) => {
+  return endLeave(req, res, "LEAVE_CANCELLED");
+}));
+
+// POST /api/leaves/:id/cut-short { lastDay, reason? }: the leave ends on lastDay
+router.post("/leaves/:id/cut-short", requirePermission("leave.approve"), asyncHandler(async (req, res) => {
+  return endLeave(req, res, "LEAVE_CUT_SHORT");
 }));
 
 // GET /api/leaves/balance?userId=&year=

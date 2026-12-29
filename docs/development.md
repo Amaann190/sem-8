@@ -20,8 +20,8 @@ npm run db:dev      # leave it running
 npm run db:demo     # in another terminal, with DATABASE_URL in .env or in the shell
 ```
 
-- **What it creates:** one user per role plus three ordinary employees, clients, leads, quotations, invoices in every status, payments, purchase orders, expenses, projects, tasks, content posts at every stage, ideas, meetings, shoots, attendance, overtime, leaves, a finalized payroll run for last month and work reports. Some items are left waiting for approval. It also makes a client portal link and a content calendar link.
-- **How it works:** it applies the migrations, starts the API inside its own process and calls the real endpoints, so totals, numbers and approval states are the app's own. Only past dates and past attendance are written straight to the database. The code is in `artifacts/api-server/src/demo/`.
+- **What it creates:** one user per role plus three ordinary employees, clients, leads, quotations, invoices in every status, payments, purchase orders, expenses, projects, tasks, content posts at every stage, ideas, meetings, shoots, attendance, overtime, two attendance corrections (one approved, one waiting for a decision), leaves (one of them cancelled), made-up bank details and PANs, a finalized payroll run for last month and work reports. Some items are left waiting for approval. It also makes a client portal link and a content calendar link.
+- **How it works:** it applies the migrations, starts the API inside its own process and calls the real endpoints, so totals, numbers and approval states are the app's own. Only past dates, past attendance and which notifications are already read are written straight to the database. The code is in `artifacts/api-server/src/demo/`.
 - **Files it writes:** the placeholder pictures of the content posts (about 70 PNG files, under 3 MB) are uploaded through the API, so they land in the app's upload folder: `UPLOADS_DIR` if it is set, otherwise `uploads/` in the project root. Start the app with the same setting, or the posts show broken images. The command prints the folder.
 - **Signing in:** the command ends with a list of sign-in emails by role. All demo accounts share one password: `DEMO_PASSWORD` if it is set (8 to 72 characters), otherwise a random one that is shown once. If the first admin does not exist yet and `DEFAULT_ADMIN_PASSWORD` is not set, the admin gets the demo password too.
 - **When it refuses:** `NODE_ENV=production`, a database that is not on this machine, or a database that already holds data. Any row in any table counts as data, except what the app writes on its own while nobody works in it: the first admin, the standard roles and permission list, the fixed-date holidays, unchanged default settings, the first admin's automatic "absent" days, the empty evening reports of Daily Operations and the timers' own bookkeeping. So you may start the app and sign in before you run the command. Those rows are kept; the first admin has no demo attendance, so the "absent" days stay visible on that account. It makes no outside network calls: Telegram, WhatsApp and AI are switched off while it runs.
@@ -47,6 +47,8 @@ Faster web iteration (hot reload): run the API (`PORT=8080 npm run dev`) and, in
 | `npm run db:demo` | Fill an empty local database with example data (see [Demo data](#demo-data)) |
 | `npm run files:migrate` | Move files stored as base64 inside Postgres onto the upload disk (see [Moving files out of Postgres](deployment.md#moving-files-out-of-postgres)). `-- --dry-run` only reports |
 | `npm run db:generate` | After editing `lib/db/src/schema`, write the next migration file (never edit an applied one) |
+
+All pending migrations run in one transaction, and Postgres cannot use a new enum value in the transaction that adds it. Migration 0006 adds the leave status `CANCELLED`, so no later migration may write or compare that value. The same goes for any enum value a new migration adds.
 
 ## Tests
 

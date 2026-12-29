@@ -20,6 +20,8 @@ export interface PublicPost {
   script?: string | null;
   rejectionNote?: string | null;
   needsRevision?: string | boolean | null;
+  /** Sent back with the client's decision, so it counts only for the version they looked at. */
+  version?: number;
   /** True only while the post is waiting for the client's decision (the server enforces the same rule). */
   canReview?: boolean;
 }

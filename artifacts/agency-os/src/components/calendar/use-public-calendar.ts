@@ -74,20 +74,27 @@ export function usePublicCalendar(shareToken: string) {
   const replacePost = (updated: PublicPost) =>
     setData((prev) => (prev ? { ...prev, posts: prev.posts.map((p) => (p.id === updated.id ? updated : p)) } : prev));
 
+  /** Loads the posts again without the loading screen and returns the current version of one of them. */
+  const refreshPost = async (postId: string): Promise<PublicPost | undefined> => {
+    const latest = await apiJson<SharedCalendarData>(base);
+    setData(latest);
+    return latest.posts.find((p) => p.id === postId);
+  };
+
   return {
-    data, error, isLoading, reload,
-    approve: async (postId: string) => {
-      const updated = await apiJson<PublicPost>(`${base}/approve/${encodeURIComponent(postId)}`, { method: "POST" });
+    data, error, isLoading, reload, refreshPost,
+    approve: async (post: PublicPost) => {
+      const updated = await apiJson<PublicPost>(`${base}/approve/${encodeURIComponent(post.id)}`, { method: "POST", body: { version: post.version } });
       replacePost(updated);
       return updated;
     },
-    requestChanges: async (postId: string, form: ChangeRequestForm) => {
-      const updated = await apiJson<PublicPost>(`${base}/request-changes/${encodeURIComponent(postId)}`, { method: "POST", body: form });
+    requestChanges: async (post: PublicPost, form: ChangeRequestForm) => {
+      const updated = await apiJson<PublicPost>(`${base}/request-changes/${encodeURIComponent(post.id)}`, { method: "POST", body: { ...form, version: post.version } });
       replacePost(updated);
       return updated;
     },
-    reject: async (postId: string, reason: string) => {
-      const updated = await apiJson<PublicPost>(`${base}/reject/${encodeURIComponent(postId)}`, { method: "POST", body: { reason } });
+    reject: async (post: PublicPost, reason: string) => {
+      const updated = await apiJson<PublicPost>(`${base}/reject/${encodeURIComponent(post.id)}`, { method: "POST", body: { reason, version: post.version } });
       replacePost(updated);
       return updated;
     },

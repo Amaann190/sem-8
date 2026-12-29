@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { safeHttpUrl } from "@/lib/pdf-utils";
 import { cn } from "@/lib/utils";
+import { creativeGate } from "../post-moves";
 import { useStudio } from "./studio-context";
 import { formatClock } from "./studio-logic";
 import { commentsOf } from "./types";
@@ -26,6 +27,7 @@ export function PlayerPanel() {
   } = player;
   const { pendingPin } = draft;
   const comments = commentsOf(activePost);
+  const creative = creativeGate(activePost);
 
   // Clicking the frame drops (or moves) the single review pin at the playhead.
   const handleFrameClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -190,7 +192,7 @@ export function PlayerPanel() {
               size="sm"
               variant="outline"
               onClick={actions.pickFile}
-              disabled={isUploadingMedia}
+              disabled={isUploadingMedia || !creative.ok}
               className="h-7 text-xs gap-1"
             >
               <Upload className="h-3 w-3" /> Replace Cut
@@ -256,6 +258,7 @@ export function PlayerPanel() {
                 size="sm"
                 variant="ghost"
                 onClick={actions.pickFile}
+                disabled={!creative.ok}
                 className="h-6 text-xs px-1.5 text-primary"
               >
                 <Upload className="h-3 w-3 mr-1" /> Replace
@@ -306,7 +309,7 @@ export function PlayerPanel() {
             <div className="mt-4 flex flex-col gap-2 w-full max-w-[240px]">
               <Button
                 size="sm"
-                disabled={isUploadingMedia}
+                disabled={isUploadingMedia || !creative.ok}
                 onClick={actions.pickFile}
                 className="w-full text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs h-8"
               >
@@ -326,7 +329,7 @@ export function PlayerPanel() {
                   size="sm"
                   variant="outline"
                   onClick={actions.saveExternalLink}
-                  disabled={!externalAssetUrl.trim()}
+                  disabled={!externalAssetUrl.trim() || !creative.ok}
                   className="h-7 px-2 text-xs bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
                 >
                   Save
@@ -396,6 +399,7 @@ export function PlayerPanel() {
           </div>
         </div>
       )}
+      {creative.reason && <p className="mt-2 text-xs text-muted-foreground">{creative.reason}</p>}
     </div>
   );
 }

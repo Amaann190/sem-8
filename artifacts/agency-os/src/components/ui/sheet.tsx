@@ -4,8 +4,22 @@ import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import { GuardedDialogRoot } from "@/components/ui/guarded-dialog-root"
+import type { UnsavedChanges } from "@/lib/unsaved-changes"
 
-function Sheet({ ...props }: SheetPrimitive.Root.Props) {
+function Sheet({
+  unsavedChanges,
+  ...props
+}: SheetPrimitive.Root.Props & {
+  /**
+   * For forms: whether there is unsaved work. While there is, Escape, the backdrop and the X ask "Discard changes?"
+   * first. Pass it on every render (false when there is nothing to lose), not only once the form was changed.
+   */
+  unsavedChanges?: UnsavedChanges
+}) {
+  if (unsavedChanges !== undefined) {
+    return <GuardedDialogRoot data-slot="sheet" unsavedChanges={unsavedChanges} {...props} />
+  }
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
 }
 

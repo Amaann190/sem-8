@@ -23,7 +23,7 @@ interface PublicCalendarDialogsProps {
   approvalConfig: Record<string, { label: string; className: string; icon: React.ReactNode }>;
   platformIcon: Record<string, React.ReactNode>;
   extractHashtags: (text: string | null | undefined) => string[];
-  handleApprove: (postId: string) => void;
+  handleApprove: (post: PublicPost) => void;
   isSubmittingApprove: boolean;
 
   showChangeModal: boolean;
@@ -214,6 +214,8 @@ export function PublicCalendarDialogs({
                 <p className="mt-6 pt-4 border-t border-border text-xs text-muted-foreground font-medium">
                   {viewPost.approvalStatus === "APPROVED"
                     ? "You approved this item."
+                    : viewPost.approvalStatus === "REJECTED" || viewPost.approvalStatus === "NEEDS_CHANGES"
+                    ? "We are working on your changes."
                     : "This item is not awaiting your review. Contact your account manager to request a change."}
                 </p>
               ) : (
@@ -225,7 +227,7 @@ export function PublicCalendarDialogs({
                   {/* Approve Button */}
                   <Button
                     size="sm"
-                    onClick={() => handleApprove(viewPost.id)}
+                    onClick={() => handleApprove(viewPost)}
                     disabled={isSubmittingApprove || viewPost.approvalStatus === "APPROVED"}
                     className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold gap-1.5 btn-micro-anim flex-1 sm:flex-initial text-xs"
                   >

@@ -182,7 +182,7 @@ export default function ClientsPage() {
     },
   });
 
-  const { register, handleSubmit, control, reset, setValue, formState: { errors } } = useForm<ClientFormValues>({
+  const { register, handleSubmit, control, reset, setValue, formState: { errors, isDirty } } = useForm<ClientFormValues>({
     defaultValues: EMPTY_CLIENT_FORM,
   });
 
@@ -550,7 +550,7 @@ export default function ClientsPage() {
       <Pagination page={page} total={filtered.length} onPageChange={setPage} noun="clients" />
 
       {/* Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} unsavedChanges={isDirty}>
         <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editClient ? "Edit Client" : "Add Client"}</DialogTitle>

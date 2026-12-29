@@ -189,13 +189,18 @@ describe("content: stage gates", () => {
     }
   });
 
-  it("an assigned publisher can mark a SCHEDULED post POSTED but not an IDEA post", async () => {
+  it("an assigned publisher can mark an approved SCHEDULED post POSTED, but not an unapproved or an IDEA post", async () => {
     const publisher = await createUser({ systemRole: "EDITOR", allowedModules: ["content"], name: "P5 Publisher" });
     userIds.push(publisher.id);
     const clientId = await newClient();
-    const scheduled = await newPost(clientId, { status: "SCHEDULED", publisherId: publisher.id });
+    const scheduled = await newPost(clientId, { status: "IN_REVIEW", publisherId: publisher.id, scheduledAt: "2099-01-01" });
+    expect((await as(root).post(`/api/content/${scheduled}/approve`)).status).toBe(200);
+    expect((await as(root).patch(`/api/content/${scheduled}`, { status: "SCHEDULED" })).status).toBe(200);
+    // Old data: scheduled before both approvals were required.
+    const unapproved = await newPost(clientId, { status: "SCHEDULED", publisherId: publisher.id });
     const idea = await newPost(clientId, { status: "IDEA", publisherId: publisher.id });
     expect((await as(publisher).patch(`/api/content/${scheduled}`, { status: "POSTED" })).status).toBe(200);
+    expect((await as(publisher).patch(`/api/content/${unapproved}`, { status: "POSTED" })).status).toBe(409);
     expect((await as(publisher).patch(`/api/content/${idea}`, { status: "POSTED" })).status).toBe(409);
   });
 });

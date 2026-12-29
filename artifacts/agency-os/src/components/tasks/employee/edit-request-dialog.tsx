@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
@@ -10,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { dayInputValue } from "../task-dates";
 import type { ProjectOption, TaskRow } from "../task-types";
+import { typedTextChanged } from "@/lib/unsaved-changes";
 
 interface Props {
   open: boolean;
@@ -23,13 +25,28 @@ interface Props {
 
 /** Edit the employee's own pending request (title, priority, project, due date, description). */
 export function EditRequestDialog({ open, onOpenChange, task, canViewProjects, projects, isPending, onSubmit }: Props) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const initialPriority = task?.priority || "MEDIUM";
+  const initialProject = task?.projectId || "none";
+  // Only used to know whether something was changed; the form itself is read from its fields.
+  const [picked, setPicked] = useState<{ priority?: string; projectId?: string }>({});
+  useEffect(() => {
+    if (open) setPicked({});
+  }, [open, task?.id]);
+
+  const hasChanges = () =>
+    (picked.priority ?? initialPriority) !== initialPriority ||
+    (picked.projectId ?? initialProject) !== initialProject ||
+    typedTextChanged(formRef.current);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} unsavedChanges={hasChanges}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Edit Task Request</DialogTitle>
         </DialogHeader>
         <form
+          ref={formRef}
           key={task?.id}
           onSubmit={(e) => {
             e.preventDefault();
@@ -44,7 +61,7 @@ export function EditRequestDialog({ open, onOpenChange, task, canViewProjects, p
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Priority</Label>
-              <Select name="priority" defaultValue={task?.priority || "MEDIUM"}>
+              <Select name="priority" defaultValue={initialPriority} onValueChange={(priority: string) => setPicked((p) => ({ ...p, priority }))}>
                 <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="LOW">Low</SelectItem>
@@ -57,7 +74,7 @@ export function EditRequestDialog({ open, onOpenChange, task, canViewProjects, p
             {canViewProjects && (
               <div className="space-y-1.5">
                 <Label>Project</Label>
-                <Select name="projectId" defaultValue={task?.projectId || "none"}>
+                <Select name="projectId" defaultValue={initialProject} onValueChange={(projectId: string) => setPicked((p) => ({ ...p, projectId }))}>
                   <SelectTrigger aria-label="Project"><SelectValue placeholder="Select project" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No project</SelectItem>

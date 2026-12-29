@@ -286,6 +286,12 @@ router.get("/ideas", requirePermission("ideation.view"), asyncHandler(async (req
   );
 }));
 
+/** Reference links are shown as clickable links, so only web addresses and our own uploads may be stored. */
+function assertReferenceLinks(ref: any) {
+  if (ref?.url && !safeHttpUrl(ref.url)) throw createError("url must be a valid http(s) URL", 400);
+  if (ref?.fileUrl && !safeLinkOrUpload(ref.fileUrl)) throw createError("fileUrl must be an uploaded file or http(s) URL", 400);
+}
+
 router.post("/ideas", requirePermission("ideation.create"), asyncHandler(async (req, res) => {
   const b = req.body ?? {};
   if (!b.clientId || !isValidUUID(String(b.clientId))) throw createError("Valid clientId is required", 400);
@@ -303,6 +309,7 @@ router.post("/ideas", requirePermission("ideation.create"), asyncHandler(async (
     if (!plan) throw createError("Plan not found", 404, "NOT_FOUND", "planId");
     if (plan.clientId !== String(b.clientId)) throw createError("planId belongs to another client", 400, "INVALID_VALUE", "planId");
   }
+  if (Array.isArray(b.references)) b.references.forEach(assertReferenceLinks);
   const month = (fields.month as string | undefined) ?? monthIST();
 
   const actorId = (req as any).userId;
@@ -400,8 +407,7 @@ router.post("/ideas/:id/references", requirePermission("ideation.edit"), asyncHa
     throw createError("At least a reference URL, uploaded file, or note is required", 400);
   }
 
-  if (url && !safeHttpUrl(url)) throw createError("url must be a valid http(s) URL", 400);
-  if (fileUrl && !safeLinkOrUpload(fileUrl)) throw createError("fileUrl must be an uploaded file or http(s) URL", 400);
+  assertReferenceLinks({ url, fileUrl });
 
   const [idea] = await db.select({ id: contentIdeasTable.id, status: contentIdeasTable.status }).from(contentIdeasTable).where(eq(contentIdeasTable.id, ideaId)).limit(1);
   if (!idea) throw createError("Idea not found", 404);

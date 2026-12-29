@@ -8,23 +8,71 @@ import {
   useOvertimeCheckOut,
   getGetTodayAttendanceQueryKey,
   getListAttendanceQueryKey,
+  getListLeaveRequestsQueryKey,
 } from "@workspace/api-client-react";
 import { toast } from "sonner";
-import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Clock, CheckCircle2, Coffee, PlayCircle } from "lucide-react";
+import { useConfirm } from "@/components/common/confirm-dialog";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { istTime } from "@/lib/attendance-utils";
+
+/** Set by the server while today is a day of approved leave and there is no check-in yet. */
+interface LeaveToday {
+  type: string;
+  returnsToBalance: boolean;
+  checkInCountsAs: string;
+  /** Payroll of this month is finalized: the server refuses a check-in on a day of leave. */
+  locked?: boolean;
+  /** False when today is a holiday or a weekly day off: a half day then costs no pay. */
+  workingDay?: boolean;
+}
+
+const leaveOf = (today: unknown) => (today as { leaveToday?: LeaveToday | null } | undefined)?.leaveToday ?? null;
+
+const LOCKED_TEXT = "Payroll for this month is finalized, so you cannot check in on a day of leave. Ask a Super Admin to reopen the month.";
+
+const LEAVE_NAMES: Record<string, string> = { CASUAL: "casual leave", SICK: "sick leave", EARNED: "earned leave", UNPAID: "unpaid leave" };
+
+/** What checking in on a day of leave does, in words. */
+export function leaveCheckInText(leave: LeaveToday): string {
+  if (leave.locked) return LOCKED_TEXT;
+  const half = leave.checkInCountsAs === "HALF_DAY";
+  const day = leave.returnsToBalance ? "Checking in cancels today's leave and the day goes back to your balance."
+    : half ? "Checking in cancels today's leave."
+      : "Checking in cancels today's leave and today counts as worked.";
+  if (!half) return day;
+  if (leave.workingDay === false) return `${day} At this time of day it counts as a half day.`;
+  return leave.type === "UNPAID"
+    ? `${day} At this time of day it counts as a half day, so half of the day is paid.`
+    : `${day} At this time of day it counts as a half day, so half a day's pay is deducted. If you stay on leave you lose no pay.`;
+}
+
+/** What the check-in did, for the message after it. */
+function checkedInText(answer: { status?: string | null; returnedLeave?: { daysReturned: number } | null }): string {
+  if (!answer.returnedLeave) return "Checked in successfully";
+  const back = answer.returnedLeave.daysReturned > 0 ? " The day went back to your balance." : "";
+  return `Checked in. Today is no longer leave and counts as ${answer.status === "HALF_DAY" ? "a half day" : "worked"}.${back}`;
+}
 
 /** Check in / out, break and overtime controls for the signed-in user's day. */
 export function ShiftCard({ userName, systemRole }: { userName?: string; systemRole?: string | null }) {
   const qc = useQueryClient();
-  const { data: todayStatus, isLoading: todayLoading } = useGetTodayAttendance();
+  const { data: todayStatus, isLoading: todayLoading, refetch: refetchToday } = useGetTodayAttendance();
   const [isBreakPending, setIsBreakPending] = useState(false);
 
-  const refresh = () => {
+  const confirmAction = useConfirm();
+  const leaveToday = leaveOf(todayStatus);
+  const [isLookingUp, setIsLookingUp] = useState(false);
+
+  const refresh = (leaveChanged = false) => {
+    if (leaveChanged || leaveToday) {
+      qc.invalidateQueries({ queryKey: getListLeaveRequestsQueryKey() });
+      qc.invalidateQueries({ queryKey: ["leave-balance"] });
+    }
     qc.invalidateQueries({ queryKey: getGetTodayAttendanceQueryKey() });
     qc.invalidateQueries({ queryKey: getListAttendanceQueryKey() });
   };
@@ -38,7 +86,19 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
     },
   });
 
-  const checkInMutation = useCheckIn(mutationOpts("Checked in successfully", "Failed to check in"));
+  const checkInMutation = useCheckIn({
+    mutation: {
+      onSuccess: (answer) => {
+        const result = answer as Parameters<typeof checkedInText>[0];
+        toast.success(checkedInText(result));
+        refresh(Boolean(result.returnedLeave));
+      },
+      onError: (err: unknown) => {
+        toast.error(errorMessage(err, "Failed to check in"));
+        refresh();
+      },
+    },
+  });
   const checkOutMutation = useCheckOut(mutationOpts("Checked out successfully", "Failed to check out"));
   const overtimeCheckInMutation = useOvertimeCheckIn(mutationOpts("Overtime started successfully", "Failed to start overtime"));
   const overtimeCheckOutMutation = useOvertimeCheckOut(mutationOpts("Overtime completed successfully", "Failed to complete overtime"));
@@ -55,6 +115,35 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
     } finally {
       setIsBreakPending(false);
     }
+  };
+
+  const checkIn = async () => {
+    if (isLookingUp) return;
+    // The page may be open for hours: leave can be approved meanwhile, and after a set time the day is only a half day.
+    setIsLookingUp(true);
+    const fresh = await refetchToday();
+    setIsLookingUp(false);
+    if (fresh.isError || !fresh.data) {
+      toast.error(errorMessage(fresh.error, "Could not check today's attendance. You are not checked in; please try again."));
+      return;
+    }
+    if (fresh.data.checkedIn) {
+      toast.info("You are already checked in today.");
+      return;
+    }
+    const leave = leaveOf(fresh.data);
+    if (leave?.locked) {
+      toast.error(LOCKED_TEXT);
+      return;
+    }
+    if (leave && !(await confirmAction({
+      title: "Check in on a day of leave?",
+      description: leaveCheckInText(leave),
+      confirmLabel: "Check in",
+      cancelLabel: "Stay on leave",
+      destructive: false,
+    }))) return;
+    checkInMutation.mutate();
   };
 
   const onBreak = todayStatus?.breakStatus === "ON_BREAK";
@@ -75,9 +164,14 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
             <p className="text-sm text-muted-foreground">
               Hello <strong>{userName}</strong>, you are not checked in for today.
             </p>
+            {leaveToday && (
+              <p className="rounded-md border border-sky-200 bg-sky-50 p-3 text-left text-xs text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/20 dark:text-sky-300" data-testid="leave-today-note">
+                <strong>Today is approved {LEAVE_NAMES[leaveToday.type] ?? "leave"}.</strong> {leaveCheckInText(leaveToday)}
+              </p>
+            )}
             <Button
-              onClick={() => checkInMutation.mutate()}
-              disabled={checkInMutation.isPending}
+              onClick={() => void checkIn()}
+              disabled={isLookingUp || checkInMutation.isPending}
               className="w-full btn-micro-anim"
               data-testid="check-in-btn"
             >
@@ -114,11 +208,11 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
               <div className="text-xs text-emerald-700 dark:text-emerald-400 space-y-1">
                 <p>
                   <strong>Check In:</strong>{" "}
-                  {todayStatus.checkInAt ? format(new Date(todayStatus.checkInAt), "p") : "—"}
+                  {todayStatus.checkInAt ? istTime(todayStatus.checkInAt) : "—"}
                 </p>
                 {todayStatus.checkOutAt && (
                   <p>
-                    <strong>Check Out:</strong> {format(new Date(todayStatus.checkOutAt), "p")}
+                    <strong>Check Out:</strong> {istTime(todayStatus.checkOutAt)}
                   </p>
                 )}
                 {(todayStatus.breakDurationMin ?? 0) > 0 && (
@@ -173,11 +267,11 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
                 </div>
                 <div className="text-xs text-violet-700 dark:text-violet-400 space-y-1">
                   <p>
-                    <strong>Overtime Check In:</strong> {format(new Date(todayStatus.overtimeCheckInAt), "p")}
+                    <strong>Overtime Check In:</strong> {istTime(todayStatus.overtimeCheckInAt)}
                   </p>
                   {todayStatus.overtimeCheckOutAt && (
                     <p>
-                      <strong>Overtime Check Out:</strong> {format(new Date(todayStatus.overtimeCheckOutAt), "p")}
+                      <strong>Overtime Check Out:</strong> {istTime(todayStatus.overtimeCheckOutAt)}
                     </p>
                   )}
                 </div>

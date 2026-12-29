@@ -9,7 +9,8 @@ import request from "supertest";
 import { MANAGER_ROLES, PAYROLL_MANAGER_ROLES, ROLE_MODULES } from "@workspace/permissions";
 import { findExistingData } from "../../artifacts/api-server/src/demo/existing-data";
 import { assertDatabaseEmpty } from "../../artifacts/api-server/src/demo/guards";
-import { istDate } from "../../artifacts/api-server/src/demo/values";
+import { attendanceRange, openCorrectionDay } from "../../artifacts/api-server/src/demo/hr";
+import { datesBetween, istDate, weekday } from "../../artifacts/api-server/src/demo/values";
 import { getTestDatabaseUrl, testDbEnv } from "../setup/test-env";
 
 const DB_NAME = `demo_seed_${process.pid}`;
@@ -93,6 +94,7 @@ describe("npm run db:demo", () => {
   it("succeeds and prints the sign-in emails and the password once", () => {
     expect(first.code, first.output).toBe(0);
     expect(first.output).toContain("Sign-in emails by role:");
+    expect(first.output).toMatch(/^ {2}Corrections +2$/m);
     expect(first.output.match(/Password for all demo accounts: \S+/g)).toHaveLength(1);
   });
 
@@ -152,6 +154,46 @@ describe("npm run db:demo", () => {
     ]) {
       expect((await values(sql))[0], sql).toBeGreaterThan(0);
     }
+  });
+
+  it("has no open task behind a post that is approved, scheduled or published", async () => {
+    const { rows } = await db.query(`
+      SELECT p.status AS post, t.status AS task, count(*)::int AS n FROM content_posts p JOIN tasks t ON t.id = p.linked_task_id
+       WHERE p.status IN ('ADMIN_APPROVED', 'SCHEDULED', 'SCHEDULING', 'PUBLISHED', 'POSTED', 'COMPLETED') GROUP BY 1, 2`);
+    expect(rows.reduce((sum, row) => sum + row.n, 0)).toBeGreaterThan(0);
+    expect(rows.filter((row) => !["DONE", "COMPLETED"].includes(row.task))).toEqual([]);
+  });
+
+  it("has an approved correction, one that can still be decided, and a cancelled leave", async () => {
+    const { rows } = await db.query(`
+      SELECT c.id, c.status, u.system_role AS who, d.system_role AS decided_by, c.before->>'status' AS before, c.after->>'status' AS after,
+             a.status AS day, EXISTS (SELECT 1 FROM payroll_runs r WHERE r.month = left(c.date, 7) AND r.status = 'FINALIZED') AS finalized
+        FROM attendance_corrections c JOIN users u ON u.id = c.user_id LEFT JOIN users d ON d.id = c.decided_by
+        JOIN attendance a ON a.user_id = c.user_id AND a.date = c.date ORDER BY c.status`);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ status: "APPROVED", who: "SALES_EXECUTIVE", decided_by: "HR", before: "ABSENT", after: "PRESENT", day: "PRESENT" });
+    expect(rows[1]).toMatchObject({ status: "PENDING", who: "DESIGNER", decided_by: null, before: null, after: null, finalized: false });
+
+    const cancelled = await db.query(`
+      SELECT l.days_charged, (SELECT count(*)::int FROM attendance a WHERE a.user_id = l.user_id AND a.date BETWEEN l.start_date AND l.end_date) AS rows,
+             (SELECT sum(b.casual_used)::int FROM leave_balances b WHERE b.user_id = l.user_id) AS used
+        FROM leave_requests l WHERE l.status = 'CANCELLED'`);
+    expect(cancelled.rows).toEqual([{ days_charged: 0, rows: 0, used: 0 }]);
+  });
+
+  // The seed above runs on today's date; these are days on which the newest working day is in the month payroll closes.
+  it.each([
+    ["2027-01-01", "2026-11-30"],
+    ["2027-03-01", "2027-01-29"],
+    ["2027-05-03", "2027-03-31"],
+    ["2027-01-05", "2027-01-04"],
+  ])("seeded on %s, the open correction is for %s", (today, expected) => {
+    const { start, end } = attendanceRange(today);
+    const days = datesBetween(start, end).filter((d) => weekday(d) !== 0 && weekday(d) !== 6);
+    expect(openCorrectionDay(days, today)).toBe(expected);
+    // Never the designer's leave day, even when it is the newest one left.
+    const short = days.slice(days.indexOf(expected) - 6);
+    expect(openCorrectionDay(short, today)).toBe(short[5]);
   });
 
   it("gives every post past production a creative that exists, and early posts none", async () => {

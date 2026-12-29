@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePromptText } from "@/components/common/confirm-dialog";
 import { apiJson } from "@/lib/api-fetch";
+import { istTime } from "@/lib/attendance-utils";
 import { currentMonthIST } from "@/lib/ist";
 
 interface OvertimeRow {
@@ -186,9 +187,9 @@ export function OvertimePanel({
                     {canReview && <TableCell className="font-semibold">{r.userName}{own && <span className="ml-1 text-xs text-muted-foreground">(you)</span>}</TableCell>}
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                       {r.overtimeCheckInAt
-                        ? `${format(new Date(r.overtimeCheckInAt), "HH:mm")} - ${r.overtimeCheckOutAt ? format(new Date(r.overtimeCheckOutAt), "HH:mm") : "working"}`
+                        ? `${istTime(r.overtimeCheckInAt)} - ${r.overtimeCheckOutAt ? istTime(r.overtimeCheckOutAt) : "working"}`
                         : r.checkInAt && r.checkOutAt
-                          ? `Shift ${format(new Date(r.checkInAt), "HH:mm")} - ${format(new Date(r.checkOutAt), "HH:mm")}`
+                          ? `Shift ${istTime(r.checkInAt)} - ${istTime(r.checkOutAt)}`
                           : "After regular check-out"}
                     </TableCell>
                     <TableCell className="text-right font-mono text-xs">{hoursLabel(r.overtimeHours)}</TableCell>

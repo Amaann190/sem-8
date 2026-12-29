@@ -3,6 +3,7 @@ import path from "path";
 import crypto from "crypto";
 import { logger } from "../logger";
 import { resolveUploadExtension } from "../uploadPolicy";
+import { resolveUploadsDir } from "../uploadsDir";
 
 export interface StoredFile {
   key: string;
@@ -14,6 +15,7 @@ export interface StoredFile {
 
 export interface IStorageProvider {
   saveFile(buffer: Buffer, originalFilename: string, mimetype: string): Promise<StoredFile>;
+  /** True when the file was removed, false when there was none. Throws when it could not be removed. */
   deleteFile(key: string): Promise<boolean>;
   getFileUrl(key: string): string;
 }
@@ -22,7 +24,7 @@ export class LocalStorageProvider implements IStorageProvider {
   private uploadsDir: string;
 
   constructor() {
-    this.uploadsDir = process.env.UPLOADS_DIR || (process.env.VERCEL ? "/tmp/uploads" : path.resolve(process.cwd(), "uploads"));
+    this.uploadsDir = resolveUploadsDir();
     try {
       if (!fs.existsSync(this.uploadsDir)) {
         fs.mkdirSync(this.uploadsDir, { recursive: true });
@@ -50,16 +52,13 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   async deleteFile(key: string): Promise<boolean> {
+    if (!key || key !== path.basename(key) || key === "." || key === "..") throw new Error("Invalid storage key");
     try {
-      const filePath = path.join(this.uploadsDir, key);
-      if (fs.existsSync(filePath)) {
-        await fs.promises.unlink(filePath);
-        return true;
-      }
-      return false;
+      await fs.promises.unlink(path.join(this.uploadsDir, key));
+      return true;
     } catch (err) {
-      logger.error({ err, key }, "LocalStorageProvider: Failed to delete file");
-      return false;
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw err;
     }
   }
 

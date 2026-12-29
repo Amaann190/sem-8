@@ -4,8 +4,22 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import { GuardedDialogRoot } from "@/components/ui/guarded-dialog-root"
+import type { UnsavedChanges } from "@/lib/unsaved-changes"
 
-function Dialog({ ...props }: DialogPrimitive.Root.Props) {
+function Dialog({
+  unsavedChanges,
+  ...props
+}: DialogPrimitive.Root.Props & {
+  /**
+   * For forms: whether there is unsaved work. While there is, Escape, the backdrop and the X ask "Discard changes?"
+   * first. Pass it on every render (false when there is nothing to lose), not only once the form was changed.
+   */
+  unsavedChanges?: UnsavedChanges
+}) {
+  if (unsavedChanges !== undefined) {
+    return <GuardedDialogRoot data-slot="dialog" unsavedChanges={unsavedChanges} {...props} />
+  }
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
 

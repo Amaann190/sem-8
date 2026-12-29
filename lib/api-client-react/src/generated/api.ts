@@ -8,6 +8,7 @@ Every route is served under /api and, as an alias with identical behaviour, unde
 Authentication: `Authorization: Bearer <access token>`. The refresh token is the httpOnly cookie `aos_rt`, never a JSON field.
 Errors: 4xx/5xx bodies follow the ErrorResponse schema. Request schemas are deliberately lenient (the server validates them with the generated zod schemas and then applies its own business rules).
 Allowed values of request fields are listed in descriptions, not enforced as enums, because the server normalises case and spacing.
+Any operation can also answer 400 INVALID_VALUE (a hidden NUL character in the body or address, checked before sign-in, or a value the database cannot store) and, when it writes, 409 CONFLICT (someone else changed the same records at the same moment; try again).
  * OpenAPI spec version: 1.0.0
  */
 import {
@@ -50,11 +51,18 @@ import type {
   Attachment,
   AttachmentInput,
   Attendance,
+  AttendanceCorrection,
+  AttendanceCorrectionDecisionInput,
+  AttendanceCorrectionInput,
+  AttendanceCorrectionResult,
+  AttendanceCorrectionRow,
+  AttendanceDirectCorrectionInput,
   AuditLog,
   AuthResponse,
   BadRequestResponse,
   ChangePasswordInput,
   ChangePasswordResponse,
+  CheckInResult,
   Client,
   ClientCalendarShare,
   ClientCalendarShareInput,
@@ -76,6 +84,7 @@ import type {
   ContentBatchUploadResult,
   ContentCreativeFileComment,
   ContentCreativeVersionDetail,
+  ContentDecisionInput,
   ContentFinalUploadInput,
   ContentHandoffInput,
   ContentHandoffResult,
@@ -146,13 +155,18 @@ import type {
   GetPayslipDocumentParams,
   GetPayslipParams,
   GetRevenueChartParams,
+  GetUnusedLeaveDaysParams,
   GetWorkReportAutoFillParams,
   GstLedgerSummary,
   GstSummary,
   HealthStatus,
   Holiday,
+  HolidayAccess,
+  HolidayCreated,
+  HolidayDeleted,
   HolidayInput,
   Invoice,
+  InvoiceAgeing,
   InvoiceCancelInput,
   InvoiceExportInput,
   InvoiceInput,
@@ -167,12 +181,16 @@ import type {
   LeadInput,
   LeadUpdate,
   LeaveBalance,
+  LeaveCancelInput,
+  LeaveCutShortInput,
+  LeaveEndResult,
   LeaveRejectInput,
   LeaveRequest,
   LeaveRequestInput,
   ListAllSubprojectsParams,
   ListApprovalsParams,
   ListAttachmentsParams,
+  ListAttendanceCorrectionsParams,
   ListAttendanceParams,
   ListAuditLogsParams,
   ListCalendarSharesParams,
@@ -249,6 +267,8 @@ import type {
   OvertimeReviewInput,
   OvertimeReviewResult,
   PasswordResetResult,
+  PayDetails,
+  PayDetailsInput,
   PaymentInput,
   PayrollRunList,
   PayrollRunState,
@@ -269,6 +289,7 @@ import type {
   ProposalInput,
   ProposalUpdate,
   PublicCalendar,
+  PublicCalendarApproveInput,
   PublicCalendarChangeRequestInput,
   PublicCalendarIdeaInput,
   PublicCalendarPinCommentInput,
@@ -332,6 +353,7 @@ import type {
   TodayAttendance,
   TooManyRequestsResponse,
   UnauthorizedResponse,
+  UnusedLeaveDays,
   UploadAttachmentBody,
   UploadAttachmentParams,
   UploadFileBody,
@@ -1041,7 +1063,7 @@ export const getListAssignableUsersUrl = () => {
 }
 
 /**
- * Active team members with name and role only. Needs one of projects.create, projects.edit, content.view or ideation.view (not users.view).
+ * Active team members with name and role only. Needs one of projects.create, projects.edit, content.view, ideation.view or attendance.manage (not users.view). A caller who has only attendance.manage gets id and name without systemRole.
  * @summary List team members work can be assigned to
  */
 export const listAssignableUsers = async ( options?: RequestInit): Promise<AssignableUser[]> => {
@@ -1126,7 +1148,7 @@ export const getListAuditLogsUrl = (params?: ListAuditLogsParams,) => {
 }
 
 /**
- * Newest first. Without limit/offset the latest 100 rows are returned. Header X-Total-Count carries the total.
+ * Newest first. Without limit/offset the latest 100 rows are returned. Header X-Total-Count carries the total. Leave rows (LEAVE_*) have reason and details null for callers who may not see everybody's leave.
  * @summary List access audit logs
  */
 export const listAuditLogs = async (params?: ListAuditLogsParams, options?: RequestInit): Promise<AuditLog[]> => {
@@ -2174,6 +2196,7 @@ export const getUpdateClientUrl = (id: string,) => {
 }
 
 /**
+ * Server-stamped fields in the body (portalToken, portalTokenExpiresAt, statusChangedAt, closedAt, revivedAt) are ignored.
  * @summary Update a client
  */
 export const updateClient = async (id: string,
@@ -2523,6 +2546,77 @@ export const useRotateClientPortalToken = <TError = ErrorType<UnauthorizedRespon
         TContext
       > => {
       return useMutation(getRotateClientPortalTokenMutationOptions(options));
+    }
+
+export const getRevokeClientPortalTokenUrl = (id: string,) => {
+
+
+
+
+  return `/api/clients/${id}/portal-token`
+}
+
+/**
+ * Clears the token and its expiry. The old link then answers 404 like an unknown one.
+ * @summary Turn off the client portal link
+ */
+export const revokeClientPortalToken = async (id: string, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getRevokeClientPortalTokenUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getRevokeClientPortalTokenMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeClientPortalToken>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeClientPortalToken>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['revokeClientPortalToken'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeClientPortalToken>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  revokeClientPortalToken(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeClientPortalTokenMutationResult = NonNullable<Awaited<ReturnType<typeof revokeClientPortalToken>>>
+
+    export type RevokeClientPortalTokenMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+
+    /**
+ * @summary Turn off the client portal link
+ */
+export const useRevokeClientPortalToken = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeClientPortalToken>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof revokeClientPortalToken>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+      return useMutation(getRevokeClientPortalTokenMutationOptions(options));
     }
 
 export const getCloseClientContractUrl = (id: string,) => {
@@ -3366,7 +3460,7 @@ export const getConvertLeadUrl = (id: string,) => {
 }
 
 /**
- * 409 ALREADY_CONVERTED when the lead already produced a client.
+ * 409 ALREADY_CONVERTED when the lead already produced a client. client.portalToken and client.portalTokenExpiresAt are present only for callers who may manage clients.
  * @summary Convert a won lead to client, project and document
  */
 export const convertLead = async (id: string,
@@ -4993,6 +5087,7 @@ export const getUpdateTaskUrl = (id: string,) => {
 }
 
 /**
+ * Moving a task to DONE or COMPLETED also approves its linked content post when that is in review. That needs content.edit and the right to approve content (403 otherwise). Moving it to TODO or IN_PROGRESS while that post is in review sends the post back to PRODUCTION. When a manager does this, with or without content.edit, the post gets needsRevision "true" and internalApprovalStatus CHANGES_REQUESTED; when the maker takes it back, it gets "false" and PENDING.
  * @summary Update a task
  */
 export const updateTask = async (id: string,
@@ -5813,7 +5908,7 @@ export const getCreateContentPostUrl = () => {
 }
 
 /**
- * Managers only.
+ * Managers only. A new post starts in a production stage (IDEA to IN_REVIEW) without approvals; anything else is refused with 409.
  * @summary Create a content post
  */
 export const createContentPost = async (contentPostInput: ContentPostInput, options?: RequestInit): Promise<ContentPost> => {
@@ -5831,7 +5926,7 @@ export const createContentPost = async (contentPostInput: ContentPostInput, opti
 
 
 
-export const getCreateContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>,
+export const getCreateContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createContentPost>>, TError,{data: BodyType<ContentPostInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createContentPost>>, TError,{data: BodyType<ContentPostInput>}, TContext> => {
 
@@ -5860,12 +5955,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateContentPostMutationResult = NonNullable<Awaited<ReturnType<typeof createContentPost>>>
     export type CreateContentPostMutationBody = BodyType<ContentPostInput>
-    export type CreateContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>
+    export type CreateContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>
 
     /**
  * @summary Create a content post
  */
-export const useCreateContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>,
+export const useCreateContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createContentPost>>, TError,{data: BodyType<ContentPostInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof createContentPost>>,
@@ -5963,6 +6058,8 @@ export const getUpdateContentPostUrl = (id: string,) => {
 }
 
 /**
+ * Send only the changed fields. With `version` (the version the post was opened at) in the body, a post that was changed since is refused with 409 VERSION_CONFLICT. A status move the stage rules do not allow is refused with 409. Changing the creative or caption of an approved post withdraws the approval and returns it to IN_REVIEW; the creative of a published post cannot be changed (409). The linked task moves with the post.
+SCHEDULED and SCHEDULING need manager and client approval and a date; PUBLISHED and POSTED need both approvals (409 INVALID_STATE otherwise). Another clientId withdraws the approvals; a published post cannot move to another client (409). Clearing scheduledAt of a scheduled post makes it ADMIN_APPROVED, or IN_REVIEW when an approval is missing.
  * @summary Update a content post
  */
 export const updateContentPost = async (id: string,
@@ -5981,7 +6078,7 @@ export const updateContentPost = async (id: string,
 
 
 
-export const getUpdateContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const getUpdateContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateContentPost>>, TError,{id: string;data: BodyType<ContentPostUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateContentPost>>, TError,{id: string;data: BodyType<ContentPostUpdate>}, TContext> => {
 
@@ -6010,12 +6107,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateContentPostMutationResult = NonNullable<Awaited<ReturnType<typeof updateContentPost>>>
     export type UpdateContentPostMutationBody = BodyType<ContentPostUpdate>
-    export type UpdateContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+    export type UpdateContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Update a content post
  */
-export const useUpdateContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const useUpdateContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateContentPost>>, TError,{id: string;data: BodyType<ContentPostUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updateContentPost>>,
@@ -6474,6 +6571,84 @@ export function useGetFinancialSummary<TData = Awaited<ReturnType<typeof getFina
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetFinancialSummaryQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getGetInvoiceAgeingUrl = () => {
+
+
+
+
+  return `/api/invoices/ageing`
+}
+
+/**
+ * Totals equal `outstanding` and `overdue` of the financial summary. Currencies are added at face value.
+ * @summary Unpaid balances per client by days past the due date
+ */
+export const getInvoiceAgeing = async ( options?: RequestInit): Promise<InvoiceAgeing> => {
+
+  return customFetch<InvoiceAgeing>(getGetInvoiceAgeingUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetInvoiceAgeingQueryKey = () => {
+    return [
+    `/api/invoices/ageing`
+    ] as const;
+    }
+
+
+export const getGetInvoiceAgeingQueryOptions = <TData = Awaited<ReturnType<typeof getInvoiceAgeing>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getInvoiceAgeing>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetInvoiceAgeingQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getInvoiceAgeing>>> = ({ signal }) => getInvoiceAgeing({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInvoiceAgeing>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetInvoiceAgeingQueryResult = NonNullable<Awaited<ReturnType<typeof getInvoiceAgeing>>>
+export type GetInvoiceAgeingQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary Unpaid balances per client by days past the due date
+ */
+
+export function useGetInvoiceAgeing<TData = Awaited<ReturnType<typeof getInvoiceAgeing>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getInvoiceAgeing>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetInvoiceAgeingQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -9680,9 +9855,9 @@ export const getCreateHolidayUrl = () => {
 /**
  * @summary Create a holiday
  */
-export const createHoliday = async (holidayInput: HolidayInput, options?: RequestInit): Promise<Holiday> => {
+export const createHoliday = async (holidayInput: HolidayInput, options?: RequestInit): Promise<HolidayCreated> => {
 
-  return customFetch<Holiday>(getCreateHolidayUrl(),
+  return customFetch<HolidayCreated>(getCreateHolidayUrl(),
   {
     ...options,
     method: 'POST',
@@ -9740,6 +9915,83 @@ export const useCreateHoliday = <TError = ErrorType<BadRequestResponse | Unautho
       return useMutation(getCreateHolidayMutationOptions(options));
     }
 
+export const getGetHolidayAccessUrl = () => {
+
+
+
+
+  return `/api/holidays/access`
+}
+
+/**
+ * @summary Whether the caller may add and delete holidays
+ */
+export const getHolidayAccess = async ( options?: RequestInit): Promise<HolidayAccess> => {
+
+  return customFetch<HolidayAccess>(getGetHolidayAccessUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetHolidayAccessQueryKey = () => {
+    return [
+    `/api/holidays/access`
+    ] as const;
+    }
+
+
+export const getGetHolidayAccessQueryOptions = <TData = Awaited<ReturnType<typeof getHolidayAccess>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHolidayAccess>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHolidayAccessQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHolidayAccess>>> = ({ signal }) => getHolidayAccess({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHolidayAccess>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetHolidayAccessQueryResult = NonNullable<Awaited<ReturnType<typeof getHolidayAccess>>>
+export type GetHolidayAccessQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary Whether the caller may add and delete holidays
+ */
+
+export function useGetHolidayAccess<TData = Awaited<ReturnType<typeof getHolidayAccess>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getHolidayAccess>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetHolidayAccessQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
 export const getDeleteHolidayUrl = (id: string,) => {
 
 
@@ -9751,9 +10003,9 @@ export const getDeleteHolidayUrl = (id: string,) => {
 /**
  * @summary Delete a holiday
  */
-export const deleteHoliday = async (id: string, options?: RequestInit): Promise<void> => {
+export const deleteHoliday = async (id: string, options?: RequestInit): Promise<HolidayDeleted> => {
 
-  return customFetch<void>(getDeleteHolidayUrl(id),
+  return customFetch<HolidayDeleted>(getDeleteHolidayUrl(id),
   {
     ...options,
     method: 'DELETE'
@@ -10522,12 +10774,12 @@ export const getCheckInUrl = () => {
 }
 
 /**
- * The server also reads an optional JSON body { workMode, locationNote }; it is not declared here so that useCheckIn().mutate() needs no argument.
+ * The server also reads an optional JSON body { workMode, locationNote }; it is not declared here so that useCheckIn().mutate() needs no argument. On a day of approved leave that day stops being leave (see returnedLeave). 400 when already checked in today; on a leave day 409 PAYROLL_FINALIZED when payroll of the month is finalized. When the leave balance cannot take the day back, the check-in still works and returnedLeave.daysReturned is 0.
  * @summary Check in
  */
-export const checkIn = async ( options?: RequestInit): Promise<Attendance> => {
+export const checkIn = async ( options?: RequestInit): Promise<CheckInResult> => {
 
-  return customFetch<Attendance>(getCheckInUrl(),
+  return customFetch<CheckInResult>(getCheckInUrl(),
   {
     ...options,
     method: 'POST'
@@ -10539,7 +10791,7 @@ export const checkIn = async ( options?: RequestInit): Promise<Attendance> => {
 
 
 
-export const getCheckInMutationOptions = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>,
+export const getCheckInMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkIn>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof checkIn>>, TError,void, TContext> => {
 
@@ -10568,12 +10820,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CheckInMutationResult = NonNullable<Awaited<ReturnType<typeof checkIn>>>
 
-    export type CheckInMutationError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+    export type CheckInMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>
 
     /**
  * @summary Check in
  */
-export const useCheckIn = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>,
+export const useCheckIn = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkIn>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof checkIn>>,
@@ -11393,6 +11645,450 @@ export const useRejectOvertime = <TError = ErrorType<BadRequestResponse | Unauth
       return useMutation(getRejectOvertimeMutationOptions(options));
     }
 
+export const getListAttendanceCorrectionsUrl = (params?: ListAttendanceCorrectionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/attendance/corrections?${stringifiedParams}` : `/api/attendance/corrections`
+}
+
+/**
+ * Newest first, at most 500 rows.
+ * @summary List attendance corrections (own; everybody's with attendance.manage)
+ */
+export const listAttendanceCorrections = async (params?: ListAttendanceCorrectionsParams, options?: RequestInit): Promise<AttendanceCorrectionRow[]> => {
+
+  return customFetch<AttendanceCorrectionRow[]>(getListAttendanceCorrectionsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAttendanceCorrectionsQueryKey = (params?: ListAttendanceCorrectionsParams,) => {
+    return [
+    `/api/attendance/corrections`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAttendanceCorrectionsQueryOptions = <TData = Awaited<ReturnType<typeof listAttendanceCorrections>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>>(params?: ListAttendanceCorrectionsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAttendanceCorrections>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAttendanceCorrectionsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAttendanceCorrections>>> = ({ signal }) => listAttendanceCorrections(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAttendanceCorrections>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAttendanceCorrectionsQueryResult = NonNullable<Awaited<ReturnType<typeof listAttendanceCorrections>>>
+export type ListAttendanceCorrectionsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary List attendance corrections (own; everybody's with attendance.manage)
+ */
+
+export function useListAttendanceCorrections<TData = Awaited<ReturnType<typeof listAttendanceCorrections>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>>(
+ params?: ListAttendanceCorrectionsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAttendanceCorrections>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAttendanceCorrectionsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getRequestAttendanceCorrectionUrl = () => {
+
+
+
+
+  return `/api/attendance/corrections`
+}
+
+/**
+ * @summary Ask for a correction of a day of your own
+ */
+export const requestAttendanceCorrection = async (attendanceCorrectionInput: AttendanceCorrectionInput, options?: RequestInit): Promise<AttendanceCorrection> => {
+
+  return customFetch<AttendanceCorrection>(getRequestAttendanceCorrectionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      attendanceCorrectionInput,)
+  }
+);}
+
+
+
+
+export const getRequestAttendanceCorrectionMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestAttendanceCorrection>>, TError,{data: BodyType<AttendanceCorrectionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof requestAttendanceCorrection>>, TError,{data: BodyType<AttendanceCorrectionInput>}, TContext> => {
+
+const mutationKey = ['requestAttendanceCorrection'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof requestAttendanceCorrection>>, {data: BodyType<AttendanceCorrectionInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  requestAttendanceCorrection(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RequestAttendanceCorrectionMutationResult = NonNullable<Awaited<ReturnType<typeof requestAttendanceCorrection>>>
+    export type RequestAttendanceCorrectionMutationBody = BodyType<AttendanceCorrectionInput>
+    export type RequestAttendanceCorrectionMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>
+
+    /**
+ * @summary Ask for a correction of a day of your own
+ */
+export const useRequestAttendanceCorrection = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestAttendanceCorrection>>, TError,{data: BodyType<AttendanceCorrectionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof requestAttendanceCorrection>>,
+        TError,
+        {data: BodyType<AttendanceCorrectionInput>},
+        TContext
+      > => {
+      return useMutation(getRequestAttendanceCorrectionMutationOptions(options));
+    }
+
+export const getCorrectAttendanceDayUrl = () => {
+
+
+
+
+  return `/api/attendance/corrections/direct`
+}
+
+/**
+ * The employee's own open request for that day is closed as REJECTED. 409 PAYROLL_FINALIZED or ON_APPROVED_LEAVE (ABSENT on a day of approved leave).
+ * @summary Correct someone else's day directly (attendance.manage)
+ */
+export const correctAttendanceDay = async (attendanceDirectCorrectionInput: AttendanceDirectCorrectionInput, options?: RequestInit): Promise<AttendanceCorrectionResult> => {
+
+  return customFetch<AttendanceCorrectionResult>(getCorrectAttendanceDayUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      attendanceDirectCorrectionInput,)
+  }
+);}
+
+
+
+
+export const getCorrectAttendanceDayMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctAttendanceDay>>, TError,{data: BodyType<AttendanceDirectCorrectionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof correctAttendanceDay>>, TError,{data: BodyType<AttendanceDirectCorrectionInput>}, TContext> => {
+
+const mutationKey = ['correctAttendanceDay'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof correctAttendanceDay>>, {data: BodyType<AttendanceDirectCorrectionInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  correctAttendanceDay(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CorrectAttendanceDayMutationResult = NonNullable<Awaited<ReturnType<typeof correctAttendanceDay>>>
+    export type CorrectAttendanceDayMutationBody = BodyType<AttendanceDirectCorrectionInput>
+    export type CorrectAttendanceDayMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Correct someone else's day directly (attendance.manage)
+ */
+export const useCorrectAttendanceDay = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctAttendanceDay>>, TError,{data: BodyType<AttendanceDirectCorrectionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof correctAttendanceDay>>,
+        TError,
+        {data: BodyType<AttendanceDirectCorrectionInput>},
+        TContext
+      > => {
+      return useMutation(getCorrectAttendanceDayMutationOptions(options));
+    }
+
+export const getApproveAttendanceCorrectionUrl = (id: string,) => {
+
+
+
+
+  return `/api/attendance/corrections/${id}/approve`
+}
+
+/**
+ * 409 when it is already decided or withdrawn, and with PAYROLL_FINALIZED, ON_APPROVED_LEAVE or EMPLOYEE_LEFT (the account was deleted; the request can only be rejected).
+ * @summary Approve a correction request and change the day (never your own)
+ */
+export const approveAttendanceCorrection = async (id: string,
+    attendanceCorrectionDecisionInput?: AttendanceCorrectionDecisionInput, options?: RequestInit): Promise<AttendanceCorrectionResult> => {
+
+  return customFetch<AttendanceCorrectionResult>(getApproveAttendanceCorrectionUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      attendanceCorrectionDecisionInput,)
+  }
+);}
+
+
+
+
+export const getApproveAttendanceCorrectionMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveAttendanceCorrection>>, TError,{id: string;data?: BodyType<AttendanceCorrectionDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approveAttendanceCorrection>>, TError,{id: string;data?: BodyType<AttendanceCorrectionDecisionInput>}, TContext> => {
+
+const mutationKey = ['approveAttendanceCorrection'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approveAttendanceCorrection>>, {id: string;data?: BodyType<AttendanceCorrectionDecisionInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  approveAttendanceCorrection(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApproveAttendanceCorrectionMutationResult = NonNullable<Awaited<ReturnType<typeof approveAttendanceCorrection>>>
+    export type ApproveAttendanceCorrectionMutationBody = BodyType<AttendanceCorrectionDecisionInput> | undefined
+    export type ApproveAttendanceCorrectionMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Approve a correction request and change the day (never your own)
+ */
+export const useApproveAttendanceCorrection = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveAttendanceCorrection>>, TError,{id: string;data?: BodyType<AttendanceCorrectionDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof approveAttendanceCorrection>>,
+        TError,
+        {id: string;data?: BodyType<AttendanceCorrectionDecisionInput>},
+        TContext
+      > => {
+      return useMutation(getApproveAttendanceCorrectionMutationOptions(options));
+    }
+
+export const getWithdrawAttendanceCorrectionUrl = (id: string,) => {
+
+
+
+
+  return `/api/attendance/corrections/${id}/withdraw`
+}
+
+/**
+ * Needs attendance.record. 409 when it is already decided or withdrawn.
+ * @summary Take back your own pending correction request
+ */
+export const withdrawAttendanceCorrection = async (id: string, options?: RequestInit): Promise<AttendanceCorrection> => {
+
+  return customFetch<AttendanceCorrection>(getWithdrawAttendanceCorrectionUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getWithdrawAttendanceCorrectionMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawAttendanceCorrection>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof withdrawAttendanceCorrection>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['withdrawAttendanceCorrection'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof withdrawAttendanceCorrection>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  withdrawAttendanceCorrection(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WithdrawAttendanceCorrectionMutationResult = NonNullable<Awaited<ReturnType<typeof withdrawAttendanceCorrection>>>
+
+    export type WithdrawAttendanceCorrectionMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Take back your own pending correction request
+ */
+export const useWithdrawAttendanceCorrection = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawAttendanceCorrection>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof withdrawAttendanceCorrection>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+      return useMutation(getWithdrawAttendanceCorrectionMutationOptions(options));
+    }
+
+export const getRejectAttendanceCorrectionUrl = (id: string,) => {
+
+
+
+
+  return `/api/attendance/corrections/${id}/reject`
+}
+
+/**
+ * @summary Reject a correction request (never your own)
+ */
+export const rejectAttendanceCorrection = async (id: string,
+    attendanceCorrectionDecisionInput?: AttendanceCorrectionDecisionInput, options?: RequestInit): Promise<AttendanceCorrectionResult> => {
+
+  return customFetch<AttendanceCorrectionResult>(getRejectAttendanceCorrectionUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      attendanceCorrectionDecisionInput,)
+  }
+);}
+
+
+
+
+export const getRejectAttendanceCorrectionMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rejectAttendanceCorrection>>, TError,{id: string;data?: BodyType<AttendanceCorrectionDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof rejectAttendanceCorrection>>, TError,{id: string;data?: BodyType<AttendanceCorrectionDecisionInput>}, TContext> => {
+
+const mutationKey = ['rejectAttendanceCorrection'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rejectAttendanceCorrection>>, {id: string;data?: BodyType<AttendanceCorrectionDecisionInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  rejectAttendanceCorrection(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RejectAttendanceCorrectionMutationResult = NonNullable<Awaited<ReturnType<typeof rejectAttendanceCorrection>>>
+    export type RejectAttendanceCorrectionMutationBody = BodyType<AttendanceCorrectionDecisionInput> | undefined
+    export type RejectAttendanceCorrectionMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Reject a correction request (never your own)
+ */
+export const useRejectAttendanceCorrection = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rejectAttendanceCorrection>>, TError,{id: string;data?: BodyType<AttendanceCorrectionDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof rejectAttendanceCorrection>>,
+        TError,
+        {id: string;data?: BodyType<AttendanceCorrectionDecisionInput>},
+        TContext
+      > => {
+      return useMutation(getRejectAttendanceCorrectionMutationOptions(options));
+    }
+
 export const getListLeaveRequestsUrl = (params?: ListLeaveRequestsParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -11775,6 +12471,312 @@ export const useRejectLeaveRequest = <TError = ErrorType<BadRequestResponse | Un
       return useMutation(getRejectLeaveRequestMutationOptions(options));
     }
 
+export const getWithdrawLeaveRequestUrl = (id: string,) => {
+
+
+
+
+  return `/api/leaves/${id}/withdraw`
+}
+
+/**
+ * @summary Withdraw your own pending leave request
+ */
+export const withdrawLeaveRequest = async (id: string, options?: RequestInit): Promise<LeaveRequest> => {
+
+  return customFetch<LeaveRequest>(getWithdrawLeaveRequestUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getWithdrawLeaveRequestMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawLeaveRequest>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof withdrawLeaveRequest>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['withdrawLeaveRequest'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof withdrawLeaveRequest>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  withdrawLeaveRequest(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WithdrawLeaveRequestMutationResult = NonNullable<Awaited<ReturnType<typeof withdrawLeaveRequest>>>
+
+    export type WithdrawLeaveRequestMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Withdraw your own pending leave request
+ */
+export const useWithdrawLeaveRequest = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof withdrawLeaveRequest>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof withdrawLeaveRequest>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+      return useMutation(getWithdrawLeaveRequestMutationOptions(options));
+    }
+
+export const getGetUnusedLeaveDaysUrl = (id: string,
+    params?: GetUnusedLeaveDaysParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/leaves/${id}/unused?${stringifiedParams}` : `/api/leaves/${id}/unused`
+}
+
+/**
+ * Changes nothing. When the leave cannot be changed, 409 LEAVE_NOT_APPROVED, LEAVE_OVER, PAYROLL_FINALIZED, LEAVE_BALANCE_MISSING (days are due back but there is no leave balance for that year) or LEAVE_CHANGED (the leave now starts after lastDay, for example because the person checked in, or it is only one day long and can only be cancelled; load it again).
+ * @summary What cancelling approved leave, or cutting it after lastDay, gives back
+ */
+export const getUnusedLeaveDays = async (id: string,
+    params?: GetUnusedLeaveDaysParams, options?: RequestInit): Promise<UnusedLeaveDays> => {
+
+  return customFetch<UnusedLeaveDays>(getGetUnusedLeaveDaysUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetUnusedLeaveDaysQueryKey = (id: string,
+    params?: GetUnusedLeaveDaysParams,) => {
+    return [
+    `/api/leaves/${id}/unused`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetUnusedLeaveDaysQueryOptions = <TData = Awaited<ReturnType<typeof getUnusedLeaveDays>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>>(id: string,
+    params?: GetUnusedLeaveDaysParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getUnusedLeaveDays>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetUnusedLeaveDaysQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUnusedLeaveDays>>> = ({ signal }) => getUnusedLeaveDays(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getUnusedLeaveDays>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetUnusedLeaveDaysQueryResult = NonNullable<Awaited<ReturnType<typeof getUnusedLeaveDays>>>
+export type GetUnusedLeaveDaysQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
+
+
+/**
+ * @summary What cancelling approved leave, or cutting it after lastDay, gives back
+ */
+
+export function useGetUnusedLeaveDays<TData = Awaited<ReturnType<typeof getUnusedLeaveDays>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>>(
+ id: string,
+    params?: GetUnusedLeaveDaysParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getUnusedLeaveDays>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetUnusedLeaveDaysQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getCancelLeaveUrl = (id: string,) => {
+
+
+
+
+  return `/api/leaves/${id}/cancel`
+}
+
+/**
+ * 409 LEAVE_NOT_APPROVED, LEAVE_OVER, NO_UNUSED_LEAVE, PAYROLL_FINALIZED or LEAVE_BALANCE_MISSING (no leave balance for that year).
+ * @summary Cancel the unused days of approved leave
+ */
+export const cancelLeave = async (id: string,
+    leaveCancelInput?: LeaveCancelInput, options?: RequestInit): Promise<LeaveEndResult> => {
+
+  return customFetch<LeaveEndResult>(getCancelLeaveUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      leaveCancelInput,)
+  }
+);}
+
+
+
+
+export const getCancelLeaveMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelLeave>>, TError,{id: string;data?: BodyType<LeaveCancelInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelLeave>>, TError,{id: string;data?: BodyType<LeaveCancelInput>}, TContext> => {
+
+const mutationKey = ['cancelLeave'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelLeave>>, {id: string;data?: BodyType<LeaveCancelInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  cancelLeave(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelLeaveMutationResult = NonNullable<Awaited<ReturnType<typeof cancelLeave>>>
+    export type CancelLeaveMutationBody = BodyType<LeaveCancelInput> | undefined
+    export type CancelLeaveMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary Cancel the unused days of approved leave
+ */
+export const useCancelLeave = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelLeave>>, TError,{id: string;data?: BodyType<LeaveCancelInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelLeave>>,
+        TError,
+        {id: string;data?: BodyType<LeaveCancelInput>},
+        TContext
+      > => {
+      return useMutation(getCancelLeaveMutationOptions(options));
+    }
+
+export const getCutLeaveShortUrl = (id: string,) => {
+
+
+
+
+  return `/api/leaves/${id}/cut-short`
+}
+
+/**
+ * 409 LEAVE_NOT_APPROVED, LEAVE_OVER, NO_UNUSED_LEAVE, PAYROLL_FINALIZED, LEAVE_BALANCE_MISSING (no leave balance for that year) or LEAVE_CHANGED (the leave now starts after lastDay, for example because the person checked in, or it is only one day long and can only be cancelled; load it again).
+ * @summary End approved leave earlier; lastDay is the new last day
+ */
+export const cutLeaveShort = async (id: string,
+    leaveCutShortInput: LeaveCutShortInput, options?: RequestInit): Promise<LeaveEndResult> => {
+
+  return customFetch<LeaveEndResult>(getCutLeaveShortUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      leaveCutShortInput,)
+  }
+);}
+
+
+
+
+export const getCutLeaveShortMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cutLeaveShort>>, TError,{id: string;data: BodyType<LeaveCutShortInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cutLeaveShort>>, TError,{id: string;data: BodyType<LeaveCutShortInput>}, TContext> => {
+
+const mutationKey = ['cutLeaveShort'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cutLeaveShort>>, {id: string;data: BodyType<LeaveCutShortInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  cutLeaveShort(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CutLeaveShortMutationResult = NonNullable<Awaited<ReturnType<typeof cutLeaveShort>>>
+    export type CutLeaveShortMutationBody = BodyType<LeaveCutShortInput>
+    export type CutLeaveShortMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
+
+    /**
+ * @summary End approved leave earlier; lastDay is the new last day
+ */
+export const useCutLeaveShort = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cutLeaveShort>>, TError,{id: string;data: BodyType<LeaveCutShortInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cutLeaveShort>>,
+        TError,
+        {id: string;data: BodyType<LeaveCutShortInput>},
+        TContext
+      > => {
+      return useMutation(getCutLeaveShortMutationOptions(options));
+    }
+
 export const getGetPayrollSummaryUrl = (params?: GetPayrollSummaryParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -12087,6 +13089,157 @@ export const useReopenPayrollRun = <TError = ErrorType<BadRequestResponse | Unau
       return useMutation(getReopenPayrollRunMutationOptions(options));
     }
 
+export const getGetPayDetailsUrl = (userId: string,) => {
+
+
+
+
+  return `/api/payroll/${userId}/pay-details`
+}
+
+/**
+ * Payroll managers only. The bank account number is masked to its last four characters.
+ * @summary Salary, bank account, IFSC and PAN of an employee
+ */
+export const getPayDetails = async (userId: string, options?: RequestInit): Promise<PayDetails> => {
+
+  return customFetch<PayDetails>(getGetPayDetailsUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPayDetailsQueryKey = (userId: string,) => {
+    return [
+    `/api/payroll/${userId}/pay-details`
+    ] as const;
+    }
+
+
+export const getGetPayDetailsQueryOptions = <TData = Awaited<ReturnType<typeof getPayDetails>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>>(userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPayDetails>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPayDetailsQueryKey(userId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPayDetails>>> = ({ signal }) => getPayDetails(userId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(userId), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPayDetails>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPayDetailsQueryResult = NonNullable<Awaited<ReturnType<typeof getPayDetails>>>
+export type GetPayDetailsQueryError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+
+
+/**
+ * @summary Salary, bank account, IFSC and PAN of an employee
+ */
+
+export function useGetPayDetails<TData = Awaited<ReturnType<typeof getPayDetails>>, TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>>(
+ userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPayDetails>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPayDetailsQueryOptions(userId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getUpdatePayDetailsUrl = (userId: string,) => {
+
+
+
+
+  return `/api/payroll/${userId}/pay-details`
+}
+
+/**
+ * Payroll managers only. Absent fields stay unchanged, null or an empty string clears one. Only a Super Admin may change a salary (403 SALARY_SUPER_ADMIN_ONLY) or anything on an account with a manager-level role or admin access other than your own (403 PROTECTED_ACCOUNT). Finalized months do not change.
+ * @summary Set an employee's pay details
+ */
+export const updatePayDetails = async (userId: string,
+    payDetailsInput: PayDetailsInput, options?: RequestInit): Promise<PayDetails> => {
+
+  return customFetch<PayDetails>(getUpdatePayDetailsUrl(userId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      payDetailsInput,)
+  }
+);}
+
+
+
+
+export const getUpdatePayDetailsMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePayDetails>>, TError,{userId: string;data: BodyType<PayDetailsInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updatePayDetails>>, TError,{userId: string;data: BodyType<PayDetailsInput>}, TContext> => {
+
+const mutationKey = ['updatePayDetails'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePayDetails>>, {userId: string;data: BodyType<PayDetailsInput>}> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  updatePayDetails(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdatePayDetailsMutationResult = NonNullable<Awaited<ReturnType<typeof updatePayDetails>>>
+    export type UpdatePayDetailsMutationBody = BodyType<PayDetailsInput>
+    export type UpdatePayDetailsMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+
+    /**
+ * @summary Set an employee's pay details
+ */
+export const useUpdatePayDetails = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePayDetails>>, TError,{userId: string;data: BodyType<PayDetailsInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updatePayDetails>>,
+        TError,
+        {userId: string;data: BodyType<PayDetailsInput>},
+        TContext
+      > => {
+      return useMutation(getUpdatePayDetailsMutationOptions(options));
+    }
+
 export const getGetPayslipUrl = (userId: string,
     params?: GetPayslipParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -12299,7 +13452,7 @@ export const getGetDashboardStatsQueryKey = () => {
     }
 
 
-export const getGetDashboardStatsQueryOptions = <TData = Awaited<ReturnType<typeof getDashboardStats>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboardStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetDashboardStatsQueryOptions = <TData = Awaited<ReturnType<typeof getDashboardStats>>, TError = ErrorType<UnauthorizedResponse | ConflictResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboardStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -12318,14 +13471,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetDashboardStatsQueryResult = NonNullable<Awaited<ReturnType<typeof getDashboardStats>>>
-export type GetDashboardStatsQueryError = ErrorType<UnauthorizedResponse>
+export type GetDashboardStatsQueryError = ErrorType<UnauthorizedResponse | ConflictResponse>
 
 
 /**
  * @summary Dashboard statistics
  */
 
-export function useGetDashboardStats<TData = Awaited<ReturnType<typeof getDashboardStats>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetDashboardStats<TData = Awaited<ReturnType<typeof getDashboardStats>>, TError = ErrorType<UnauthorizedResponse | ConflictResponse>>(
   options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboardStats>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -13777,6 +14930,7 @@ export const getBatchApproveContentPostsUrl = () => {
 /**
  * Also mounted at /content. Managers and admins only. Only posts that are IN_REVIEW are approved (status becomes ADMIN_APPROVED); every other id is returned in `skipped`.
 Answers 409 INVALID_TRANSITION (details: skipped, allowedFrom) when none of the ids qualifies.
+With `versions` in the body, a post that has another version by now is not approved and is returned in `skipped` and `changed`; 409 VERSION_CONFLICT (details: skipped, changed) when nothing was approved for that reason.
  * @summary Approve several posts in one call
  */
 export const batchApproveContentPosts = async (contentBatchApproveInput: ContentBatchApproveInput, options?: RequestInit): Promise<ContentBatchApproveResult> => {
@@ -14367,6 +15521,7 @@ export const getHandoffContentPostUrl = (id: string,) => {
 /**
  * Also mounted at /content. Needs content.edit, and the caller must be a manager or on the post's pipeline (current owner, assignee, ideation, videographer, editor or approver), otherwise 403.
 Actions: TO_SHOOTING (status SHOOTING, brief to the videographer), TO_PRODUCTION (status PRODUCTION, raw footage to the editor), TO_IN_REVIEW (status IN_REVIEW, adds an asset version when assetsLink or mediaFiles is given), ROUTE_REVISION (sends back to the editor, videographer or strategist and adds a timestamped revision comment). The linked task is kept in step.
+409 INVALID_TRANSITION when the action may not start from the post's stage: an approved, scheduled or SCHEDULING post can only be sent back with ROUTE_REVISION, a published one not at all.
  * @summary Move a post to its next production stage
  */
 export const handoffContentPost = async (id: string,
@@ -14385,7 +15540,7 @@ export const handoffContentPost = async (id: string,
 
 
 
-export const getHandoffContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const getHandoffContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof handoffContentPost>>, TError,{id: string;data: BodyType<ContentHandoffInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof handoffContentPost>>, TError,{id: string;data: BodyType<ContentHandoffInput>}, TContext> => {
 
@@ -14414,12 +15569,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type HandoffContentPostMutationResult = NonNullable<Awaited<ReturnType<typeof handoffContentPost>>>
     export type HandoffContentPostMutationBody = BodyType<ContentHandoffInput>
-    export type HandoffContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+    export type HandoffContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Move a post to its next production stage
  */
-export const useHandoffContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const useHandoffContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof handoffContentPost>>, TError,{id: string;data: BodyType<ContentHandoffInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof handoffContentPost>>,
@@ -14585,17 +15740,19 @@ export const getInternalApproveContentPostUrl = (id: string,) => {
 }
 
 /**
- * Also mounted at /content. Managers and admins only. Only a post that is IN_REVIEW can be approved: it stays IN_REVIEW with internalApprovalStatus APPROVED and approvalStatus PENDING (waiting for the client). Any other status answers 409 INVALID_TRANSITION.
+ * Also mounted at /content. Managers and admins only. Only a post that is IN_REVIEW can be approved: it stays IN_REVIEW with internalApprovalStatus APPROVED and approvalStatus PENDING (waiting for the client). Any other status answers 409 INVALID_TRANSITION. A post that already has this approval is returned unchanged, unless the client has rejected it or asked for changes (approvalStatus REJECTED or NEEDS_CHANGES): then the approval is recorded anew, the rejection note is cleared and the client is asked again. 409 VERSION_CONFLICT when `version` is not the current one.
  * @summary Manager approval before the client sees the post
  */
-export const internalApproveContentPost = async (id: string, options?: RequestInit): Promise<ContentHandoffResult> => {
+export const internalApproveContentPost = async (id: string,
+    contentDecisionInput?: ContentDecisionInput, options?: RequestInit): Promise<ContentHandoffResult> => {
 
   return customFetch<ContentHandoffResult>(getInternalApproveContentPostUrl(id),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      contentDecisionInput,)
   }
 );}
 
@@ -14603,8 +15760,8 @@ export const internalApproveContentPost = async (id: string, options?: RequestIn
 
 
 export const getInternalApproveContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof internalApproveContentPost>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof internalApproveContentPost>>, TError,{id: string}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof internalApproveContentPost>>, TError,{id: string;data?: BodyType<ContentDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof internalApproveContentPost>>, TError,{id: string;data?: BodyType<ContentDecisionInput>}, TContext> => {
 
 const mutationKey = ['internalApproveContentPost'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -14616,10 +15773,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof internalApproveContentPost>>, {id: string}> = (props) => {
-          const {id} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof internalApproveContentPost>>, {id: string;data?: BodyType<ContentDecisionInput>}> = (props) => {
+          const {id,data} = props ?? {};
 
-          return  internalApproveContentPost(id,requestOptions)
+          return  internalApproveContentPost(id,data,requestOptions)
         }
 
 
@@ -14630,18 +15787,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type InternalApproveContentPostMutationResult = NonNullable<Awaited<ReturnType<typeof internalApproveContentPost>>>
-
+    export type InternalApproveContentPostMutationBody = BodyType<ContentDecisionInput> | undefined
     export type InternalApproveContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Manager approval before the client sees the post
  */
 export const useInternalApproveContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof internalApproveContentPost>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof internalApproveContentPost>>, TError,{id: string;data?: BodyType<ContentDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof internalApproveContentPost>>,
         TError,
-        {id: string},
+        {id: string;data?: BodyType<ContentDecisionInput>},
         TContext
       > => {
       return useMutation(getInternalApproveContentPostMutationOptions(options));
@@ -14656,26 +15813,28 @@ export const getClientApproveContentPostUrl = (id: string,) => {
 }
 
 /**
- * Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED and both approval statuses to APPROVED, clears any rejection note, and notifies admins and managers. Not stage-gated.
+ * Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED and both approval statuses to APPROVED, clears any rejection note, and notifies admins and managers. The post must be IN_REVIEW (409 INVALID_TRANSITION) and still have the `version` in the body, when sent (409 VERSION_CONFLICT).
  * @summary Record client approval (final approved state)
  */
-export const clientApproveContentPost = async (id: string, options?: RequestInit): Promise<ContentHandoffResult> => {
+export const clientApproveContentPost = async (id: string,
+    contentDecisionInput?: ContentDecisionInput, options?: RequestInit): Promise<ContentHandoffResult> => {
 
   return customFetch<ContentHandoffResult>(getClientApproveContentPostUrl(id),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      contentDecisionInput,)
   }
 );}
 
 
 
 
-export const getClientApproveContentPostMutationOptions = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clientApproveContentPost>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof clientApproveContentPost>>, TError,{id: string}, TContext> => {
+export const getClientApproveContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clientApproveContentPost>>, TError,{id: string;data?: BodyType<ContentDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof clientApproveContentPost>>, TError,{id: string;data?: BodyType<ContentDecisionInput>}, TContext> => {
 
 const mutationKey = ['clientApproveContentPost'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -14687,10 +15846,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof clientApproveContentPost>>, {id: string}> = (props) => {
-          const {id} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof clientApproveContentPost>>, {id: string;data?: BodyType<ContentDecisionInput>}> = (props) => {
+          const {id,data} = props ?? {};
 
-          return  clientApproveContentPost(id,requestOptions)
+          return  clientApproveContentPost(id,data,requestOptions)
         }
 
 
@@ -14701,18 +15860,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type ClientApproveContentPostMutationResult = NonNullable<Awaited<ReturnType<typeof clientApproveContentPost>>>
-
-    export type ClientApproveContentPostMutationError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+    export type ClientApproveContentPostMutationBody = BodyType<ContentDecisionInput> | undefined
+    export type ClientApproveContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Record client approval (final approved state)
  */
-export const useClientApproveContentPost = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clientApproveContentPost>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useClientApproveContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clientApproveContentPost>>, TError,{id: string;data?: BodyType<ContentDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof clientApproveContentPost>>,
         TError,
-        {id: string},
+        {id: string;data?: BodyType<ContentDecisionInput>},
         TContext
       > => {
       return useMutation(getClientApproveContentPostMutationOptions(options));
@@ -14727,26 +15886,28 @@ export const getApproveContentPostUrl = (id: string,) => {
 }
 
 /**
- * Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED with approvalStatus and internalApprovalStatus APPROVED. Not stage-gated. Returns the post row itself.
+ * Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED with approvalStatus and internalApprovalStatus APPROVED. The post must be IN_REVIEW (409 INVALID_TRANSITION) and still have the `version` in the body, when sent (409 VERSION_CONFLICT). Returns the post row itself.
  * @summary Approve a post (manager shortcut)
  */
-export const approveContentPost = async (id: string, options?: RequestInit): Promise<ContentPost> => {
+export const approveContentPost = async (id: string,
+    contentDecisionInput?: ContentDecisionInput, options?: RequestInit): Promise<ContentPost> => {
 
   return customFetch<ContentPost>(getApproveContentPostUrl(id),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      contentDecisionInput,)
   }
 );}
 
 
 
 
-export const getApproveContentPostMutationOptions = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveContentPost>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof approveContentPost>>, TError,{id: string}, TContext> => {
+export const getApproveContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveContentPost>>, TError,{id: string;data?: BodyType<ContentDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approveContentPost>>, TError,{id: string;data?: BodyType<ContentDecisionInput>}, TContext> => {
 
 const mutationKey = ['approveContentPost'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -14758,10 +15919,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approveContentPost>>, {id: string}> = (props) => {
-          const {id} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approveContentPost>>, {id: string;data?: BodyType<ContentDecisionInput>}> = (props) => {
+          const {id,data} = props ?? {};
 
-          return  approveContentPost(id,requestOptions)
+          return  approveContentPost(id,data,requestOptions)
         }
 
 
@@ -14772,18 +15933,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type ApproveContentPostMutationResult = NonNullable<Awaited<ReturnType<typeof approveContentPost>>>
-
-    export type ApproveContentPostMutationError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+    export type ApproveContentPostMutationBody = BodyType<ContentDecisionInput> | undefined
+    export type ApproveContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Approve a post (manager shortcut)
  */
-export const useApproveContentPost = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveContentPost>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useApproveContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveContentPost>>, TError,{id: string;data?: BodyType<ContentDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof approveContentPost>>,
         TError,
-        {id: string},
+        {id: string;data?: BodyType<ContentDecisionInput>},
         TContext
       > => {
       return useMutation(getApproveContentPostMutationOptions(options));
@@ -14798,7 +15959,7 @@ export const getRejectContentPostUrl = (id: string,) => {
 }
 
 /**
- * Also mounted at /content. Managers and admins only. Sets approvalStatus and internalApprovalStatus to REJECTED and stores the note as rejectionNote. Does not change status. Returns the post row.
+ * Also mounted at /content. Managers and admins only. Sets approvalStatus and internalApprovalStatus to REJECTED and stores the note as rejectionNote. The post must be IN_REVIEW (409 otherwise); it goes back to PRODUCTION and its task to IN_PROGRESS. 409 VERSION_CONFLICT when `version` is not the current one. Returns the post row.
  * @summary Reject a post
  */
 export const rejectContentPost = async (id: string,
@@ -14817,7 +15978,7 @@ export const rejectContentPost = async (id: string,
 
 
 
-export const getRejectContentPostMutationOptions = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const getRejectContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rejectContentPost>>, TError,{id: string;data?: BodyType<ContentRejectInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof rejectContentPost>>, TError,{id: string;data?: BodyType<ContentRejectInput>}, TContext> => {
 
@@ -14846,12 +16007,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type RejectContentPostMutationResult = NonNullable<Awaited<ReturnType<typeof rejectContentPost>>>
     export type RejectContentPostMutationBody = BodyType<ContentRejectInput> | undefined
-    export type RejectContentPostMutationError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+    export type RejectContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Reject a post
  */
-export const useRejectContentPost = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const useRejectContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rejectContentPost>>, TError,{id: string;data?: BodyType<ContentRejectInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof rejectContentPost>>,
@@ -14969,7 +16130,7 @@ export const createContentVersion = async (id: string,
 
 
 
-export const getCreateContentVersionMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const getCreateContentVersionMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createContentVersion>>, TError,{id: string;data: BodyType<ContentVersionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createContentVersion>>, TError,{id: string;data: BodyType<ContentVersionInput>}, TContext> => {
 
@@ -14998,12 +16159,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateContentVersionMutationResult = NonNullable<Awaited<ReturnType<typeof createContentVersion>>>
     export type CreateContentVersionMutationBody = BodyType<ContentVersionInput>
-    export type CreateContentVersionMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+    export type CreateContentVersionMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Upload a new creative version
  */
-export const useCreateContentVersion = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const useCreateContentVersion = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createContentVersion>>, TError,{id: string;data: BodyType<ContentVersionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof createContentVersion>>,
@@ -15098,7 +16259,7 @@ export const getFinalUploadContentPostUrl = (id: string,) => {
 }
 
 /**
- * Also mounted at /content. Needs content.edit, publishing.publish or publishing.manage. Sets finalUploadStatus UPLOADED, stores the file details, points assetsLink at finalStorageLocation and bumps the post's version counter. All four body fields are required (400 lists the missing ones).
+ * Also mounted at /content. Needs content.edit, publishing.publish or publishing.manage. Sets finalUploadStatus UPLOADED, stores the file details and bumps the post's version counter. The post must be approved and not published yet (409 otherwise). A file that differs from the approved creative replaces it, returns the post to IN_REVIEW and keeps the previous creative in assetVersions. All four body fields are required (400 lists the missing ones).
  * @summary Record the final deliverable file
  */
 export const finalUploadContentPost = async (id: string,
@@ -15117,7 +16278,7 @@ export const finalUploadContentPost = async (id: string,
 
 
 
-export const getFinalUploadContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const getFinalUploadContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finalUploadContentPost>>, TError,{id: string;data: BodyType<ContentFinalUploadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof finalUploadContentPost>>, TError,{id: string;data: BodyType<ContentFinalUploadInput>}, TContext> => {
 
@@ -15146,12 +16307,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type FinalUploadContentPostMutationResult = NonNullable<Awaited<ReturnType<typeof finalUploadContentPost>>>
     export type FinalUploadContentPostMutationBody = BodyType<ContentFinalUploadInput>
-    export type FinalUploadContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+    export type FinalUploadContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Record the final deliverable file
  */
-export const useFinalUploadContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const useFinalUploadContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finalUploadContentPost>>, TError,{id: string;data: BodyType<ContentFinalUploadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof finalUploadContentPost>>,
@@ -15171,8 +16332,9 @@ export const getPublishContentPostUrl = (id: string,) => {
 }
 
 /**
- * Also mounted at /content. Needs publishing.publish, publishing.manage or content.edit. The final asset must already be uploaded (400 otherwise) and the body must carry publication evidence: publishedPlatform, publishedAccount, publishedUrl or platformPostId, and publicationProofUrl.
+ * Also mounted at /content. Needs publishing.publish, publishing.manage or content.edit. The final asset must already be uploaded (400 otherwise) and the body must carry publication evidence: publishedPlatform, publishedAccount, publishedUrl or platformPostId, and publicationProofUrl. 400 VALIDATION_ERROR when publishedAt is not a date in the years 2000 to 9999.
 Sets status PUBLISHED, publishingStatus PUBLISHED and verificationStatus EMPLOYEE_REPORTED.
+The post must be ADMIN_APPROVED, SCHEDULED or SCHEDULING with manager and client approval (409 otherwise). On a published post that is not verified yet, the call only corrects the evidence.
  * @summary Mark a post as published, with evidence
  */
 export const publishContentPost = async (id: string,
@@ -15191,7 +16353,7 @@ export const publishContentPost = async (id: string,
 
 
 
-export const getPublishContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const getPublishContentPostMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishContentPost>>, TError,{id: string;data: BodyType<ContentPublishInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof publishContentPost>>, TError,{id: string;data: BodyType<ContentPublishInput>}, TContext> => {
 
@@ -15220,12 +16382,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type PublishContentPostMutationResult = NonNullable<Awaited<ReturnType<typeof publishContentPost>>>
     export type PublishContentPostMutationBody = BodyType<ContentPublishInput>
-    export type PublishContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+    export type PublishContentPostMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Mark a post as published, with evidence
  */
-export const usePublishContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const usePublishContentPost = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishContentPost>>, TError,{id: string;data: BodyType<ContentPublishInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof publishContentPost>>,
@@ -15246,7 +16408,7 @@ export const getVerifyContentPublicationUrl = (id: string,) => {
 
 /**
  * Also mounted at /content. Needs publishing.manage or approvals.approve. The post must be published with a live URL or platform post id (400 otherwise). Four-eyes rule: whoever reported the publication cannot verify it (403), except a SUPER_ADMIN.
-Sets verificationStatus SYSTEM_VERIFIED and status COMPLETED.
+Sets verificationStatus SYSTEM_VERIFIED and status COMPLETED. A post that is already verified is refused with 409.
  * @summary Verify a reported publication
  */
 export const verifyContentPublication = async (id: string, options?: RequestInit): Promise<ContentPost> => {
@@ -15263,7 +16425,7 @@ export const verifyContentPublication = async (id: string, options?: RequestInit
 
 
 
-export const getVerifyContentPublicationMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const getVerifyContentPublicationMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyContentPublication>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof verifyContentPublication>>, TError,{id: string}, TContext> => {
 
@@ -15292,12 +16454,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type VerifyContentPublicationMutationResult = NonNullable<Awaited<ReturnType<typeof verifyContentPublication>>>
 
-    export type VerifyContentPublicationMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+    export type VerifyContentPublicationMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Verify a reported publication
  */
-export const useVerifyContentPublication = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+export const useVerifyContentPublication = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyContentPublication>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof verifyContentPublication>>,
@@ -15474,9 +16636,9 @@ export const getIgniteSocialPostsUrl = () => {
 }
 
 /**
- * Needs clients.edit and access to the client. Creates a content post for each listed platform (status SCHEDULED, contentType POST) sharing the same caption, title, schedule date and assets link. It does not publish anything to the platforms.
+ * Needs clients.edit and access to the client. Creates a content post for each listed platform (status IN_REVIEW, contentType POST) sharing the same caption, title, schedule date and assets link. The posts need approval before they can be scheduled. It does not publish anything to the platforms.
 scheduledAt must not be in the past. Platforms: INSTAGRAM, FACEBOOK, YOUTUBE, LINKEDIN, TWITTER, TIKTOK or PINTEREST.
- * @summary Create one scheduled post per platform
+ * @summary Create one post for review per platform
  */
 export const igniteSocialPosts = async (socialAccountIgniteInput: SocialAccountIgniteInput, options?: RequestInit): Promise<SocialAccountIgniteResult> => {
 
@@ -15525,7 +16687,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type IgniteSocialPostsMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
 
     /**
- * @summary Create one scheduled post per platform
+ * @summary Create one post for review per platform
  */
 export const useIgniteSocialPosts = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof igniteSocialPosts>>, TError,{data: BodyType<SocialAccountIgniteInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -15692,7 +16854,7 @@ export const getGetPublicCalendarUrl = (shareToken: string,) => {
 
 /**
  * No sign-in; the unguessable share token in the path is the credential. Also served at /public/content/{shareToken} and /public/content-calendar/{shareToken}.
-Returns the client's posts without internal production stages (SCRIPTING, SHOOTING, DESIGNING, PRODUCTION) and without internal fields. 410 when the link is revoked or expired. Errors use the short body {error: text}.
+Returns the client's posts without internal production stages (SCRIPTING, SHOOTING, DESIGNING, PRODUCTION), cancelled posts and internal fields. A post the client sent back stays in the list while the team reworks it, with status IN_REVIEW and approvalStatus REJECTED or NEEDS_CHANGES. 410 when the link is revoked or expired.
  * @summary Shared client content calendar
  */
 export const getPublicCalendar = async (shareToken: string, options?: RequestInit): Promise<PublicCalendar> => {
@@ -15771,18 +16933,20 @@ export const getApprovePublicCalendarPostUrl = (shareToken: string,
 }
 
 /**
- * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets the post to ADMIN_APPROVED / APPROVED and notifies the agency team. 409 when the post is still in an internal production stage; 410 when the link is revoked or expired.
+ * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets the post to ADMIN_APPROVED / APPROVED and notifies the agency team. 409 when the post is not up for client review, or with code VERSION_CONFLICT when it changed after the client opened it; 410 when the link is revoked or expired.
  * @summary Client approves a post
  */
 export const approvePublicCalendarPost = async (shareToken: string,
-    postId: string, options?: RequestInit): Promise<PublicCalendarPost> => {
+    postId: string,
+    publicCalendarApproveInput?: PublicCalendarApproveInput, options?: RequestInit): Promise<PublicCalendarPost> => {
 
   return customFetch<PublicCalendarPost>(getApprovePublicCalendarPostUrl(shareToken,postId),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      publicCalendarApproveInput,)
   }
 );}
 
@@ -15790,8 +16954,8 @@ export const approvePublicCalendarPost = async (shareToken: string,
 
 
 export const getApprovePublicCalendarPostMutationOptions = <TError = ErrorType<PublicErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvePublicCalendarPost>>, TError,{shareToken: string;postId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof approvePublicCalendarPost>>, TError,{shareToken: string;postId: string}, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvePublicCalendarPost>>, TError,{shareToken: string;postId: string;data?: BodyType<PublicCalendarApproveInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvePublicCalendarPost>>, TError,{shareToken: string;postId: string;data?: BodyType<PublicCalendarApproveInput>}, TContext> => {
 
 const mutationKey = ['approvePublicCalendarPost'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -15803,10 +16967,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvePublicCalendarPost>>, {shareToken: string;postId: string}> = (props) => {
-          const {shareToken,postId} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvePublicCalendarPost>>, {shareToken: string;postId: string;data?: BodyType<PublicCalendarApproveInput>}> = (props) => {
+          const {shareToken,postId,data} = props ?? {};
 
-          return  approvePublicCalendarPost(shareToken,postId,requestOptions)
+          return  approvePublicCalendarPost(shareToken,postId,data,requestOptions)
         }
 
 
@@ -15817,18 +16981,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type ApprovePublicCalendarPostMutationResult = NonNullable<Awaited<ReturnType<typeof approvePublicCalendarPost>>>
-
+    export type ApprovePublicCalendarPostMutationBody = BodyType<PublicCalendarApproveInput> | undefined
     export type ApprovePublicCalendarPostMutationError = ErrorType<PublicErrorResponse>
 
     /**
  * @summary Client approves a post
  */
 export const useApprovePublicCalendarPost = <TError = ErrorType<PublicErrorResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvePublicCalendarPost>>, TError,{shareToken: string;postId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvePublicCalendarPost>>, TError,{shareToken: string;postId: string;data?: BodyType<PublicCalendarApproveInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof approvePublicCalendarPost>>,
         TError,
-        {shareToken: string;postId: string},
+        {shareToken: string;postId: string;data?: BodyType<PublicCalendarApproveInput>},
         TContext
       > => {
       return useMutation(getApprovePublicCalendarPostMutationOptions(options));
@@ -15844,7 +17008,7 @@ export const getRejectPublicCalendarPostUrl = (shareToken: string,
 }
 
 /**
- * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus REJECTED and needsRevision, stores the reason (default "Rejected by client") and notifies the agency team. 409 when the post is still in an internal production stage; 410 when the link is revoked or expired.
+ * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus REJECTED and needsRevision, stores the reason (default "Rejected by client"), sends the post back to production and notifies the agency team. 409 when the post is not up for client review, or with code VERSION_CONFLICT when it changed after the client opened it; 410 when the link is revoked or expired.
  * @summary Client rejects a post
  */
 export const rejectPublicCalendarPost = async (shareToken: string,
@@ -15919,7 +17083,7 @@ export const getRequestPublicCalendarChangesUrl = (shareToken: string,
 }
 
 /**
- * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus NEEDS_CHANGES, adds a revision comment, reopens the linked task as URGENT and notifies the assignee and managers. 400 when attachmentUrl is not an http(s) URL; 409 when the post is still in an internal production stage; 410 when the link is revoked or expired.
+ * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus NEEDS_CHANGES, adds a revision comment, reopens the linked task as URGENT and notifies the assignee and managers. 400 when attachmentUrl is not an http(s) URL; 409 when the post is not up for client review, or with code VERSION_CONFLICT when it changed after the client opened it; 410 when the link is revoked or expired.
  * @summary Client requests changes on a post
  */
 export const requestPublicCalendarChanges = async (shareToken: string,
@@ -16142,7 +17306,7 @@ export const getGetPublicClientPortalUrl = (token: string,) => {
 
 /**
  * No sign-in; the client's portal token in the path is the credential. Also served at /public/client-portal/{token}.
-Returns the client's profile, client-safe posts, projects, milestones, proposals and invoices. 404 for an unknown token, 410 when the portal link has expired.
+Returns the client's profile, client-safe posts (the same ones as the shared calendar), projects, milestones, proposals and invoices. 404 for an unknown or turned-off token, 410 when the portal link has expired.
  * @summary Client portal overview
  */
 export const getPublicClientPortal = async (token: string, options?: RequestInit): Promise<PublicPortal> => {
@@ -19800,7 +20964,7 @@ export const getUploadAttachmentUrl = (params: UploadAttachmentParams,) => {
 }
 
 /**
- * Multipart form with one file field named `file`; the record comes from the query (entityType and entityId, same values as GET /attachments). Needs attachments.upload plus access to the record. The record is checked before the file is stored, and if saving the attachment fails the stored file is removed again, so no orphan file is left behind. File type and size limits are those of POST /uploads. Returns the attachment (201).
+ * Multipart form with one file field named `file`; the record comes from the query (entityType and entityId, same values as GET /attachments). Needs attachments.upload plus access to the record. The record is checked before the file is stored, and if saving the attachment fails the stored file is removed again, so no orphan file is left behind. File type and size limits are those of POST /uploads. A damaged or cut-off upload answers 400 BAD_REQUEST. Returns the attachment (201).
  * @summary Upload a file and attach it to a record in one step
  */
 export const uploadAttachment = async (uploadAttachmentBody: UploadAttachmentBody,
@@ -19948,7 +21112,7 @@ export const getUploadFileUrl = () => {
 }
 
 /**
- * Multipart form with one file field named `file`. Needs attachments.upload. Allowed types: images (png, jpg, gif, webp), documents (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt), media (mp4, mov, webm, mp3, wav, m4a) and zip; anything else is 415. The stored name is random. Maximum size comes from MAX_FILE_SIZE (default 50 MB). Use the returned url as the `url` of an attachment.
+ * Multipart form with one file field named `file`. Needs attachments.upload. Allowed types: images (png, jpg, gif, webp), documents (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt), media (mp4, mov, webm, mp3, wav, m4a) and zip; anything else is 415. A damaged or cut-off upload answers 400 BAD_REQUEST. The stored name is random. Maximum size comes from MAX_FILE_SIZE (default 50 MB). Use the returned url as the `url` of an attachment.
  * @summary Upload a file
  */
 export const uploadFile = async (uploadFileBody: UploadFileBody, options?: RequestInit): Promise<UploadResult> => {
@@ -23962,7 +25126,7 @@ export const getReassignWorkloadTaskUrl = () => {
 }
 
 /**
- * Needs tasks.edit and a manager role. A reason of at most 1000 characters is required and is stored on the task; the new assignee is notified. 400 for a missing or invalid taskId, newAssigneeId or reason, or an inactive assignee; 404 for an unknown task.
+ * Needs tasks.edit and a manager role. A reason of at most 1000 characters is required and is stored on the task; the new assignee is notified. The linked content post gets the same assignee. 400 for a missing or invalid taskId, newAssigneeId or reason, or an inactive assignee; 404 for an unknown task.
  * @summary Reassign a task to another employee
  */
 export const reassignWorkloadTask = async (opsWorkloadReassignInput: OpsWorkloadReassignInput, options?: RequestInit): Promise<Task> => {

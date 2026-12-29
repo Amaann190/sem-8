@@ -51,6 +51,25 @@ export function PortalLinkCard({ client }: { client: Client }) {
     }
   };
 
+  const turnOff = async () => {
+    if (busy) return;
+    if (!(await confirmAction({
+      title: "Turn off the portal link?",
+      description: "The client's link stops working at once. You can create a new link later. A shared content calendar link is separate and keeps working; disable it under Share on the Content page.",
+      confirmLabel: "Turn off link",
+    }))) return;
+    setBusy(true);
+    try {
+      await apiJson(`/api/clients/${client.id}/portal-token`, { method: "DELETE" });
+      await qc.invalidateQueries({ queryKey: getGetClientQueryKey(client.id) });
+      toast.success("Portal link turned off");
+    } catch (err) {
+      toast.error(serverMessage(err, "Could not turn off the portal link"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -81,6 +100,11 @@ export function PortalLinkCard({ client }: { client: Client }) {
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={createLink} disabled={busy}>
             {portalToken ? "Renew link" : "Create link"}
           </Button>
+          {portalToken && (
+            <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive hover:text-destructive" onClick={turnOff} disabled={busy}>
+              Turn off link
+            </Button>
+          )}
         </div>
       </CardContent>
     </Card>

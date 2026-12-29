@@ -78,24 +78,27 @@ export async function seedPeople(ctx: Context, admin: DemoUser, password: string
     });
     ctx.users.set(p.key, { key: p.key, id: created.id, email, name: p.name, role: p.role, tokenVersion: 0 });
   }
-  for (const p of PEOPLE) {
+  for (const [index, p] of PEOPLE.entries()) {
     await root.patch(`/users/${ctx.id(p.key)}`, {
       designation: p.title,
       managerId: p.manager ? ctx.id(p.manager) : null,
       capacityHoursPerWeek: 40,
-      monthlySalary: p.salary,
       hourlyCostRate: Math.round(p.salary / 176),
+    });
+    // Made-up bank and PAN details in a valid format: no bank has the IFSC prefix DEMO.
+    await root.patch(`/payroll/${ctx.id(p.key)}/pay-details`, {
+      monthlySalary: p.salary,
+      bankAccountNo: `00000000${1000 + index}`,
+      bankIfsc: "DEMO0000001",
+      panNumber: makePan("P", index),
     });
   }
 
   // Direct write: the API always creates an account "now", but payroll only pays people who had joined by the end of
-  // the month, so the joining dates are moved into the past. PAN and bank details have no field in these calls.
+  // the month, so the joining dates are moved into the past.
   for (const [index, p] of PEOPLE.entries()) {
     const joined = addDays(monthStart(ctx.today, -8), -index * 23);
-    await ctx.pool.query(
-      "UPDATE users SET created_at = $2, pan_number = $3, bank_account_no = $4, bank_ifsc = 'DEMO0000001' WHERE id = $1",
-      [ctx.id(p.key), istInstant(joined), makePan("P", index), `00000000${1000 + index}`],
-    );
+    await ctx.pool.query("UPDATE users SET created_at = $2 WHERE id = $1", [ctx.id(p.key), istInstant(joined)]);
     await ctx.pool.query("UPDATE employees SET joining_date = $2, created_at = $3 WHERE user_id = $1", [ctx.id(p.key), joined, istInstant(joined)]);
   }
   await refreshTokenVersions(ctx);

@@ -8,6 +8,7 @@ Every route is served under /api and, as an alias with identical behaviour, unde
 Authentication: `Authorization: Bearer <access token>`. The refresh token is the httpOnly cookie `aos_rt`, never a JSON field.
 Errors: 4xx/5xx bodies follow the ErrorResponse schema. Request schemas are deliberately lenient (the server validates them with the generated zod schemas and then applies its own business rules).
 Allowed values of request fields are listed in descriptions, not enforced as enums, because the server normalises case and spacing.
+Any operation can also answer 400 INVALID_VALUE (a hidden NUL character in the body or address, checked before sign-in, or a value the database cannot store) and, when it writes, 409 CONFLICT (someone else changed the same records at the same moment; try again).
  * OpenAPI spec version: 1.0.0
  */
 import * as zod from 'zod';
@@ -170,7 +171,7 @@ export const CreateUserBody = zod.object({
 
 
 /**
- * Active team members with name and role only. Needs one of projects.create, projects.edit, content.view or ideation.view (not users.view).
+ * Active team members with name and role only. Needs one of projects.create, projects.edit, content.view, ideation.view or attendance.manage (not users.view). A caller who has only attendance.manage gets id and name without systemRole.
  * @summary List team members work can be assigned to
  */
 export const ListAssignableUsersResponseItem = zod.object({
@@ -182,7 +183,7 @@ export const ListAssignableUsersResponse = zod.array(ListAssignableUsersResponse
 
 
 /**
- * Newest first. Without limit/offset the latest 100 rows are returned. Header X-Total-Count carries the total.
+ * Newest first. Without limit/offset the latest 100 rows are returned. Header X-Total-Count carries the total. Leave rows (LEAVE_*) have reason and details null for callers who may not see everybody's leave.
  * @summary List access audit logs
  */
 
@@ -456,7 +457,7 @@ export const ListClientsResponseItem = zod.object({
   "gracePeriodDays": zod.string().nullish(),
   "delayCount": zod.string().nullish(),
   "portalToken": zod.string().nullish().describe('Only sent to users who manage clients.'),
-  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp. Only sent to users who manage clients.'),
   "createdAt": zod.string().optional(),
   "updatedAt": zod.string().optional(),
   "createdBy": zod.string().nullish(),
@@ -579,7 +580,7 @@ export const GetClientResponse = zod.object({
   "gracePeriodDays": zod.string().nullish(),
   "delayCount": zod.string().nullish(),
   "portalToken": zod.string().nullish().describe('Only sent to users who manage clients.'),
-  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp. Only sent to users who manage clients.'),
   "createdAt": zod.string().optional(),
   "updatedAt": zod.string().optional(),
   "createdBy": zod.string().nullish(),
@@ -588,6 +589,7 @@ export const GetClientResponse = zod.object({
 
 
 /**
+ * Server-stamped fields in the body (portalToken, portalTokenExpiresAt, statusChangedAt, closedAt, revivedAt) are ignored.
  * @summary Update a client
  */
 export const UpdateClientParams = zod.object({
@@ -686,7 +688,7 @@ export const UpdateClientResponse = zod.object({
   "gracePeriodDays": zod.string().nullish(),
   "delayCount": zod.string().nullish(),
   "portalToken": zod.string().nullish().describe('Only sent to users who manage clients.'),
-  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp. Only sent to users who manage clients.'),
   "createdAt": zod.string().optional(),
   "updatedAt": zod.string().optional(),
   "createdBy": zod.string().nullish(),
@@ -780,7 +782,7 @@ export const RecalculateClientHealthResponse = zod.object({
   "gracePeriodDays": zod.string().nullish(),
   "delayCount": zod.string().nullish(),
   "portalToken": zod.string().nullish().describe('Only sent to users who manage clients.'),
-  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp. Only sent to users who manage clients.'),
   "createdAt": zod.string().optional(),
   "updatedAt": zod.string().optional(),
   "createdBy": zod.string().nullish(),
@@ -799,6 +801,15 @@ export const RotateClientPortalTokenParams = zod.object({
 export const RotateClientPortalTokenResponse = zod.object({
   "portalToken": zod.string(),
   "expiresAt": zod.string().optional()
+})
+
+
+/**
+ * Clears the token and its expiry. The old link then answers 404 like an unknown one.
+ * @summary Turn off the client portal link
+ */
+export const RevokeClientPortalTokenParams = zod.object({
+  "id": zod.string()
 })
 
 
@@ -866,7 +877,7 @@ export const CloseClientContractResponse = zod.object({
   "gracePeriodDays": zod.string().nullish(),
   "delayCount": zod.string().nullish(),
   "portalToken": zod.string().nullish().describe('Only sent to users who manage clients.'),
-  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp. Only sent to users who manage clients.'),
   "createdAt": zod.string().optional(),
   "updatedAt": zod.string().optional(),
   "createdBy": zod.string().nullish(),
@@ -935,7 +946,7 @@ export const ReviveClientResponse = zod.object({
   "gracePeriodDays": zod.string().nullish(),
   "delayCount": zod.string().nullish(),
   "portalToken": zod.string().nullish().describe('Only sent to users who manage clients.'),
-  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp. Only sent to users who manage clients.'),
   "createdAt": zod.string().optional(),
   "updatedAt": zod.string().optional(),
   "createdBy": zod.string().nullish(),
@@ -1147,7 +1158,7 @@ export const DeleteLeadParams = zod.object({
 
 
 /**
- * 409 ALREADY_CONVERTED when the lead already produced a client.
+ * 409 ALREADY_CONVERTED when the lead already produced a client. client.portalToken and client.portalTokenExpiresAt are present only for callers who may manage clients.
  * @summary Convert a won lead to client, project and document
  */
 export const ConvertLeadParams = zod.object({
@@ -1237,7 +1248,7 @@ export const ConvertLeadResponse = zod.object({
   "gracePeriodDays": zod.string().nullish(),
   "delayCount": zod.string().nullish(),
   "portalToken": zod.string().nullish().describe('Only sent to users who manage clients.'),
-  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "portalTokenExpiresAt": zod.string().nullish().describe('ISO 8601 timestamp. Only sent to users who manage clients.'),
   "createdAt": zod.string().optional(),
   "updatedAt": zod.string().optional(),
   "createdBy": zod.string().nullish(),
@@ -1886,6 +1897,7 @@ export const GetTaskResponse = zod.object({
 
 
 /**
+ * Moving a task to DONE or COMPLETED also approves its linked content post when that is in review. That needs content.edit and the right to approve content (403 otherwise). Moving it to TODO or IN_PROGRESS while that post is in review sends the post back to PRODUCTION. When a manager does this, with or without content.edit, the post gets needsRevision "true" and internalApprovalStatus CHANGES_REQUESTED; when the maker takes it back, it gets "false" and PENDING.
  * @summary Update a task
  */
 export const UpdateTaskParams = zod.object({
@@ -2272,13 +2284,34 @@ export const ListContentPostsResponseItem = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 export const ListContentPostsResponse = zod.array(ListContentPostsResponseItem)
 
 
 /**
- * Managers only.
+ * Managers only. A new post starts in a production stage (IDEA to IN_REVIEW) without approvals; anything else is refused with 409.
  * @summary Create a content post
  */
 export const CreateContentPostBody = zod.object({
@@ -2299,7 +2332,7 @@ export const CreateContentPostBody = zod.object({
   "referenceUrl": zod.string().nullish(),
   "description": zod.string().nullish(),
   "hashtags": zod.string().nullish()
-}).describe('Server-stamped fields (approval, publishing) are ignored.')
+}).describe('Server-stamped fields (approval, final file, publishing and its evidence, asset versions) are ignored.')
 
 
 /**
@@ -2348,11 +2381,34 @@ export const GetContentPostResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 
 
 /**
+ * Send only the changed fields. With `version` (the version the post was opened at) in the body, a post that was changed since is refused with 409 VERSION_CONFLICT. A status move the stage rules do not allow is refused with 409. Changing the creative or caption of an approved post withdraws the approval and returns it to IN_REVIEW; the creative of a published post cannot be changed (409). The linked task moves with the post.
+SCHEDULED and SCHEDULING need manager and client approval and a date; PUBLISHED and POSTED need both approvals (409 INVALID_STATE otherwise). Another clientId withdraws the approvals; a published post cannot move to another client (409). Clearing scheduledAt of a scheduled post makes it ADMIN_APPROVED, or IN_REVIEW when an approval is missing.
  * @summary Update a content post
  */
 export const UpdateContentPostParams = zod.object({
@@ -2376,8 +2432,9 @@ export const UpdateContentPostBody = zod.object({
 })).nullish(),
   "referenceUrl": zod.string().nullish(),
   "description": zod.string().nullish(),
-  "hashtags": zod.string().nullish()
-}).describe('Server-stamped fields (approval, publishing) are ignored.')
+  "hashtags": zod.string().nullish(),
+  "version": zod.number().optional().describe('The version the post was opened at. A post that was changed since is refused with 409 VERSION_CONFLICT. Without it there is no check.')
+}).describe('Server-stamped fields (approval, final file, publishing and its evidence, asset versions) are ignored.')
 
 export const UpdateContentPostResponse = zod.object({
   "id": zod.string(),
@@ -2417,7 +2474,28 @@ export const UpdateContentPostResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 
 
@@ -2621,6 +2699,43 @@ export const GetFinancialSummaryResponse = zod.object({
   "overdue": zod.number().nullish(),
   "paidCount": zod.number().nullish(),
   "invoiceCount": zod.number().nullish()
+})
+
+
+/**
+ * Totals equal `outstanding` and `overdue` of the financial summary. Currencies are added at face value.
+ * @summary Unpaid balances per client by days past the due date
+ */
+export const GetInvoiceAgeingResponse = zod.object({
+  "asOf": zod.string().describe('Today in India, YYYY-MM-DD.'),
+  "clients": zod.array(zod.object({
+  "invoiceCount": zod.number(),
+  "notDue": zod.number(),
+  "days1to30": zod.number(),
+  "days31to60": zod.number(),
+  "days61to90": zod.number(),
+  "over90": zod.number(),
+  "overdue": zod.number().describe('Sum of the four past-due buckets.'),
+  "outstanding": zod.number().describe('overdue plus notDue.')
+}).and(zod.object({
+  "clientId": zod.string().nullable(),
+  "clientName": zod.string().nullable()
+}))),
+  "totals": zod.object({
+  "invoiceCount": zod.number(),
+  "notDue": zod.number(),
+  "days1to30": zod.number(),
+  "days31to60": zod.number(),
+  "days61to90": zod.number(),
+  "over90": zod.number(),
+  "overdue": zod.number().describe('Sum of the four past-due buckets.'),
+  "outstanding": zod.number().describe('overdue plus notDue.')
+}),
+  "otherCurrencies": zod.array(zod.string()).describe('Currencies other than INR among the unpaid invoices.'),
+  "unreadableDueDates": zod.object({
+  "invoiceCount": zod.number(),
+  "amount": zod.number()
+}).describe('Unpaid invoices whose due date is not a real date; they are counted under notDue. Zeros when there are none.')
 })
 
 
@@ -4559,10 +4674,22 @@ export const CreateHolidayBody = zod.object({
 
 
 /**
+ * @summary Whether the caller may add and delete holidays
+ */
+export const GetHolidayAccessResponse = zod.object({
+  "canManage": zod.boolean()
+})
+
+
+/**
  * @summary Delete a holiday
  */
 export const DeleteHolidayParams = zod.object({
   "id": zod.string()
+})
+
+export const DeleteHolidayResponse = zod.object({
+  "approvedLeaveRequests": zod.number().describe('Approved leave requests whose dates include that day. Their balance is not adjusted.')
 })
 
 
@@ -4912,7 +5039,7 @@ export const ListAttendanceResponse = zod.array(ListAttendanceResponseItem)
 
 
 /**
- * The server also reads an optional JSON body { workMode, locationNote }; it is not declared here so that useCheckIn().mutate() needs no argument.
+ * The server also reads an optional JSON body { workMode, locationNote }; it is not declared here so that useCheckIn().mutate() needs no argument. On a day of approved leave that day stops being leave (see returnedLeave). 400 when already checked in today; on a leave day 409 PAYROLL_FINALIZED when payroll of the month is finalized. When the leave balance cannot take the day back, the check-in still works and returnedLeave.daysReturned is 0.
  * @summary Check in
  */
 export const CheckInResponse = zod.object({
@@ -4938,7 +5065,13 @@ export const CheckInResponse = zod.object({
   "status": zod.string().nullish().describe('PRESENT, LATE, HALF_DAY, ABSENT or ON_LEAVE.'),
   "workMode": zod.string().nullish(),
   "locationNote": zod.string().nullish()
-})
+}).and(zod.object({
+  "returnedLeave": zod.union([zod.object({
+  "type": zod.string().describe('CASUAL, SICK, EARNED or UNPAID.'),
+  "date": zod.string(),
+  "daysReturned": zod.number().describe('Days that go back to the balance, never more than it shows as used (0 for unpaid leave, or when there is no balance for that year).')
+}),zod.null()]).describe('The day of approved leave this check-in turned into a worked day; null on any other day.')
+}))
 
 
 /**
@@ -4976,6 +5109,17 @@ export const CheckOutResponse = zod.object({
 export const GetTodayAttendanceResponse = zod.object({
   "canViewAll": zod.boolean().optional(),
   "canMarkAbsent": zod.boolean().optional(),
+  "canCorrect": zod.boolean().describe('May decide on and make attendance corrections.'),
+  "leaveToday": zod.union([zod.object({
+  "id": zod.string(),
+  "type": zod.string(),
+  "startDate": zod.string(),
+  "endDate": zod.string(),
+  "returnsToBalance": zod.boolean().describe('Whether a check-in gives a day back to the leave balance.'),
+  "checkInCountsAs": zod.string().describe('PRESENT or HALF_DAY, for a check-in now.'),
+  "workingDay": zod.boolean().describe('False when today is a holiday or a weekly day off, so a half day costs no pay.'),
+  "locked": zod.boolean().describe('Payroll of this month is finalized, so check-in on the leave day is refused.')
+}),zod.null()]).describe('Set when today is a day of approved leave and there is no check-in yet. Checking in cancels this leave day.'),
   "checkedIn": zod.boolean(),
   "status": zod.string().nullish(),
   "checkInAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
@@ -5217,6 +5361,251 @@ export const RejectOvertimeResponse = zod.object({
 
 
 /**
+ * Newest first, at most 500 rows.
+ * @summary List attendance corrections (own; everybody's with attendance.manage)
+ */
+export const ListAttendanceCorrectionsQueryParams = zod.object({
+  "status": zod.coerce.string().optional().describe('PENDING, APPROVED, REJECTED or WITHDRAWN.'),
+  "month": zod.coerce.string().optional().describe('YYYY-MM, the month of the corrected day.'),
+  "userId": zod.coerce.string().optional().describe('Used only with attendance.manage.')
+})
+
+export const ListAttendanceCorrectionsResponseItem = zod.object({
+  "id": zod.string(),
+  "userId": zod.string(),
+  "date": zod.string(),
+  "requestedCheckInAt": zod.string().nullable(),
+  "requestedCheckOutAt": zod.string().nullable(),
+  "requestedStatus": zod.string().nullable(),
+  "reason": zod.string(),
+  "requestedBy": zod.string().nullable(),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or WITHDRAWN.'),
+  "decidedBy": zod.string().nullable().describe('Null for a withdrawn request.'),
+  "decidedAt": zod.string().nullable().describe('ISO 8601 timestamp; for a withdrawn request the time it was withdrawn.'),
+  "decisionNote": zod.string().nullable(),
+  "before": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day before the correction; null while undecided or when it had no row.'),
+  "after": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day after the correction; null until applied.'),
+  "createdAt": zod.string()
+}).and(zod.object({
+  "userName": zod.string().nullable(),
+  "requestedByName": zod.string().nullable(),
+  "decidedByName": zod.string().nullable(),
+  "current": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day as it stands now; null when it has no row.'),
+  "preview": zod.union([zod.object({
+  "blocked": zod.string().nullable().describe('Why approving would be refused, in words for the user; null when it would work.'),
+  "after": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day after approving; null when blocked.'),
+  "overtimeReview": zod.string().nullable().describe('NEEDED (approved overtime changes and needs a new review), REMOVED, or null when no approved overtime is touched.'),
+  "returnedLeave": zod.union([zod.object({
+  "type": zod.string().describe('CASUAL, SICK, EARNED or UNPAID.'),
+  "date": zod.string(),
+  "daysReturned": zod.number().describe('Days that go back to the balance, never more than it shows as used (0 for unpaid leave, or when there is no balance for that year).')
+}),zod.null()]).describe('The day of approved leave that becomes a worked day.')
+}).describe('What approving a pending request would do now.'),zod.null()]).describe('Null unless the request is PENDING.')
+}))
+export const ListAttendanceCorrectionsResponse = zod.array(ListAttendanceCorrectionsResponseItem)
+
+
+/**
+ * @summary Ask for a correction of a day of your own
+ */
+export const RequestAttendanceCorrectionBody = zod.object({
+  "date": zod.string().describe('YYYY-MM-DD, today or earlier.'),
+  "checkIn": zod.string().nullish().describe('HH:MM, India time.'),
+  "checkOut": zod.string().nullish().describe('HH:MM, India time.'),
+  "checkOutNextDay": zod.boolean().optional().describe('The shift ended after midnight.'),
+  "status": zod.string().nullish().describe('PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.'),
+  "reason": zod.string()
+})
+
+
+/**
+ * The employee's own open request for that day is closed as REJECTED. 409 PAYROLL_FINALIZED or ON_APPROVED_LEAVE (ABSENT on a day of approved leave).
+ * @summary Correct someone else's day directly (attendance.manage)
+ */
+export const CorrectAttendanceDayBody = zod.object({
+  "userId": zod.string(),
+  "date": zod.string().describe('YYYY-MM-DD, today or earlier.'),
+  "checkIn": zod.string().nullish().describe('HH:MM, India time.'),
+  "checkOut": zod.string().nullish().describe('HH:MM, India time.'),
+  "checkOutNextDay": zod.boolean().optional().describe('The shift ended after midnight.'),
+  "status": zod.string().nullish().describe('PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.'),
+  "reason": zod.string()
+})
+
+
+/**
+ * 409 when it is already decided or withdrawn, and with PAYROLL_FINALIZED, ON_APPROVED_LEAVE or EMPLOYEE_LEFT (the account was deleted; the request can only be rejected).
+ * @summary Approve a correction request and change the day (never your own)
+ */
+export const ApproveAttendanceCorrectionParams = zod.object({
+  "id": zod.string()
+})
+
+export const ApproveAttendanceCorrectionBody = zod.object({
+  "note": zod.string().optional()
+})
+
+export const ApproveAttendanceCorrectionResponse = zod.object({
+  "id": zod.string(),
+  "userId": zod.string(),
+  "date": zod.string(),
+  "requestedCheckInAt": zod.string().nullable(),
+  "requestedCheckOutAt": zod.string().nullable(),
+  "requestedStatus": zod.string().nullable(),
+  "reason": zod.string(),
+  "requestedBy": zod.string().nullable(),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or WITHDRAWN.'),
+  "decidedBy": zod.string().nullable().describe('Null for a withdrawn request.'),
+  "decidedAt": zod.string().nullable().describe('ISO 8601 timestamp; for a withdrawn request the time it was withdrawn.'),
+  "decisionNote": zod.string().nullable(),
+  "before": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day before the correction; null while undecided or when it had no row.'),
+  "after": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day after the correction; null until applied.'),
+  "createdAt": zod.string()
+}).and(zod.object({
+  "returnedLeave": zod.union([zod.object({
+  "type": zod.string().describe('CASUAL, SICK, EARNED or UNPAID.'),
+  "date": zod.string(),
+  "daysReturned": zod.number().describe('Days that go back to the balance, never more than it shows as used (0 for unpaid leave, or when there is no balance for that year).')
+}),zod.null()]).describe('Set when the correction took a day out of approved leave. Null after a rejection.'),
+  "overtimeReview": zod.string().nullable().describe('NEEDED (approved overtime changed and needs a new review), REMOVED, or null when no approved overtime was touched.')
+}))
+
+
+/**
+ * Needs attendance.record. 409 when it is already decided or withdrawn.
+ * @summary Take back your own pending correction request
+ */
+export const WithdrawAttendanceCorrectionParams = zod.object({
+  "id": zod.string()
+})
+
+export const WithdrawAttendanceCorrectionResponse = zod.object({
+  "id": zod.string(),
+  "userId": zod.string(),
+  "date": zod.string(),
+  "requestedCheckInAt": zod.string().nullable(),
+  "requestedCheckOutAt": zod.string().nullable(),
+  "requestedStatus": zod.string().nullable(),
+  "reason": zod.string(),
+  "requestedBy": zod.string().nullable(),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or WITHDRAWN.'),
+  "decidedBy": zod.string().nullable().describe('Null for a withdrawn request.'),
+  "decidedAt": zod.string().nullable().describe('ISO 8601 timestamp; for a withdrawn request the time it was withdrawn.'),
+  "decisionNote": zod.string().nullable(),
+  "before": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day before the correction; null while undecided or when it had no row.'),
+  "after": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day after the correction; null until applied.'),
+  "createdAt": zod.string()
+})
+
+
+/**
+ * @summary Reject a correction request (never your own)
+ */
+export const RejectAttendanceCorrectionParams = zod.object({
+  "id": zod.string()
+})
+
+export const RejectAttendanceCorrectionBody = zod.object({
+  "note": zod.string().optional()
+})
+
+export const RejectAttendanceCorrectionResponse = zod.object({
+  "id": zod.string(),
+  "userId": zod.string(),
+  "date": zod.string(),
+  "requestedCheckInAt": zod.string().nullable(),
+  "requestedCheckOutAt": zod.string().nullable(),
+  "requestedStatus": zod.string().nullable(),
+  "reason": zod.string(),
+  "requestedBy": zod.string().nullable(),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or WITHDRAWN.'),
+  "decidedBy": zod.string().nullable().describe('Null for a withdrawn request.'),
+  "decidedAt": zod.string().nullable().describe('ISO 8601 timestamp; for a withdrawn request the time it was withdrawn.'),
+  "decisionNote": zod.string().nullable(),
+  "before": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day before the correction; null while undecided or when it had no row.'),
+  "after": zod.union([zod.object({
+  "status": zod.string(),
+  "checkInAt": zod.string().nullable(),
+  "checkOutAt": zod.string().nullable(),
+  "isLate": zod.boolean(),
+  "overtimeMin": zod.number(),
+  "overtimeStatus": zod.string().nullable()
+}),zod.null()]).describe('The day after the correction; null until applied.'),
+  "createdAt": zod.string()
+}).and(zod.object({
+  "returnedLeave": zod.union([zod.object({
+  "type": zod.string().describe('CASUAL, SICK, EARNED or UNPAID.'),
+  "date": zod.string(),
+  "daysReturned": zod.number().describe('Days that go back to the balance, never more than it shows as used (0 for unpaid leave, or when there is no balance for that year).')
+}),zod.null()]).describe('Set when the correction took a day out of approved leave. Null after a rejection.'),
+  "overtimeReview": zod.string().nullable().describe('NEEDED (approved overtime changed and needs a new review), REMOVED, or null when no approved overtime was touched.')
+}))
+
+
+/**
  * @summary List leave requests
  */
 export const ListLeaveRequestsQueryParams = zod.object({
@@ -5232,7 +5621,7 @@ export const ListLeaveRequestsResponseItem = zod.object({
   "startDate": zod.string(),
   "endDate": zod.string(),
   "reason": zod.string().nullish(),
-  "status": zod.string().describe('PENDING, APPROVED or REJECTED.'),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or CANCELLED.'),
   "reviewedBy": zod.string().nullish(),
   "rejectReason": zod.string().nullish(),
   "reviewedAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
@@ -5292,7 +5681,7 @@ export const ApproveLeaveRequestResponse = zod.object({
   "startDate": zod.string(),
   "endDate": zod.string(),
   "reason": zod.string().nullish(),
-  "status": zod.string().describe('PENDING, APPROVED or REJECTED.'),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or CANCELLED.'),
   "reviewedBy": zod.string().nullish(),
   "rejectReason": zod.string().nullish(),
   "reviewedAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
@@ -5321,13 +5710,123 @@ export const RejectLeaveRequestResponse = zod.object({
   "startDate": zod.string(),
   "endDate": zod.string(),
   "reason": zod.string().nullish(),
-  "status": zod.string().describe('PENDING, APPROVED or REJECTED.'),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or CANCELLED.'),
   "reviewedBy": zod.string().nullish(),
   "rejectReason": zod.string().nullish(),
   "reviewedAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
   "daysCharged": zod.number().nullish(),
   "createdAt": zod.string().nullish()
 })
+
+
+/**
+ * @summary Withdraw your own pending leave request
+ */
+export const WithdrawLeaveRequestParams = zod.object({
+  "id": zod.string()
+})
+
+export const WithdrawLeaveRequestResponse = zod.object({
+  "id": zod.string(),
+  "userId": zod.string(),
+  "userName": zod.string().nullish(),
+  "type": zod.string().describe('CASUAL, SICK, EARNED or UNPAID.'),
+  "startDate": zod.string(),
+  "endDate": zod.string(),
+  "reason": zod.string().nullish(),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or CANCELLED.'),
+  "reviewedBy": zod.string().nullish(),
+  "rejectReason": zod.string().nullish(),
+  "reviewedAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "daysCharged": zod.number().nullish(),
+  "createdAt": zod.string().nullish()
+})
+
+
+/**
+ * Changes nothing. When the leave cannot be changed, 409 LEAVE_NOT_APPROVED, LEAVE_OVER, PAYROLL_FINALIZED, LEAVE_BALANCE_MISSING (days are due back but there is no leave balance for that year) or LEAVE_CHANGED (the leave now starts after lastDay, for example because the person checked in, or it is only one day long and can only be cancelled; load it again).
+ * @summary What cancelling approved leave, or cutting it after lastDay, gives back
+ */
+export const GetUnusedLeaveDaysParams = zod.object({
+  "id": zod.string()
+})
+
+export const GetUnusedLeaveDaysQueryParams = zod.object({
+  "lastDay": zod.coerce.string().optional()
+})
+
+export const GetUnusedLeaveDaysResponse = zod.object({
+  "from": zod.string().describe('The first day that stops being leave.'),
+  "days": zod.number().describe('Leave days that stop being leave. 0 with whole true is leave without a leave day in it; it can still be cancelled.'),
+  "daysReturned": zod.number().describe('Days that go back to the balance (0 for unpaid leave).'),
+  "whole": zod.boolean().describe('Nothing of the leave remains.'),
+  "includesToday": zod.boolean().describe('Today stops being leave too, so it counts as absent unless the person checks in. False when today is a holiday or a weekly day off.')
+})
+
+
+/**
+ * 409 LEAVE_NOT_APPROVED, LEAVE_OVER, NO_UNUSED_LEAVE, PAYROLL_FINALIZED or LEAVE_BALANCE_MISSING (no leave balance for that year).
+ * @summary Cancel the unused days of approved leave
+ */
+export const CancelLeaveParams = zod.object({
+  "id": zod.string()
+})
+
+export const CancelLeaveBody = zod.object({
+  "reason": zod.string().optional()
+})
+
+export const CancelLeaveResponse = zod.object({
+  "id": zod.string(),
+  "userId": zod.string(),
+  "userName": zod.string().nullish(),
+  "type": zod.string().describe('CASUAL, SICK, EARNED or UNPAID.'),
+  "startDate": zod.string(),
+  "endDate": zod.string(),
+  "reason": zod.string().nullish(),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or CANCELLED.'),
+  "reviewedBy": zod.string().nullish(),
+  "rejectReason": zod.string().nullish(),
+  "reviewedAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "daysCharged": zod.number().nullish(),
+  "createdAt": zod.string().nullish()
+}).and(zod.object({
+  "days": zod.number().describe('Leave days that stopped being leave.'),
+  "daysReturned": zod.number().describe('Days that went back to the balance.')
+}))
+
+
+/**
+ * 409 LEAVE_NOT_APPROVED, LEAVE_OVER, NO_UNUSED_LEAVE, PAYROLL_FINALIZED, LEAVE_BALANCE_MISSING (no leave balance for that year) or LEAVE_CHANGED (the leave now starts after lastDay, for example because the person checked in, or it is only one day long and can only be cancelled; load it again).
+ * @summary End approved leave earlier; lastDay is the new last day
+ */
+export const CutLeaveShortParams = zod.object({
+  "id": zod.string()
+})
+
+export const CutLeaveShortBody = zod.object({
+  "lastDay": zod.string().describe('YYYY-MM-DD'),
+  "reason": zod.string().optional()
+})
+
+export const CutLeaveShortResponse = zod.object({
+  "id": zod.string(),
+  "userId": zod.string(),
+  "userName": zod.string().nullish(),
+  "type": zod.string().describe('CASUAL, SICK, EARNED or UNPAID.'),
+  "startDate": zod.string(),
+  "endDate": zod.string(),
+  "reason": zod.string().nullish(),
+  "status": zod.string().describe('PENDING, APPROVED, REJECTED or CANCELLED.'),
+  "reviewedBy": zod.string().nullish(),
+  "rejectReason": zod.string().nullish(),
+  "reviewedAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "daysCharged": zod.number().nullish(),
+  "createdAt": zod.string().nullish()
+}).and(zod.object({
+  "days": zod.number().describe('Leave days that stopped being leave.'),
+  "daysReturned": zod.number().describe('Days that went back to the balance.')
+}))
 
 
 /**
@@ -5338,6 +5837,10 @@ export const GetPayrollSummaryQueryParams = zod.object({
   "month": zod.coerce.string().optional().describe('YYYY-MM; defaults to the current IST month.')
 })
 
+export const getPayrollSummaryResponsePendingCorrectionsMin = 0;
+
+
+
 export const GetPayrollSummaryResponse = zod.object({
   "canManage": zod.boolean().optional(),
   "month": zod.string(),
@@ -5347,6 +5850,7 @@ export const GetPayrollSummaryResponse = zod.object({
   "workingDaysInMonth": zod.number().optional(),
   "totalDaysInMonth": zod.number().optional(),
   "employeeCount": zod.number().optional(),
+  "pendingCorrections": zod.number().min(getPayrollSummaryResponsePendingCorrectionsMin).optional().describe('Undecided attendance corrections dated in the month. Sent to payroll managers only.'),
   "totalOutflow": zod.number().optional(),
   "totalGrossPayout": zod.number().optional(),
   "totalLopAmount": zod.number().optional(),
@@ -5518,6 +6022,53 @@ export const ReopenPayrollRunResponse = zod.object({
   "reopenedBy": zod.string().nullish(),
   "reopenedAt": zod.string().nullish().describe('ISO 8601 timestamp.')
 }),zod.null()]).optional()
+})
+
+
+/**
+ * Payroll managers only. The bank account number is masked to its last four characters.
+ * @summary Salary, bank account, IFSC and PAN of an employee
+ */
+export const GetPayDetailsParams = zod.object({
+  "userId": zod.string()
+})
+
+export const GetPayDetailsResponse = zod.object({
+  "userId": zod.string(),
+  "name": zod.string(),
+  "monthlySalary": zod.number().describe('0 when no salary is recorded.'),
+  "bankAccountNo": zod.string().nullable().describe('Masked, last four characters only.'),
+  "bankIfsc": zod.string().nullable().describe('11-character IFSC.'),
+  "panNumber": zod.string().nullable().describe('10-character PAN.'),
+  "canEditSalary": zod.boolean().describe('True only for a Super Admin.'),
+  "canEditBank": zod.boolean().describe('Whether you may change the bank account, IFSC and PAN. False on another account with a manager-level role or admin access unless you are Super Admin.')
+})
+
+
+/**
+ * Payroll managers only. Absent fields stay unchanged, null or an empty string clears one. Only a Super Admin may change a salary (403 SALARY_SUPER_ADMIN_ONLY) or anything on an account with a manager-level role or admin access other than your own (403 PROTECTED_ACCOUNT). Finalized months do not change.
+ * @summary Set an employee's pay details
+ */
+export const UpdatePayDetailsParams = zod.object({
+  "userId": zod.string()
+})
+
+export const UpdatePayDetailsBody = zod.object({
+  "monthlySalary": zod.number().nullish().describe('Zero or more. Null clears it (stored as 0).'),
+  "bankAccountNo": zod.string().nullish().describe('6 to 34 letters and digits, never the masked value.'),
+  "bankIfsc": zod.string().nullish().describe('11-character IFSC.'),
+  "panNumber": zod.string().nullish().describe('10-character PAN.')
+})
+
+export const UpdatePayDetailsResponse = zod.object({
+  "userId": zod.string(),
+  "name": zod.string(),
+  "monthlySalary": zod.number().describe('0 when no salary is recorded.'),
+  "bankAccountNo": zod.string().nullable().describe('Masked, last four characters only.'),
+  "bankIfsc": zod.string().nullable().describe('11-character IFSC.'),
+  "panNumber": zod.string().nullable().describe('10-character PAN.'),
+  "canEditSalary": zod.boolean().describe('True only for a Super Admin.'),
+  "canEditBank": zod.boolean().describe('Whether you may change the bank account, IFSC and PAN. False on another account with a manager-level role or admin access unless you are Super Admin.')
 })
 
 
@@ -6135,10 +6686,12 @@ export const BatchUploadContentPostsBody = zod.object({
 /**
  * Also mounted at /content. Managers and admins only. Only posts that are IN_REVIEW are approved (status becomes ADMIN_APPROVED); every other id is returned in `skipped`.
 Answers 409 INVALID_TRANSITION (details: skipped, allowedFrom) when none of the ids qualifies.
+With `versions` in the body, a post that has another version by now is not approved and is returned in `skipped` and `changed`; 409 VERSION_CONFLICT (details: skipped, changed) when nothing was approved for that reason.
  * @summary Approve several posts in one call
  */
 export const BatchApproveContentPostsBody = zod.object({
-  "ids": zod.array(zod.string()).describe('1 to 200 content post ids (UUIDs).')
+  "ids": zod.array(zod.string()).describe('1 to 200 content post ids (UUIDs).'),
+  "versions": zod.record(zod.string(), zod.number()).optional().describe('The version of each post the approver looked at, by post id. A post left out is not checked.')
 })
 
 export const BatchApproveContentPostsResponse = zod.object({
@@ -6182,9 +6735,31 @@ export const BatchApproveContentPostsResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')).describe('The approved posts.'),
-  "skipped": zod.array(zod.string()).describe('Ids that were not approved because the post is not IN_REVIEW (or does not exist).')
+  "skipped": zod.array(zod.string()).describe('Ids that were not approved because the post is not IN_REVIEW, does not exist or changed.'),
+  "changed": zod.array(zod.string()).describe('The skipped ids whose post has another version than the one sent.')
 })
 
 
@@ -6332,6 +6907,7 @@ export const DeleteCalendarShareParams = zod.object({
 /**
  * Also mounted at /content. Needs content.edit, and the caller must be a manager or on the post's pipeline (current owner, assignee, ideation, videographer, editor or approver), otherwise 403.
 Actions: TO_SHOOTING (status SHOOTING, brief to the videographer), TO_PRODUCTION (status PRODUCTION, raw footage to the editor), TO_IN_REVIEW (status IN_REVIEW, adds an asset version when assetsLink or mediaFiles is given), ROUTE_REVISION (sends back to the editor, videographer or strategist and adds a timestamped revision comment). The linked task is kept in step.
+409 INVALID_TRANSITION when the action may not start from the post's stage: an approved, scheduled or SCHEDULING post can only be sent back with ROUTE_REVISION, a published one not at all.
  * @summary Move a post to its next production stage
  */
 export const HandoffContentPostParams = zod.object({
@@ -6431,7 +7007,28 @@ export const HandoffContentPostResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 })
 
@@ -6464,11 +7061,15 @@ export const PinContentCommentBody = zod.object({
 
 
 /**
- * Also mounted at /content. Managers and admins only. Only a post that is IN_REVIEW can be approved: it stays IN_REVIEW with internalApprovalStatus APPROVED and approvalStatus PENDING (waiting for the client). Any other status answers 409 INVALID_TRANSITION.
+ * Also mounted at /content. Managers and admins only. Only a post that is IN_REVIEW can be approved: it stays IN_REVIEW with internalApprovalStatus APPROVED and approvalStatus PENDING (waiting for the client). Any other status answers 409 INVALID_TRANSITION. A post that already has this approval is returned unchanged, unless the client has rejected it or asked for changes (approvalStatus REJECTED or NEEDS_CHANGES): then the approval is recorded anew, the rejection note is cleared and the client is asked again. 409 VERSION_CONFLICT when `version` is not the current one.
  * @summary Manager approval before the client sees the post
  */
 export const InternalApproveContentPostParams = zod.object({
   "id": zod.string()
+})
+
+export const InternalApproveContentPostBody = zod.object({
+  "version": zod.number().optional().describe('The version of the post the approver looked at. Without it there is no check.')
 })
 
 export const InternalApproveContentPostResponse = zod.object({
@@ -6511,17 +7112,42 @@ export const InternalApproveContentPostResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 })
 
 
 /**
- * Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED and both approval statuses to APPROVED, clears any rejection note, and notifies admins and managers. Not stage-gated.
+ * Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED and both approval statuses to APPROVED, clears any rejection note, and notifies admins and managers. The post must be IN_REVIEW (409 INVALID_TRANSITION) and still have the `version` in the body, when sent (409 VERSION_CONFLICT).
  * @summary Record client approval (final approved state)
  */
 export const ClientApproveContentPostParams = zod.object({
   "id": zod.string()
+})
+
+export const ClientApproveContentPostBody = zod.object({
+  "version": zod.number().optional().describe('The version of the post the approver looked at. Without it there is no check.')
 })
 
 export const ClientApproveContentPostResponse = zod.object({
@@ -6564,17 +7190,42 @@ export const ClientApproveContentPostResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 })
 
 
 /**
- * Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED with approvalStatus and internalApprovalStatus APPROVED. Not stage-gated. Returns the post row itself.
+ * Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED with approvalStatus and internalApprovalStatus APPROVED. The post must be IN_REVIEW (409 INVALID_TRANSITION) and still have the `version` in the body, when sent (409 VERSION_CONFLICT). Returns the post row itself.
  * @summary Approve a post (manager shortcut)
  */
 export const ApproveContentPostParams = zod.object({
   "id": zod.string()
+})
+
+export const ApproveContentPostBody = zod.object({
+  "version": zod.number().optional().describe('The version of the post the approver looked at. Without it there is no check.')
 })
 
 export const ApproveContentPostResponse = zod.object({
@@ -6615,12 +7266,33 @@ export const ApproveContentPostResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 
 
 /**
- * Also mounted at /content. Managers and admins only. Sets approvalStatus and internalApprovalStatus to REJECTED and stores the note as rejectionNote. Does not change status. Returns the post row.
+ * Also mounted at /content. Managers and admins only. Sets approvalStatus and internalApprovalStatus to REJECTED and stores the note as rejectionNote. The post must be IN_REVIEW (409 otherwise); it goes back to PRODUCTION and its task to IN_PROGRESS. 409 VERSION_CONFLICT when `version` is not the current one. Returns the post row.
  * @summary Reject a post
  */
 export const RejectContentPostParams = zod.object({
@@ -6628,7 +7300,8 @@ export const RejectContentPostParams = zod.object({
 })
 
 export const RejectContentPostBody = zod.object({
-  "note": zod.string().nullish().describe('Stored as the post\'s rejectionNote.')
+  "note": zod.string().nullish().describe('Stored as the post\'s rejectionNote. At most 2000 characters.'),
+  "version": zod.number().optional().describe('The version of the post the approver looked at. Without it there is no check.')
 })
 
 export const RejectContentPostResponse = zod.object({
@@ -6669,7 +7342,28 @@ export const RejectContentPostResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 
 
@@ -6732,7 +7426,7 @@ export const CreateContentVersionBody = zod.object({
   "thumbnailUrl": zod.string().optional(),
   "sourceFileUrl": zod.string().optional(),
   "note": zod.string().optional()
-})
+}).describe('The three URLs must be http(s) links or uploaded files (400 otherwise).')
 
 
 /**
@@ -6753,7 +7447,7 @@ export const CreateContentVersionCommentBody = zod.object({
 
 
 /**
- * Also mounted at /content. Needs content.edit, publishing.publish or publishing.manage. Sets finalUploadStatus UPLOADED, stores the file details, points assetsLink at finalStorageLocation and bumps the post's version counter. All four body fields are required (400 lists the missing ones).
+ * Also mounted at /content. Needs content.edit, publishing.publish or publishing.manage. Sets finalUploadStatus UPLOADED, stores the file details and bumps the post's version counter. The post must be approved and not published yet (409 otherwise). A file that differs from the approved creative replaces it, returns the post to IN_REVIEW and keeps the previous creative in assetVersions. All four body fields are required (400 lists the missing ones).
  * @summary Record the final deliverable file
  */
 export const FinalUploadContentPostParams = zod.object({
@@ -6764,7 +7458,7 @@ export const FinalUploadContentPostBody = zod.object({
   "finalFileName": zod.string(),
   "finalFileType": zod.string(),
   "finalFileVersion": zod.string(),
-  "finalStorageLocation": zod.string().describe('Where the file is stored (link or path). Also becomes the post\'s assetsLink.')
+  "finalStorageLocation": zod.string().describe('An http(s) link, an uploaded file path or one of the post\'s own files (400 otherwise). A different file also becomes the post\'s assetsLink.')
 })
 
 export const FinalUploadContentPostResponse = zod.object({
@@ -6805,13 +7499,35 @@ export const FinalUploadContentPostResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 
 
 /**
- * Also mounted at /content. Needs publishing.publish, publishing.manage or content.edit. The final asset must already be uploaded (400 otherwise) and the body must carry publication evidence: publishedPlatform, publishedAccount, publishedUrl or platformPostId, and publicationProofUrl.
+ * Also mounted at /content. Needs publishing.publish, publishing.manage or content.edit. The final asset must already be uploaded (400 otherwise) and the body must carry publication evidence: publishedPlatform, publishedAccount, publishedUrl or platformPostId, and publicationProofUrl. 400 VALIDATION_ERROR when publishedAt is not a date in the years 2000 to 9999.
 Sets status PUBLISHED, publishingStatus PUBLISHED and verificationStatus EMPLOYEE_REPORTED.
+The post must be ADMIN_APPROVED, SCHEDULED or SCHEDULING with manager and client approval (409 otherwise). On a published post that is not verified yet, the call only corrects the evidence.
  * @summary Mark a post as published, with evidence
  */
 export const PublishContentPostParams = zod.object({
@@ -6821,9 +7537,9 @@ export const PublishContentPostParams = zod.object({
 export const PublishContentPostBody = zod.object({
   "publishedPlatform": zod.string(),
   "publishedAccount": zod.string(),
-  "publishedUrl": zod.string().optional().describe('Required unless platformPostId is given.'),
+  "publishedUrl": zod.string().optional().describe('Required unless platformPostId is given. An http(s) link or uploaded file.'),
   "platformPostId": zod.string().optional().describe('Required unless publishedUrl is given.'),
-  "publicationProofUrl": zod.string().describe('Screenshot or other evidence link.'),
+  "publicationProofUrl": zod.string().describe('Screenshot or other evidence. An http(s) link or uploaded file.'),
   "publishedAt": zod.string().optional().describe('ISO 8601 timestamp. Defaults to now.')
 })
 
@@ -6865,13 +7581,34 @@ export const PublishContentPostResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 
 
 /**
  * Also mounted at /content. Needs publishing.manage or approvals.approve. The post must be published with a live URL or platform post id (400 otherwise). Four-eyes rule: whoever reported the publication cannot verify it (403), except a SUPER_ADMIN.
-Sets verificationStatus SYSTEM_VERIFIED and status COMPLETED.
+Sets verificationStatus SYSTEM_VERIFIED and status COMPLETED. A post that is already verified is refused with 409.
  * @summary Verify a reported publication
  */
 export const VerifyContentPublicationParams = zod.object({
@@ -6916,7 +7653,28 @@ export const VerifyContentPublicationResponse = zod.object({
   "clientName": zod.string().nullish(),
   "assigneeName": zod.string().nullish(),
   "createdAt": zod.string().optional(),
-  "clientApprovalStatus": zod.number().optional()
+  "clientApprovalStatus": zod.string().nullish(),
+  "clientApprovedBy": zod.string().nullish(),
+  "clientApprovedAt": zod.string().nullish(),
+  "finalUploadStatus": zod.string().nullish(),
+  "finalFileName": zod.string().nullish(),
+  "finalFileType": zod.string().nullish(),
+  "finalFileVersion": zod.string().nullish(),
+  "finalStorageLocation": zod.string().nullish(),
+  "finalUploadedBy": zod.string().nullish(),
+  "finalUploadedAt": zod.string().nullish(),
+  "publishingStatus": zod.string().nullish(),
+  "publishedPlatform": zod.string().nullish(),
+  "publishedAccount": zod.string().nullish(),
+  "publishedUrl": zod.string().nullish(),
+  "platformPostId": zod.string().nullish(),
+  "publicationProofUrl": zod.string().nullish(),
+  "publishedBy": zod.string().nullish(),
+  "publishedAt": zod.string().nullish(),
+  "verificationStatus": zod.string().nullish(),
+  "verifiedBy": zod.string().nullish(),
+  "verifiedAt": zod.string().nullish(),
+  "version": zod.number().optional().describe('Goes up with every change. Send it back with an edit or a decision.')
 }).describe('A content_posts row joined with the client; the table has many more columns than listed.')
 
 
@@ -6956,9 +7714,9 @@ export const CreateSocialAccountBody = zod.object({
 
 
 /**
- * Needs clients.edit and access to the client. Creates a content post for each listed platform (status SCHEDULED, contentType POST) sharing the same caption, title, schedule date and assets link. It does not publish anything to the platforms.
+ * Needs clients.edit and access to the client. Creates a content post for each listed platform (status IN_REVIEW, contentType POST) sharing the same caption, title, schedule date and assets link. The posts need approval before they can be scheduled. It does not publish anything to the platforms.
 scheduledAt must not be in the past. Platforms: INSTAGRAM, FACEBOOK, YOUTUBE, LINKEDIN, TWITTER, TIKTOK or PINTEREST.
- * @summary Create one scheduled post per platform
+ * @summary Create one post for review per platform
  */
 export const IgniteSocialPostsBody = zod.object({
   "clientId": zod.string(),
@@ -7009,7 +7767,7 @@ export const DeleteSocialAccountParams = zod.object({
 
 /**
  * No sign-in; the unguessable share token in the path is the credential. Also served at /public/content/{shareToken} and /public/content-calendar/{shareToken}.
-Returns the client's posts without internal production stages (SCRIPTING, SHOOTING, DESIGNING, PRODUCTION) and without internal fields. 410 when the link is revoked or expired. Errors use the short body {error: text}.
+Returns the client's posts without internal production stages (SCRIPTING, SHOOTING, DESIGNING, PRODUCTION), cancelled posts and internal fields. A post the client sent back stays in the list while the team reworks it, with status IN_REVIEW and approvalStatus REJECTED or NEEDS_CHANGES. 410 when the link is revoked or expired.
  * @summary Shared client content calendar
  */
 export const GetPublicCalendarParams = zod.object({
@@ -7040,18 +7798,24 @@ export const GetPublicCalendarResponse = zod.object({
   "ideation": zod.string().nullish(),
   "script": zod.string().nullish(),
   "rejectionNote": zod.string().nullish(),
-  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish()
+  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish(),
+  "version": zod.number().describe('Goes up with every change. Send it back with a decision.'),
+  "canReview": zod.boolean().describe('Whether the client may approve, reject or ask for changes now.')
 }).describe('Client-safe view of a content post; internal owners, stamps and scripts-in-progress are left out.'))
 })
 
 
 /**
- * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets the post to ADMIN_APPROVED / APPROVED and notifies the agency team. 409 when the post is still in an internal production stage; 410 when the link is revoked or expired.
+ * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets the post to ADMIN_APPROVED / APPROVED and notifies the agency team. 409 when the post is not up for client review, or with code VERSION_CONFLICT when it changed after the client opened it; 410 when the link is revoked or expired.
  * @summary Client approves a post
  */
 export const ApprovePublicCalendarPostParams = zod.object({
   "shareToken": zod.string(),
   "postId": zod.string()
+})
+
+export const ApprovePublicCalendarPostBody = zod.object({
+  "version": zod.number().optional().describe('The version of the post the client looked at. Without it there is no check.')
 })
 
 export const ApprovePublicCalendarPostResponse = zod.object({
@@ -7072,12 +7836,14 @@ export const ApprovePublicCalendarPostResponse = zod.object({
   "ideation": zod.string().nullish(),
   "script": zod.string().nullish(),
   "rejectionNote": zod.string().nullish(),
-  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish()
+  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish(),
+  "version": zod.number().describe('Goes up with every change. Send it back with a decision.'),
+  "canReview": zod.boolean().describe('Whether the client may approve, reject or ask for changes now.')
 }).describe('Client-safe view of a content post; internal owners, stamps and scripts-in-progress are left out.')
 
 
 /**
- * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus REJECTED and needsRevision, stores the reason (default "Rejected by client") and notifies the agency team. 409 when the post is still in an internal production stage; 410 when the link is revoked or expired.
+ * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus REJECTED and needsRevision, stores the reason (default "Rejected by client"), sends the post back to production and notifies the agency team. 409 when the post is not up for client review, or with code VERSION_CONFLICT when it changed after the client opened it; 410 when the link is revoked or expired.
  * @summary Client rejects a post
  */
 export const RejectPublicCalendarPostParams = zod.object({
@@ -7086,7 +7852,8 @@ export const RejectPublicCalendarPostParams = zod.object({
 })
 
 export const RejectPublicCalendarPostBody = zod.object({
-  "reason": zod.string().optional().describe('Up to 1000 characters. Defaults to \"Rejected by client\".')
+  "reason": zod.string().optional().describe('Up to 1000 characters. Defaults to \"Rejected by client\".'),
+  "version": zod.number().optional().describe('The version of the post the client looked at. Without it there is no check.')
 })
 
 export const RejectPublicCalendarPostResponse = zod.object({
@@ -7107,12 +7874,14 @@ export const RejectPublicCalendarPostResponse = zod.object({
   "ideation": zod.string().nullish(),
   "script": zod.string().nullish(),
   "rejectionNote": zod.string().nullish(),
-  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish()
+  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish(),
+  "version": zod.number().describe('Goes up with every change. Send it back with a decision.'),
+  "canReview": zod.boolean().describe('Whether the client may approve, reject or ask for changes now.')
 }).describe('Client-safe view of a content post; internal owners, stamps and scripts-in-progress are left out.')
 
 
 /**
- * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus NEEDS_CHANGES, adds a revision comment, reopens the linked task as URGENT and notifies the assignee and managers. 400 when attachmentUrl is not an http(s) URL; 409 when the post is still in an internal production stage; 410 when the link is revoked or expired.
+ * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus NEEDS_CHANGES, adds a revision comment, reopens the linked task as URGENT and notifies the assignee and managers. 400 when attachmentUrl is not an http(s) URL; 409 when the post is not up for client review, or with code VERSION_CONFLICT when it changed after the client opened it; 410 when the link is revoked or expired.
  * @summary Client requests changes on a post
  */
 export const RequestPublicCalendarChangesParams = zod.object({
@@ -7125,7 +7894,8 @@ export const RequestPublicCalendarChangesBody = zod.object({
   "category": zod.string().optional().describe('Up to 50 characters.'),
   "description": zod.string().optional().describe('Up to 2000 characters.'),
   "priority": zod.string().optional().describe('For example NORMAL, HIGH or URGENT (up to 20 characters, upper-cased). URGENT raises the notification priority.'),
-  "attachmentUrl": zod.string().optional().describe('Must be an http(s) URL.')
+  "attachmentUrl": zod.string().optional().describe('Must be an http(s) URL.'),
+  "version": zod.number().optional().describe('The version of the post the client looked at. Without it there is no check.')
 })
 
 export const RequestPublicCalendarChangesResponse = zod.object({
@@ -7146,7 +7916,9 @@ export const RequestPublicCalendarChangesResponse = zod.object({
   "ideation": zod.string().nullish(),
   "script": zod.string().nullish(),
   "rejectionNote": zod.string().nullish(),
-  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish()
+  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish(),
+  "version": zod.number().describe('Goes up with every change. Send it back with a decision.'),
+  "canReview": zod.boolean().describe('Whether the client may approve, reject or ask for changes now.')
 }).describe('Client-safe view of a content post; internal owners, stamps and scripts-in-progress are left out.')
 
 
@@ -7187,7 +7959,7 @@ export const PinPublicCalendarCommentBody = zod.object({
 
 /**
  * No sign-in; the client's portal token in the path is the credential. Also served at /public/client-portal/{token}.
-Returns the client's profile, client-safe posts, projects, milestones, proposals and invoices. 404 for an unknown token, 410 when the portal link has expired.
+Returns the client's profile, client-safe posts (the same ones as the shared calendar), projects, milestones, proposals and invoices. 404 for an unknown or turned-off token, 410 when the portal link has expired.
  * @summary Client portal overview
  */
 export const GetPublicClientPortalParams = zod.object({
@@ -7230,7 +8002,9 @@ export const GetPublicClientPortalResponse = zod.object({
   "ideation": zod.string().nullish(),
   "script": zod.string().nullish(),
   "rejectionNote": zod.string().nullish(),
-  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish()
+  "needsRevision": zod.union([zod.string(),zod.boolean()]).nullish(),
+  "version": zod.number().describe('Goes up with every change. Send it back with a decision.'),
+  "canReview": zod.boolean().describe('Whether the client may approve, reject or ask for changes now.')
 }).describe('Client-safe view of a content post; internal owners, stamps and scripts-in-progress are left out.')),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
@@ -9086,7 +9860,7 @@ export const CreateAttachmentBody = zod.object({
 
 
 /**
- * Multipart form with one file field named `file`; the record comes from the query (entityType and entityId, same values as GET /attachments). Needs attachments.upload plus access to the record. The record is checked before the file is stored, and if saving the attachment fails the stored file is removed again, so no orphan file is left behind. File type and size limits are those of POST /uploads. Returns the attachment (201).
+ * Multipart form with one file field named `file`; the record comes from the query (entityType and entityId, same values as GET /attachments). Needs attachments.upload plus access to the record. The record is checked before the file is stored, and if saving the attachment fails the stored file is removed again, so no orphan file is left behind. File type and size limits are those of POST /uploads. A damaged or cut-off upload answers 400 BAD_REQUEST. Returns the attachment (201).
  * @summary Upload a file and attach it to a record in one step
  */
 export const UploadAttachmentQueryParams = zod.object({
@@ -9109,7 +9883,7 @@ export const DeleteAttachmentParams = zod.object({
 
 
 /**
- * Multipart form with one file field named `file`. Needs attachments.upload. Allowed types: images (png, jpg, gif, webp), documents (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt), media (mp4, mov, webm, mp3, wav, m4a) and zip; anything else is 415. The stored name is random. Maximum size comes from MAX_FILE_SIZE (default 50 MB). Use the returned url as the `url` of an attachment.
+ * Multipart form with one file field named `file`. Needs attachments.upload. Allowed types: images (png, jpg, gif, webp), documents (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt), media (mp4, mov, webm, mp3, wav, m4a) and zip; anything else is 415. A damaged or cut-off upload answers 400 BAD_REQUEST. The stored name is random. Maximum size comes from MAX_FILE_SIZE (default 50 MB). Use the returned url as the `url` of an attachment.
  * @summary Upload a file
  */
 export const UploadFileBody = zod.object({
@@ -10933,7 +11707,7 @@ export const GetWorkloadSummaryResponse = zod.object({
 
 
 /**
- * Needs tasks.edit and a manager role. A reason of at most 1000 characters is required and is stored on the task; the new assignee is notified. 400 for a missing or invalid taskId, newAssigneeId or reason, or an inactive assignee; 404 for an unknown task.
+ * Needs tasks.edit and a manager role. A reason of at most 1000 characters is required and is stored on the task; the new assignee is notified. The linked content post gets the same assignee. 400 for a missing or invalid taskId, newAssigneeId or reason, or an inactive assignee; 404 for an unknown task.
  * @summary Reassign a task to another employee
  */
 export const ReassignWorkloadTaskBody = zod.object({

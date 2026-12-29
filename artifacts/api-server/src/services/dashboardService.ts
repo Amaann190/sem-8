@@ -11,24 +11,9 @@ import { isManagerRole } from "../middleware/auth";
 import { projectClientAlive, taskClientAlive } from "../lib/clientAlive";
 import { isTaskDone, isProjectCompleted, PROJECT_STALLED_STATUSES } from "../lib/statusConstants";
 import { addDays, istDate, monthIST, startOfDayIST, todayIST } from "../lib/ist";
+import { daysUntilDue, isInvoiceOverdue, isReceivableOverdue, readDueDate } from "../lib/receivables";
 
-// Due dates are calendar days, so they are compared as IST days: work due today is never overdue.
-
-/** Whole days from `today` (YYYY-MM-DD) to the IST day of a due date; negative once it has passed. */
-export function daysUntilDue(due: Date | string, today: string): number {
-  return Math.round((Date.parse(istDate(due)) - Date.parse(today)) / 86_400_000);
-}
-
-/** Issued tax invoice with money still unpaid and its due day behind us (or marked Overdue by hand). */
-export function isInvoiceOverdue(
-  invoice: { status: string | null; invoiceType?: string | null; dueDate: string | null; total?: unknown },
-  paid: number,
-  today: string = todayIST(),
-): boolean {
-  if (invoice.invoiceType === "PROFORMA" || ["DRAFT", "PAID", "CANCELLED"].includes(invoice.status ?? "")) return false;
-  if (toMoney(invoice.total) - paid <= 0) return false;
-  return invoice.status === "OVERDUE" || (!!invoice.dueDate && String(invoice.dueDate).slice(0, 10) < today);
-}
+export { daysUntilDue, isInvoiceOverdue };
 
 /** The next deadlines for a dashboard card: overdue ones never crowd out what is coming up. Input sorted by date. */
 export function pickDeadlines<T extends { overdue: boolean }>(items: T[], limit = 10): T[] {
@@ -231,9 +216,9 @@ export async function getDashboardStatsService(userId: string) {
       .from(leaveRequestsTable)
       .where(eq(leaveRequestsTable.userId, userId)) : [];
 
-    // Only leave that is still ahead (or running) is a date worth showing.
+    // Only leave that is still ahead (or running) and was not refused, withdrawn or cancelled is a date worth showing.
     for (const lv of myLeaves) {
-      if (lv.startDate && lv.status !== "REJECTED" && String(lv.endDate).slice(0, 10) >= today) {
+      if (lv.startDate && (lv.status === "PENDING" || lv.status === "APPROVED") && String(lv.endDate).slice(0, 10) >= today) {
         const startIso = toIso(lv.startDate);
         if (startIso) {
           upcomingDeadlines.push({
@@ -413,7 +398,7 @@ export async function getDashboardStatsService(userId: string) {
     SELECT p.invoice_id, p.payment_date, p.amount + COALESCE(p.tds_amount, 0) AS amount
     FROM payments p JOIN invoices i ON i.id = p.invoice_id
     WHERE p.deleted_at IS NULL AND p.status = 'SUCCESS' AND i.deleted_at IS NULL
-      AND i.status <> 'CANCELLED' AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'`);
+      AND COALESCE(i.status, '') NOT IN ('CANCELLED', 'DRAFT') AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'`);
   let monthlyRevenue = 0;
   let prevMonthRevenue = 0;
   let totalCollected = 0;
@@ -508,13 +493,17 @@ export async function getDashboardStatsService(userId: string) {
   }
 
   // Invoices breakdown
-  const isOverdue = (i: (typeof invoices)[number]) => isInvoiceOverdue(i, paidByInvoice.get(i.id) ?? 0, today);
+  // The same rule and date reader as the finance summary and the ageing view (lib/receivables.ts).
+  const isOverdue = (i: (typeof invoices)[number]) => i.invoiceType !== "PROFORMA" && isReceivableOverdue(
+    { status: i.status, dueDate: readDueDate(i.dueDate), total: toMoney(i.total), paid: paidByInvoice.get(i.id) ?? 0 }, today,
+  );
   const invoicesAnalytics = {
     total: invoices.length,
     draft: invoices.filter((i) => i.status === "DRAFT").length,
     // Overdue follows the due date and the unpaid balance, so those invoices are not counted as merely "sent".
     sent: invoices.filter((i) => (i.status === "SENT" || i.status === "VIEWED") && !isOverdue(i)).length,
-    paid: invoices.filter((i) => i.status === "PAID").length,
+    // Labelled Paid without enough recorded money and past its due date: counted as overdue, not as paid.
+    paid: invoices.filter((i) => i.status === "PAID" && !isOverdue(i)).length,
     overdue: invoices.filter(isOverdue).length,
     partiallyPaid: invoices.filter((i) => i.status === "PARTIALLY_PAID").length,
     cancelled: invoices.filter((i) => i.status === "CANCELLED").length,
@@ -626,19 +615,17 @@ export async function getDashboardStatsService(userId: string) {
 
     for (const i of invoices) {
       const unpaid = toMoney(i.total) - (paidByInvoice.get(i.id) ?? 0) > 0;
-      if (i.dueDate && unpaid && i.invoiceType !== "PROFORMA" && !["DRAFT", "PAID", "CANCELLED"].includes(i.status ?? "")) {
-        const d = new Date(i.dueDate);
-        if (!isNaN(d.getTime())) {
-          upcomingDeadlines.push({
-            id: `invoice-${i.id}`,
-            type: "invoice",
-            title: `Invoice #${i.number ?? i.id}`,
-            date: d.toISOString(),
-            status: i.status,
-            overdue: isOverdue(i),
-            extraInfo: `Amount: ₹${i.total ?? 0}`,
-          });
-        }
+      const dueDate = readDueDate(i.dueDate);
+      if (dueDate && unpaid && i.invoiceType !== "PROFORMA" && !["DRAFT", "PAID", "CANCELLED"].includes(i.status ?? "")) {
+        upcomingDeadlines.push({
+          id: `invoice-${i.id}`,
+          type: "invoice",
+          title: `Invoice #${i.number ?? i.id}`,
+          date: new Date(dueDate).toISOString(),
+          status: i.status,
+          overdue: isOverdue(i),
+          extraInfo: `Amount: ₹${i.total ?? 0}`,
+        });
       }
     }
 

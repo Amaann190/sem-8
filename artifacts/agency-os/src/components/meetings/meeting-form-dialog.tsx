@@ -24,6 +24,7 @@ import {
   serializeEquipmentString,
 } from "./meeting-helpers";
 import { clickable } from "@/lib/a11y";
+import { valuesChanged } from "@/lib/unsaved-changes";
 
 const EMPTY_SHOOT_DETAILS: ShootDetails = {
   category: "",
@@ -109,6 +110,19 @@ export function MeetingFormDialog({
   const [customEquipment, setCustomEquipment] = useState<string[]>([]);
   const [equipmentNotes, setEquipmentNotes] = useState("");
   const [customEquipInput, setCustomEquipInput] = useState("");
+
+  // `equipment` inside the shoot details is only the text form of the three equipment values below it.
+  const formValues = {
+    title, description, startTime, endTime, meetingLink, location, clientId, projectId, status, meetingType,
+    selectedUserIds, shootDetails: { ...shootDetails, equipment: "" }, selectedEquipment, customEquipment, equipmentNotes, customEquipInput,
+  };
+  const [initialValues, setInitialValues] = useState(formValues);
+  // Remembers what the form was filled with, once the values set by the effect below have arrived.
+  const [seedCount, setSeedCount] = useState(0);
+  useEffect(() => {
+    setInitialValues(formValues);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedCount]);
 
   const updateEquipmentDetails = (
     nextSelected: string[],
@@ -208,6 +222,7 @@ export function MeetingFormDialog({
         equipment: serializeEquipmentString(standardList, [], ""),
       });
     }
+    setSeedCount((n) => n + 1);
   }, [modalMode, meetingToEdit, open, initialMeetingType]);
 
   const toggleUserSelection = (userId: string) => {
@@ -258,7 +273,7 @@ export function MeetingFormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} unsavedChanges={valuesChanged(initialValues, formValues)}>
       <DialogContent className="sm:max-w-2xl max-w-[calc(100%-2rem)] max-h-[88dvh] flex flex-col p-6 gap-0">
         <DialogHeader className="pb-3 border-b border-border/40 shrink-0">
           <DialogTitle className="flex items-center gap-2">

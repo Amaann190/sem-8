@@ -27,6 +27,7 @@ import { CompanyLogo } from "@/components/common/CompanyLogo";
 import { UserAccessManagement } from "@/components/UserAccessManagement";
 import { canManageModule } from "@/lib/permissions";
 import { CompanyDetailsForm } from "@/components/common/company-details-form";
+import { HolidaysCard } from "@/components/settings/holidays-card";
 import { CURRENCIES, currencyOptionLabel } from "@/lib/currencies";
 import { serverMessage } from "@/lib/server-error";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
@@ -428,6 +429,7 @@ export default function SettingsPage() {
                     </div>
                   </CardContent>
                 </Card>
+                <HolidaysCard />
               </TabsContent>
 
               {/* Branding Section */}

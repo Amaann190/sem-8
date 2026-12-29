@@ -170,7 +170,7 @@ describe("saving a content post", () => {
 
   it("records the linked task as completed, and reopened, for Daily Operations", async () => {
     const [task] = await db.insert(tasksTable).values({ title: "Produce it", status: "IN_PROGRESS" }).returning();
-    const post = await newPost({ status: "SCHEDULED", internalApprovalStatus: "APPROVED", linkedTaskId: task.id, scheduledAt: "2099-04-01" });
+    const post = await newPost({ status: "SCHEDULED", approvalStatus: "APPROVED", internalApprovalStatus: "APPROVED", linkedTaskId: task.id, scheduledAt: "2099-04-01" });
     const events = async () =>
       (await db.select().from(taskEventsTable).where(eq(taskEventsTable.taskId, task.id)).orderBy(taskEventsTable.occurredAt)).map((e) => e.eventType);
 

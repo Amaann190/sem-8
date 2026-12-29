@@ -9,7 +9,7 @@ import { format, addMonths, subMonths, getDaysInMonth, startOfMonth, getDay } fr
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { errorMessage } from "@/lib/api-fetch";
+import { ApiError, errorMessage } from "@/lib/api-fetch";
 import { currentMonthIST } from "@/lib/ist";
 import { PublicCalendarDialogs } from "@/components/calendar/public-calendar-dialogs";
 import {
@@ -61,7 +61,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
   const queryToken = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("token") : null;
   const shareToken = params?.shareToken || params?.token || queryToken || "";
   const confirmAction = useConfirm();
-  const { data, error, isLoading, reload, approve, requestChanges, reject, submitIdea } = usePublicCalendar(shareToken);
+  const { data, error, isLoading, reload, refreshPost, approve, requestChanges, reject, submitIdea } = usePublicCalendar(shareToken);
   const [currentMonth, setCurrentMonth] = useState<Date>(() => monthKeyToDate(currentMonthIST()));
 
   // Open on a month that has posts (once per loaded calendar) instead of an empty current month.
@@ -131,8 +131,23 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
   const postsByDay = groupByDay(data.posts ?? []);
   const unscheduled = unscheduledPosts(data.posts ?? []);
 
+  /** Says why a decision was refused. A 409 means the post on screen is out of date, so the current one is shown. */
+  const showDecisionError = async (err: unknown, postId: string, fallback: string) => {
+    toast.error(errorMessage(err, fallback));
+    if (!(err instanceof ApiError) || err.status !== 409) return;
+    // What the client typed stays in the form; only the form closes, so that they see the post.
+    setShowChangeModal(false);
+    setShowRejectModal(false);
+    try {
+      const latest = await refreshPost(postId);
+      setViewPost((current) => (current?.id === postId ? latest ?? null : current));
+    } catch {
+      toast.error("The new version could not be loaded. Please reload this page.");
+    }
+  };
+
   // Approval Handlers
-  const handleApprove = async (postId: string) => {
+  const handleApprove = async (post: PublicPost) => {
     if (isSubmittingApprove) return;
     const ok = await confirmAction({
       title: "Approve this content?",
@@ -143,11 +158,11 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
     if (!ok) return;
     setIsSubmittingApprove(true);
     try {
-      const updated = await approve(postId);
+      const updated = await approve(post);
       toast.success("Content approved successfully!");
-      setViewPost((current) => (current?.id === postId ? updated : current));
+      setViewPost((current) => (current?.id === post.id ? updated : current));
     } catch (err) {
-      toast.error(errorMessage(err, "Failed to approve content"));
+      await showDecisionError(err, post.id, "Failed to approve content");
     } finally {
       setIsSubmittingApprove(false);
     }
@@ -158,13 +173,13 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
     if (!viewPost || isSubmittingChange) return;
     setIsSubmittingChange(true);
     try {
-      const updated = await requestChanges(viewPost.id, changeForm);
+      const updated = await requestChanges(viewPost, changeForm);
       toast.success("Change request submitted to the agency team!");
       setViewPost(updated);
       setShowChangeModal(false);
       setChangeForm(EMPTY_CHANGE_FORM);
     } catch (err) {
-      toast.error(errorMessage(err, "Failed to submit change request"));
+      await showDecisionError(err, viewPost.id, "Failed to submit change request");
     } finally {
       setIsSubmittingChange(false);
     }
@@ -175,13 +190,13 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
     if (!viewPost || isSubmittingReject) return;
     setIsSubmittingReject(true);
     try {
-      const updated = await reject(viewPost.id, rejectReason);
+      const updated = await reject(viewPost, rejectReason);
       toast.success("Rejection recorded and agency notified.");
       setViewPost(updated);
       setShowRejectModal(false);
       setRejectReason("");
     } catch (err) {
-      toast.error(errorMessage(err, "Failed to record rejection"));
+      await showDecisionError(err, viewPost.id, "Failed to record rejection");
     } finally {
       setIsSubmittingReject(false);
     }

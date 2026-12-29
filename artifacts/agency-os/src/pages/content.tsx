@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -11,7 +11,7 @@ import { AlertTriangle } from "lucide-react";
 import { useAuth } from "@/App";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { canManageModule, isManagerOrAdminRole, isSuperAdminRole } from "@/lib/permissions";
-import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { ApiError, apiJson, errorMessage } from "@/lib/api-fetch";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ import { ContentPostDrawer } from "@/components/content/content-post-drawer";
 import { PCApprovalStudio } from "@/components/content/pc-approval-studio";
 import { changedPayload, draftFromPost, draftToPayload, mergeDraft } from "@/components/content/post-draft";
 import { copyText } from "@/components/content/clipboard";
-import { useAutoAssignMonth, useContentPostMutations, type PostPayload } from "@/components/content/use-content-api";
+import { storeInLists, useAutoAssignMonth, useContentPostMutations, type PostPayload } from "@/components/content/use-content-api";
 import { ContentHeader } from "@/components/content/page/content-header";
 import {
   ClientMonthTabs, ShareLinkChips, StatChips, StatusFilterChips, type StatChip,
@@ -45,6 +45,11 @@ import type {
 } from "@/components/content/page/types";
 
 const VIEW_STORAGE_KEY = "agencyos_content_view";
+
+/** The list row of a post, unless the copy at hand is newer (the list may still be loading after a change). */
+function newestOf(listed: PostRecord | undefined, post: PostRecord): PostRecord {
+  return listed && (listed.version ?? 0) >= (post.version ?? 0) ? listed : post;
+}
 
 export default function ContentPage() {
   const { user } = useAuth();
@@ -93,7 +98,16 @@ export default function ContentPage() {
   const [panel, setPanel] = useState<PanelState>({ mode: "closed" });
   const [draft, setDraft] = useState<PostDraft>(emptyDraft());
   // The server's values as last seen: whatever differs from them is the user's unsaved edit.
-  const [baseline, setBaseline] = useState<PostDraft>(emptyDraft());
+  const [baseline, setBaselineState] = useState<PostDraft>(emptyDraft());
+  const baselineNow = useRef(baseline); // for answers that arrive after a newer version was loaded
+  const setBaseline = (next: PostDraft) => {
+    baselineNow.current = next;
+    setBaselineState(next);
+  };
+  // What the drawer shows right now, for answers that arrive after it was closed or moved to another post.
+  const panelNow = useRef(panel);
+  panelNow.current = panel;
+  const panelSession = useRef(0);
   const [newComment, setNewComment] = useState("");
   const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -149,7 +163,7 @@ export default function ContentPage() {
 
   const shareClientName = clients.find((c) => c.id === shareClientId)?.companyName || "";
   const activeClient = clients.find((c) => c.id === activeClientId);
-  const activePost = panel.mode === "edit" ? (posts.find((p) => p.id === panel.post.id) ?? panel.post) : null;
+  const activePost = panel.mode === "edit" ? newestOf(posts.find((p) => p.id === panel.post.id), panel.post) : null;
 
   // ─── mutations ───────────────────────────────────────────────────────────────────────────────
   const { create, update, remove } = useContentPostMutations();
@@ -175,7 +189,8 @@ export default function ContentPage() {
   useEffect(() => {
     if (!activePost) return;
     const fresh = draftFromPost(activePost);
-    setDraft((d) => mergeDraft(d, baseline, fresh));
+    const before = baselineNow.current;
+    setDraft((d) => mergeDraft(d, before, fresh));
     setBaseline(fresh);
   }, [activePost]);
 
@@ -237,16 +252,31 @@ export default function ContentPage() {
     setDraft(blank);
     setBaseline(blank);
     setNewComment("");
+    panelSession.current += 1;
     setPanel({ mode: "create", defaultDate });
   }
 
   function openEdit(post: PostRecord) {
-    const freshPost = posts.find((p) => p.id === post.id) || post;
+    const freshPost = newestOf(posts.find((p) => p.id === post.id), post);
     const opened = draftFromPost(freshPost);
     setDraft(opened);
     setBaseline(opened);
     setNewComment("");
+    panelSession.current += 1;
     setPanel({ mode: "edit", post: freshPost });
+  }
+
+  /** Loads the open post again after a 409. It may not be in the list on screen, which is all a refresh reloads. */
+  async function reloadPost(id: string) {
+    try {
+      const post = await apiJson<PostRecord>(`/api/content/${encodeURIComponent(id)}`);
+      storeInLists(qc, post);
+      // Writing to a list marks it as fresh, so ask for a reload again: the post may belong to another month now.
+      qc.invalidateQueries({ queryKey: getListContentPostsQueryKey() });
+      setPanel((p) => (p.mode === "edit" && p.post.id === id ? { mode: "edit", post: newestOf(p.post, post) } : p));
+    } catch {
+      // The message about the conflict is already on screen.
+    }
   }
 
   /** PATCH a post with one or two fields and toast the outcome; a failed write never shows a success toast. */
@@ -304,6 +334,7 @@ export default function ContentPage() {
   async function savePost(overridePayload?: Partial<PostDraft>): Promise<boolean> {
     const activeDraft = overridePayload ? { ...draft, ...overridePayload } : draft;
     const isCreate = panel.mode === "create";
+    const session = panelSession.current;
 
     if (activeDraft.scheduledAt && isPastDate(activeDraft.scheduledAt) && (isCreate || activeDraft.scheduledAt !== baseline.scheduledAt)) {
       toast.error("Post Date cannot be earlier than today's date. Please select today or a future date.");
@@ -331,14 +362,18 @@ export default function ContentPage() {
         return false;
       }
       toast.success("Post created");
-      setPanel({ mode: "closed" });
+      if (panelSession.current === session && panelNow.current.mode === "create") setPanel({ mode: "closed" });
       return true;
     }
 
     if (panel.mode !== "edit" || !activePost || update.isPending) return false;
     const changes = changedPayload(baseline, activeDraft);
     // Without manage rights only the deliverable link can be edited here.
-    const body: PostPayload = isManagerOrAdmin ? changes : "assetsLink" in changes ? { assetsLink: changes.assetsLink } : {};
+    const body: PostPayload = isManagerOrAdmin
+      ? changes
+      : "assetsLink" in changes
+        ? { assetsLink: changes.assetsLink, ...(changes.version !== undefined ? { version: changes.version } : {}) }
+        : {};
     if (Object.keys(body).length === 0) {
       toast.info("No changes to save");
       return false;
@@ -346,11 +381,21 @@ export default function ContentPage() {
     try {
       const row = await update.mutateAsync({ id: activePost.id, data: body });
       const saved = { ...activePost, ...row };
-      setPanel({ mode: "edit", post: saved });
-      setDraft(draftFromPost(saved));
-      setBaseline(draftFromPost(saved));
+      const open = panelNow.current;
+      // Somebody may have changed the post again and the list already shows it: this older answer must not replace that.
+      const overtaken = (baselineNow.current.version ?? 0) > (saved.version ?? 0);
+      if (open.mode === "edit" && open.post.id === saved.id && !overtaken) {
+        setPanel({ mode: "edit", post: saved });
+        // Not after the post was closed and opened again: that form follows the stored post by itself.
+        if (panelSession.current === session) {
+          const stored = draftFromPost(saved);
+          setDraft((d) => mergeDraft(d, draft, stored)); // what was typed while saving stays
+          setBaseline(stored);
+        }
+      }
     } catch (err) {
       toast.error(errorMessage(err, "Failed to save"));
+      if (err instanceof ApiError && err.status === 409) await reloadPost(activePost.id);
       return false;
     }
     toast.success("Post saved");
@@ -364,7 +409,7 @@ export default function ContentPage() {
       {
         onSuccess: () => {
           toast.success("Post deleted");
-          setPanel({ mode: "closed" });
+          setPanel((p) => (p.mode === "edit" && p.post.id === id ? { mode: "closed" } : p));
         },
         onError: (err) => toast.error(errorMessage(err, "Failed to delete post")),
       },
@@ -539,9 +584,14 @@ export default function ContentPage() {
         savePost={savePost}
         onDelete={deletePost}
         isDeleting={remove.isPending}
+        reloadPost={reloadPost}
         newComment={newComment}
         setNewComment={setNewComment}
-        isDirty={Object.keys(changedPayload(baseline, draft)).length > 0 || Boolean(newComment.trim())}
+        isDirty={
+          Object.keys(changedPayload(baseline, draft)).length > 0 ||
+          Boolean(newComment.trim()) ||
+          (panel.mode === "create" && draft.comments.length > 0) // sent with the new post, so lost when it is discarded
+        }
         canManage={isManagerOrAdmin}
       />
 

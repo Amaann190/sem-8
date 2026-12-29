@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import {
@@ -18,6 +18,7 @@ import { TaskDeliverablesUploader } from "../task-deliverables-uploader";
 import { useSubprojects } from "../use-task-data";
 import type { ProjectOption, TaskRow, TaskUser } from "../task-types";
 import { QuickAddSubprojectDialog } from "./quick-add-subproject-dialog";
+import { typedTextChanged, valuesChanged } from "@/lib/unsaved-changes";
 
 interface Props {
   /** "edit" = change an existing task; "modify" = change a request and approve it in the same save. */
@@ -63,18 +64,31 @@ export function TaskEditDialog({
   const [coAssignees, setCoAssignees] = useState<string[]>([]);
   const [deliverables, setDeliverables] = useState("");
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const chosen = { projectId, subprojectId, assigneeId, status, priority, coAssignees, deliverables };
+  const [initial, setInitial] = useState(chosen);
   const { data: subprojects = [] } = useSubprojects(projectId, open);
 
   // Load the form state when the dialog opens for a task (not on every refetch of the task list).
   useEffect(() => {
     if (!open || !task) return;
-    setCoAssignees(Array.isArray(task.coAssignees) ? task.coAssignees : []);
-    setProjectId(task.projectId || "none");
-    setSubprojectId(task.subprojectId || "none");
-    setAssigneeId(task.assigneeId || "unassigned");
-    setStatus(isCompletedTask(task.status) ? "DONE" : task.status || "TODO");
-    setPriority(task.priority || "MEDIUM");
-    setDeliverables(task.deliverables || "");
+    const seed: typeof chosen = {
+      projectId: task.projectId || "none",
+      subprojectId: task.subprojectId || "none",
+      assigneeId: task.assigneeId || "unassigned",
+      status: isCompletedTask(task.status) ? "DONE" : task.status || "TODO",
+      priority: task.priority || "MEDIUM",
+      coAssignees: Array.isArray(task.coAssignees) ? task.coAssignees : [],
+      deliverables: task.deliverables || "",
+    };
+    setInitial(seed);
+    setCoAssignees(seed.coAssignees);
+    setProjectId(seed.projectId);
+    setSubprojectId(seed.subprojectId);
+    setAssigneeId(seed.assigneeId);
+    setStatus(seed.status);
+    setPriority(seed.priority);
+    setDeliverables(seed.deliverables);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, task?.id]);
 
@@ -82,12 +96,17 @@ export function TaskEditDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog
+        open={open}
+        onOpenChange={onOpenChange}
+        unsavedChanges={() => valuesChanged(initial, chosen) || typedTextChanged(formRef.current)}
+      >
         <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{text.title}</DialogTitle>
           </DialogHeader>
           <form
+            ref={formRef}
             key={`${variant}-${task?.id ?? "empty"}`}
             onSubmit={(e) => {
               e.preventDefault();

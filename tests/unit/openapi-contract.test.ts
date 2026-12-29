@@ -245,3 +245,83 @@ describe("openapi.yaml contract", () => {
     expect(problems, problems.join("\n")).toEqual([]);
   });
 });
+
+/** The properties and required names of a schema, with its $ref and allOf followed. */
+function shapeOf(schema: any): { properties: Record<string, any>; required: string[] } {
+  if (!schema) return { properties: {}, required: [] };
+  if (schema.$ref) return shapeOf(resolvePointer(schema.$ref));
+  const parts = [schema, ...(schema.allOf ?? []).map(shapeOf)];
+  return {
+    properties: Object.assign({}, ...parts.map((p: any) => p.properties ?? {})),
+    required: parts.flatMap((p: any) => p.required ?? []),
+  };
+}
+
+describe("openapi.yaml describes the Phase 2 flows", () => {
+  const operation = (method: string, p: string) => {
+    const op = spec.paths[p]?.[method];
+    expect(op, `${method.toUpperCase()} ${p} is not in the spec`).toBeDefined();
+    return op;
+  };
+  const bodyOf = (method: string, p: string) => shapeOf(operation(method, p).requestBody?.content?.["application/json"]?.schema);
+  const answerOf = (method: string, p: string) => shapeOf(operation(method, p).responses["200"]?.content?.["application/json"]?.schema);
+
+  it("GET /attendance/today: leaveToday always says whether today is a working day", () => {
+    const variants: any[] = answerOf("get", "/attendance/today").properties.leaveToday?.anyOf ?? [];
+    expect(variants).toContainEqual({ type: "null" });
+    const leaveToday = shapeOf(variants.find((v) => v.$ref));
+    expect(leaveToday.properties.workingDay).toMatchObject({ type: "boolean" });
+    expect(leaveToday.required).toContain("workingDay");
+  });
+
+  it("POST /attendance/check-in answers with returnedLeave and can be refused with 400 and 409", () => {
+    const answer = answerOf("post", "/attendance/check-in");
+    expect(answer.required).toContain("returnedLeave");
+    const variants: any[] = answer.properties.returnedLeave?.anyOf ?? [];
+    expect(variants).toContainEqual({ type: "null" });
+    expect(shapeOf(variants.find((v) => v.$ref)).properties).toHaveProperty("daysReturned");
+    expect(Object.keys(operation("post", "/attendance/check-in").responses)).toEqual(expect.arrayContaining(["400", "409"]));
+  });
+
+  it.each([
+    ["patch", "/content-posts/{id}"],
+    ["post", "/content-posts/{id}/internal-approve"],
+    ["post", "/content-posts/{id}/client-approve"],
+    ["post", "/content-posts/{id}/approve"],
+    ["post", "/content-posts/{id}/reject"],
+    ["post", "/public/calendar/{shareToken}/approve/{postId}"],
+    ["post", "/public/calendar/{shareToken}/reject/{postId}"],
+    ["post", "/public/calendar/{shareToken}/request-changes/{postId}"],
+  ])("%s %s accepts the version that was opened, does not demand it, and declares 409", (method, p) => {
+    const body = bodyOf(method, p);
+    expect(body.properties.version).toMatchObject({ type: "integer" });
+    expect(body.required).not.toContain("version");
+    expect(Object.keys(operation(method, p).responses)).toContain("409");
+  });
+
+  it("GET /leaves/{id}/unused says whether today is one of the days", () => {
+    const answer = answerOf("get", "/leaves/{id}/unused");
+    expect(answer.properties.includesToday).toMatchObject({ type: "boolean" });
+    expect(answer.required).toContain("includesToday");
+  });
+
+  it.each([
+    ["get", "/payroll/{userId}/pay-details"],
+    ["patch", "/payroll/{userId}/pay-details"],
+    ["get", "/holidays/access"],
+    ["delete", "/clients/{id}/portal-token"],
+    ["get", "/invoices/ageing"],
+    ["get", "/attendance/corrections"],
+    ["post", "/attendance/corrections"],
+    ["post", "/attendance/corrections/direct"],
+    ["post", "/attendance/corrections/{id}/approve"],
+    ["post", "/attendance/corrections/{id}/reject"],
+    ["post", "/attendance/corrections/{id}/withdraw"],
+    ["post", "/leaves/{id}/withdraw"],
+    ["get", "/leaves/{id}/unused"],
+    ["post", "/leaves/{id}/cancel"],
+    ["post", "/leaves/{id}/cut-short"],
+  ])("has %s %s", (method, p) => {
+    operation(method, p);
+  });
+});

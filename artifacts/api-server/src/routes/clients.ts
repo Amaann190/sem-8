@@ -12,6 +12,7 @@ import {
   contentPostsTable,
   tasksTable,
   projectMilestonesTable,
+  auditLogsTable,
 } from "@workspace/db/schema";
 import { eq, ilike, or, and, inArray, desc, asc, sql, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
@@ -23,13 +24,17 @@ import { accessibleClientIds, assertClientAccess } from "../lib/clientAccess";
 import { escapeHtml, sendSandboxedHtml } from "../lib/htmlSafety";
 import { round2, toMoney } from "../lib/money";
 import { monthIST, todayIST } from "../lib/ist";
-import { daysUntilDue, isInvoiceOverdue } from "../services/dashboardService";
+import { daysUntilDue, isInvoiceOverdue, readDueDate } from "../lib/receivables";
 import { parseOptInPage, setTotalCount, countWhere, selectListFields } from "../lib/pagination";
 import { validateBody } from "../middleware/validate";
 import { CreateClientBody, UpdateClientBody } from "@workspace/api-zod";
 
 // Columns a client create/update must never accept from the request body.
-const PROTECTED_CLIENT_FIELDS = ["portalToken", "deletedAt", "deletedBy", "createdBy", "updatedBy", "createdAt", "updatedAt"] as const;
+// The portal link changes only through its own endpoints (audited), the contract dates only through close and revive.
+const PROTECTED_CLIENT_FIELDS = [
+  "portalToken", "portalTokenExpiresAt", "statusChangedAt", "closedAt", "revivedAt",
+  "deletedAt", "deletedBy", "createdBy", "updatedBy", "createdAt", "updatedAt",
+] as const;
 
 function sanitizeClient(body: any, isUpdate = false) {
   for (const key of PROTECTED_CLIENT_FIELDS) delete body[key];
@@ -60,7 +65,9 @@ type HealthInvoice = { status: string | null; invoiceType: string | null; dueDat
 
 // Only issued tax invoices with money still unpaid after their due day count against a client.
 function calcHealthScore(invoices: HealthInvoice[], today: string = todayIST()): string {
-  const issued = invoices.filter((i) => i.invoiceType !== "PROFORMA" && i.status !== "DRAFT" && i.status !== "CANCELLED");
+  const issued = invoices
+    .filter((i) => i.invoiceType !== "PROFORMA" && i.status !== "DRAFT" && i.status !== "CANCELLED")
+    .map((i) => ({ ...i, dueDate: readDueDate(i.dueDate) }));
   const overdue = issued.filter((i) => isInvoiceOverdue(i, toMoney(i.paid), today));
   if (overdue.length === 0) return "GREEN";
 
@@ -82,7 +89,7 @@ function canManageClientSection(req: any): boolean {
 }
 
 // The portal token is a credential: only users who manage clients ever see it.
-function withoutPortalToken<T extends Record<string, any>>(req: any, row: T): T {
+export function withoutPortalToken<T extends Record<string, any>>(req: any, row: T): T {
   if (canManageClientSection(req)) return row;
   const { portalToken: _t, portalTokenExpiresAt: _e, ...rest } = row;
   return rest as T;
@@ -225,11 +232,11 @@ router.patch("/:id", requirePermission("clients.edit"), validateBody(UpdateClien
 
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeClient(body, true);
-  const [row] = await db
-    .update(clientsTable)
-    .set(sanitized)
-    .where(and(eq(clientsTable.id, (req.params.id as string)), isNull(clientsTable.deletedAt)))
-    .returning();
+  const target = and(eq(clientsTable.id, (req.params.id as string)), isNull(clientsTable.deletedAt));
+  // Nothing left to change (only protected fields were sent): answer with the client as it is.
+  const [row] = Object.values(sanitized).some((v) => v !== undefined)
+    ? await db.update(clientsTable).set(sanitized).where(target).returning()
+    : await db.select().from(clientsTable).where(target);
   if (!row) throw createError("Not found", 404);
   return res.json(row);
 }));
@@ -291,6 +298,59 @@ router.post("/:id/recalculate-health", requirePermission("clients.edit"), asyncH
   return res.json({ health, client: updated });
 }));
 
+const PORTAL_LINK_REASONS = {
+  PORTAL_LINK_CREATED: "Client portal link created",
+  PORTAL_LINK_RENEWED: "Client portal link replaced with a new one",
+  PORTAL_LINK_REVOKED: "Client portal link turned off",
+} as const;
+
+/** Records a portal link change. The token itself is a credential and is never written to the audit log. */
+export async function auditPortalLink(
+  tx: Pick<typeof db, "select" | "insert">,
+  actorId: string,
+  client: { id: string; companyName: string },
+  action: keyof typeof PORTAL_LINK_REASONS,
+  expiresAt: Date | null,
+): Promise<void> {
+  const [actor] = await tx.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, actorId));
+  await tx.insert(auditLogsTable).values({
+    adminUserId: actorId,
+    adminUserName: actor?.name ?? null,
+    // audit_logs targets users: keep the required target id and name the client in the target name and details.
+    targetUserId: actorId,
+    targetUserName: `Client: ${client.companyName}`,
+    action,
+    reason: PORTAL_LINK_REASONS[action],
+    details: JSON.stringify({ clientId: client.id, expiresAt: expiresAt?.toISOString() ?? null }),
+  });
+}
+
+/**
+ * Sets or clears a client's portal link together with its audit row, because the link decides who outside the company
+ * can see the client's data.
+ */
+async function changePortalLink(actorId: string, clientId: string, link: { token: string; expiresAt: Date } | null): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [client] = await tx
+      .select({ companyName: clientsTable.companyName, portalToken: clientsTable.portalToken })
+      .from(clientsTable)
+      .where(and(eq(clientsTable.id, clientId), isNull(clientsTable.deletedAt)))
+      .for("update");
+    if (!client) return false;
+    const hadLink = Boolean(client.portalToken);
+    await tx
+      .update(clientsTable)
+      .set({ portalToken: link?.token ?? null, portalTokenExpiresAt: link?.expiresAt ?? null, updatedAt: new Date() })
+      .where(eq(clientsTable.id, clientId));
+    // Turning off a link that is already off changes nothing.
+    if (!link && !hadLink) return true;
+
+    const action = !link ? "PORTAL_LINK_REVOKED" : hadLink ? "PORTAL_LINK_RENEWED" : "PORTAL_LINK_CREATED";
+    await auditPortalLink(tx, actorId, { id: clientId, companyName: client.companyName }, action, link?.expiresAt ?? null);
+    return true;
+  });
+}
+
 // Rotate the public portal link: issues a fresh random token with a new expiry.
 router.post("/:id/portal-token/rotate", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
   if (!canManageClientSection(req)) {
@@ -301,13 +361,20 @@ router.post("/:id/portal-token/rotate", requirePermission("clients.edit"), async
   const ttlDays = Math.max(1, parseInt(process.env.PORTAL_TOKEN_TTL_DAYS || "90", 10) || 90);
   const portalToken = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "").slice(0, 8);
   const expiresAt = new Date(Date.now() + ttlDays * 86400000);
-  const [row] = await db
-    .update(clientsTable)
-    .set({ portalToken, portalTokenExpiresAt: expiresAt, updatedAt: new Date() })
-    .where(eq(clientsTable.id, clientId))
-    .returning({ id: clientsTable.id });
-  if (!row) throw createError("Client not found", 404);
+  const found = await changePortalLink((req as any).userId, clientId, { token: portalToken, expiresAt });
+  if (!found) throw createError("Client not found", 404);
   return res.json({ portalToken, expiresAt });
+}));
+
+// Turn the public portal link off. The old link then answers like any unknown one; a new link can be created later.
+router.delete("/:id/portal-token", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
+  if (!canManageClientSection(req)) {
+    throw createError("Forbidden: You cannot manage client portal links", 403);
+  }
+  const clientId = req.params.id as string;
+  if (!isValidUUID(clientId)) throw createError("Invalid client ID format", 400);
+  if (!(await changePortalLink((req as any).userId, clientId, null))) throw createError("Client not found", 404);
+  return res.status(204).send();
 }));
 
 // Close or pause contract without deleting or dismissing the client

@@ -33,12 +33,6 @@ export const STATUS_CONFIG: Record<string, { label: string; className: string }>
   CANCELLED: { label: "Cancelled", className: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" },
 };
 
-/** Statuses the post form may set (the server's PATCH enum; COMPLETED and CANCELLED are written by the server only). */
-export const STATUS_OPTIONS = [
-  "IDEA", "SCRIPTING", "SHOOTING", "DESIGNING", "PRODUCTION", "IN_REVIEW",
-  "ADMIN_APPROVED", "SCHEDULING", "SCHEDULED", "POSTED", "PUBLISHED",
-] as const;
-
 /** Never undefined: unknown or missing statuses fall back to IDEA, then to a raw-text label. */
 export function getStatusConfig(status: string | null | undefined): { label: string; className: string } {
   const key = String(status ?? "IDEA").toUpperCase();
@@ -117,6 +111,8 @@ export type PostRecord = {
   taskDueDate?: string | null;
   clientStatus?: string | null;
   clientCategory?: string | null;
+  /** Counts up with every change; a save sends it back so it cannot overwrite a change it has not seen. */
+  version?: number;
 };
 
 export function triggerFileDownload(url: string, filename?: string) {
@@ -163,6 +159,8 @@ export function emptyDraft(defaultDate?: string, clientId = "") {
     rejectionNote: "",
     customProperties: [] as { key: string; value: string }[],
     comments: [] as ContentComment[],
+    /** The stored version these values came from (none for a new post). */
+    version: undefined as number | undefined,
   };
 }
 

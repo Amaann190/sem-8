@@ -4,10 +4,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { FileText } from "lucide-react";
-import { STATUS_OPTIONS, getStatusConfig, FORMAT_OPTIONS, PLATFORM_OPTIONS, type PostDraft } from "../content-constants";
+import { getStatusConfig, FORMAT_OPTIONS, PLATFORM_OPTIONS, type PostDraft, type PostRecord } from "../content-constants";
+import { isLivePost, statusChoices } from "../post-moves";
 import type { ClientOption, DraftSetField } from "./types";
 
 interface Props {
@@ -16,13 +16,15 @@ interface Props {
   canManage: boolean;
   clients: ClientOption[] | undefined;
   clientsLoading: boolean;
+  /** The post as stored; null while a new one is written. */
+  post: PostRecord | null;
 }
 
-export function BasicInfoSection({ draft, setField, canManage, clients, clientsLoading }: Props) {
-  // Keep the post's current status selectable even when it is not one the form can set (e.g. COMPLETED).
-  const statusChoices: string[] = (STATUS_OPTIONS as readonly string[]).includes(draft.status)
-    ? [...STATUS_OPTIONS]
-    : [...STATUS_OPTIONS, draft.status];
+export function BasicInfoSection({ draft, setField, canManage, clients, clientsLoading, post }: Props) {
+  // Only the moves the server accepts from the stored status. Approving is done with the approval buttons.
+  const allowed = statusChoices(post && { ...post, scheduledAt: draft.scheduledAt });
+  const choices = allowed.includes(draft.status) ? allowed : [...allowed, draft.status];
+  const clientLocked = isLivePost(post?.status);
   return (
   <div className="bg-card border border-border rounded-xl p-4 space-y-4">
     <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
@@ -46,24 +48,13 @@ export function BasicInfoSection({ draft, setField, canManage, clients, clientsL
         <Select
           disabled={!canManage}
           value={draft.status}
-          onValueChange={(v: string) => {
-            if (["ADMIN_APPROVED", "SCHEDULED"].includes(v) && !canManage) {
-              toast.error("Content approval can only be done by a manager or administrator.");
-              return;
-            }
-            setField("status", v);
-          }}
+          onValueChange={(v: string) => setField("status", v)}
         >
           <SelectTrigger aria-label="Status" className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}><SelectValue /></SelectTrigger>
           <SelectContent>
-            {statusChoices.map((k) => {
-              if (k === "ADMIN_APPROVED" && !canManage) {
-                return null;
-              }
-              return (
-                <SelectItem key={k} value={k}>{getStatusConfig(k).label}</SelectItem>
-              );
-            })}
+            {choices.map((k) => (
+              <SelectItem key={k} value={k}>{getStatusConfig(k).label}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -104,11 +95,11 @@ export function BasicInfoSection({ draft, setField, canManage, clients, clientsL
       <div className="space-y-1.5">
         <Label className="text-xs font-semibold">Client</Label>
         <Select
-          disabled={!canManage || clientsLoading}
+          disabled={!canManage || clientsLoading || clientLocked}
           value={draft.clientId || "__none__"}
           onValueChange={(v: string) => setField("clientId", v === "__none__" ? "" : v)}
         >
-          <SelectTrigger aria-label="Client" disabled={!canManage || clientsLoading} className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}>
+          <SelectTrigger aria-label="Client" disabled={!canManage || clientsLoading || clientLocked} className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}>
             <SelectValue placeholder={clientsLoading ? "Loading clients…" : "Select client"} />
           </SelectTrigger>
           <SelectContent>
@@ -116,6 +107,9 @@ export function BasicInfoSection({ draft, setField, canManage, clients, clientsL
             {(clients ?? []).map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
           </SelectContent>
         </Select>
+        {canManage && clientLocked && (
+          <p className="text-xs text-muted-foreground">This post is already published, so it stays with its client.</p>
+        )}
         {!clientsLoading && !(clients ?? []).length && (
           <p className="text-xs text-muted-foreground">
             No clients are available to this account. Enable Clients access to assign a new client, or ask an administrator to add an existing client to Content.

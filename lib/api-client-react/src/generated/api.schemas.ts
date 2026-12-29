@@ -8,6 +8,7 @@ Every route is served under /api and, as an alias with identical behaviour, unde
 Authentication: `Authorization: Bearer <access token>`. The refresh token is the httpOnly cookie `aos_rt`, never a JSON field.
 Errors: 4xx/5xx bodies follow the ErrorResponse schema. Request schemas are deliberately lenient (the server validates them with the generated zod schemas and then applies its own business rules).
 Allowed values of request fields are listed in descriptions, not enforced as enums, because the server normalises case and spacing.
+Any operation can also answer 400 INVALID_VALUE (a hidden NUL character in the body or address, checked before sign-in, or a value the database cannot store) and, when it writes, 409 CONFLICT (someone else changed the same records at the same moment; try again).
  * OpenAPI spec version: 1.0.0
  */
 export type ErrorResponseError = {
@@ -461,7 +462,7 @@ export interface Client {
      */
   portalToken?: string | null;
   /**
-     * ISO 8601 timestamp.
+     * ISO 8601 timestamp. Only sent to users who manage clients.
      * @nullable
      */
   portalTokenExpiresAt?: string | null;
@@ -1770,12 +1771,55 @@ export interface ContentPost {
   /** @nullable */
   assigneeName?: string | null;
   createdAt?: string;
-  clientApprovalStatus?: number;
+  /** @nullable */
+  clientApprovalStatus?: string | null;
+  /** @nullable */
+  clientApprovedBy?: string | null;
+  /** @nullable */
+  clientApprovedAt?: string | null;
+  /** @nullable */
+  finalUploadStatus?: string | null;
+  /** @nullable */
+  finalFileName?: string | null;
+  /** @nullable */
+  finalFileType?: string | null;
+  /** @nullable */
+  finalFileVersion?: string | null;
+  /** @nullable */
+  finalStorageLocation?: string | null;
+  /** @nullable */
+  finalUploadedBy?: string | null;
+  /** @nullable */
+  finalUploadedAt?: string | null;
+  /** @nullable */
+  publishingStatus?: string | null;
+  /** @nullable */
+  publishedPlatform?: string | null;
+  /** @nullable */
+  publishedAccount?: string | null;
+  /** @nullable */
+  publishedUrl?: string | null;
+  /** @nullable */
+  platformPostId?: string | null;
+  /** @nullable */
+  publicationProofUrl?: string | null;
+  /** @nullable */
+  publishedBy?: string | null;
+  /** @nullable */
+  publishedAt?: string | null;
+  /** @nullable */
+  verificationStatus?: string | null;
+  /** @nullable */
+  verifiedBy?: string | null;
+  /** @nullable */
+  verifiedAt?: string | null;
+  /** Goes up with every change. Send it back with an edit or a decision. */
+  version?: number;
   [key: string]: unknown;
  }
 
 /**
- * Server-stamped fields (approval, publishing) are ignored.
+ * Server-stamped fields (approval, final file, publishing and its evidence, asset versions) are ignored.
  */
 export interface ContentPostInput {
   /**
@@ -1822,7 +1866,7 @@ export interface ContentPostInput {
  }
 
 /**
- * Server-stamped fields (approval, publishing) are ignored.
+ * Server-stamped fields (approval, final file, publishing and its evidence, asset versions) are ignored.
  */
 export interface ContentPostUpdate {
   /**
@@ -1865,6 +1909,8 @@ export interface ContentPostUpdate {
   description?: string | null;
   /** @nullable */
   hashtags?: string | null;
+  /** The version the post was opened at. A post that was changed since is refused with 409 VERSION_CONFLICT. Without it there is no check. */
+  version?: number;
   [key: string]: unknown;
  }
 
@@ -2513,6 +2559,45 @@ export interface FinancialSummary {
   paidCount?: number | null;
   /** @nullable */
   invoiceCount?: number | null;
+}
+
+export interface InvoiceAgeingAmounts {
+  invoiceCount: number;
+  notDue: number;
+  days1to30: number;
+  days31to60: number;
+  days61to90: number;
+  over90: number;
+  /** Sum of the four past-due buckets. */
+  overdue: number;
+  /** overdue plus notDue. */
+  outstanding: number;
+}
+
+export type InvoiceAgeingClientsItem = InvoiceAgeingAmounts & ({
+  /** @nullable */
+  clientId: string | null;
+  /** @nullable */
+  clientName: string | null;
+});
+
+/**
+ * Unpaid invoices whose due date is not a real date; they are counted under notDue. Zeros when there are none.
+ */
+export type InvoiceAgeingUnreadableDueDates = {
+  invoiceCount: number;
+  amount: number;
+};
+
+export interface InvoiceAgeing {
+  /** Today in India, YYYY-MM-DD. */
+  asOf: string;
+  clients: InvoiceAgeingClientsItem[];
+  totals: InvoiceAgeingAmounts;
+  /** Currencies other than INR among the unpaid invoices. */
+  otherCurrencies: string[];
+  /** Unpaid invoices whose due date is not a real date; they are counted under notDue. Zeros when there are none. */
+  unreadableDueDates: InvoiceAgeingUnreadableDueDates;
 }
 
 export interface NextNumberResponse {
@@ -3679,6 +3764,17 @@ export interface Holiday {
   createdAt?: string;
 }
 
+export interface HolidayDeleted {
+  /** Approved leave requests whose dates include that day. Their balance is not adjusted. */
+  approvedLeaveRequests: number;
+}
+
+export type HolidayCreated = Holiday & HolidayDeleted;
+
+export interface HolidayAccess {
+  canManage: boolean;
+}
+
 export interface HolidayInput {
   /** Required, at most 120 characters. */
   name: string;
@@ -4007,9 +4103,28 @@ export interface Attendance {
   locationNote?: string | null;
 }
 
+export interface LeaveToday {
+  id: string;
+  type: string;
+  startDate: string;
+  endDate: string;
+  /** Whether a check-in gives a day back to the leave balance. */
+  returnsToBalance: boolean;
+  /** PRESENT or HALF_DAY, for a check-in now. */
+  checkInCountsAs: string;
+  /** False when today is a holiday or a weekly day off, so a half day costs no pay. */
+  workingDay: boolean;
+  /** Payroll of this month is finalized, so check-in on the leave day is refused. */
+  locked: boolean;
+}
+
 export interface TodayAttendance {
   canViewAll?: boolean;
   canMarkAbsent?: boolean;
+  /** May decide on and make attendance corrections. */
+  canCorrect: boolean;
+  /** Set when today is a day of approved leave and there is no check-in yet. Checking in cancels this leave day. */
+  leaveToday: LeaveToday | null;
   checkedIn: boolean;
   /** @nullable */
   status?: string | null;
@@ -4152,6 +4267,182 @@ export interface OvertimeReviewResult {
   reviewNote?: string | null;
 }
 
+export interface ReturnedLeaveDay {
+  /** CASUAL, SICK, EARNED or UNPAID. */
+  type: string;
+  date: string;
+  /** Days that go back to the balance, never more than it shows as used (0 for unpaid leave, or when there is no balance for that year). */
+  daysReturned: number;
+}
+
+export type CheckInResult = Attendance & ({
+  /** The day of approved leave this check-in turned into a worked day; null on any other day. */
+  returnedLeave: ReturnedLeaveDay | null;
+});
+
+export interface AttendanceCorrectionInput {
+  /** YYYY-MM-DD, today or earlier. */
+  date: string;
+  /**
+     * HH:MM, India time.
+     * @nullable
+     */
+  checkIn?: string | null;
+  /**
+     * HH:MM, India time.
+     * @nullable
+     */
+  checkOut?: string | null;
+  /** The shift ended after midnight. */
+  checkOutNextDay?: boolean;
+  /**
+     * PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.
+     * @nullable
+     */
+  status?: string | null;
+  reason: string;
+}
+
+export interface AttendanceDirectCorrectionInput {
+  userId: string;
+  /** YYYY-MM-DD, today or earlier. */
+  date: string;
+  /**
+     * HH:MM, India time.
+     * @nullable
+     */
+  checkIn?: string | null;
+  /**
+     * HH:MM, India time.
+     * @nullable
+     */
+  checkOut?: string | null;
+  /** The shift ended after midnight. */
+  checkOutNextDay?: boolean;
+  /**
+     * PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.
+     * @nullable
+     */
+  status?: string | null;
+  reason: string;
+}
+
+export interface AttendanceCorrectionDecisionInput {
+  note?: string;
+}
+
+export interface AttendanceDayValues {
+  status: string;
+  /** @nullable */
+  checkInAt: string | null;
+  /** @nullable */
+  checkOutAt: string | null;
+  isLate: boolean;
+  overtimeMin: number;
+  /** @nullable */
+  overtimeStatus: string | null;
+}
+
+/**
+ * What approving a pending request would do now.
+ */
+export interface CorrectionPreview {
+  /**
+     * Why approving would be refused, in words for the user; null when it would work.
+     * @nullable
+     */
+  blocked: string | null;
+  /** The day after approving; null when blocked. */
+  after: AttendanceDayValues | null;
+  /**
+     * NEEDED (approved overtime changes and needs a new review), REMOVED, or null when no approved overtime is touched.
+     * @nullable
+     */
+  overtimeReview: string | null;
+  /** The day of approved leave that becomes a worked day. */
+  returnedLeave: ReturnedLeaveDay | null;
+}
+
+export interface AttendanceCorrection {
+  id: string;
+  userId: string;
+  date: string;
+  /** @nullable */
+  requestedCheckInAt: string | null;
+  /** @nullable */
+  requestedCheckOutAt: string | null;
+  /** @nullable */
+  requestedStatus: string | null;
+  reason: string;
+  /** @nullable */
+  requestedBy: string | null;
+  /** PENDING, APPROVED, REJECTED or WITHDRAWN. */
+  status: string;
+  /**
+     * Null for a withdrawn request.
+     * @nullable
+     */
+  decidedBy: string | null;
+  /**
+     * ISO 8601 timestamp; for a withdrawn request the time it was withdrawn.
+     * @nullable
+     */
+  decidedAt: string | null;
+  /** @nullable */
+  decisionNote: string | null;
+  /** The day before the correction; null while undecided or when it had no row. */
+  before: AttendanceDayValues | null;
+  /** The day after the correction; null until applied. */
+  after: AttendanceDayValues | null;
+  createdAt: string;
+}
+
+export type AttendanceCorrectionRow = AttendanceCorrection & ({
+  /** @nullable */
+  userName: string | null;
+  /** @nullable */
+  requestedByName: string | null;
+  /** @nullable */
+  decidedByName: string | null;
+  /** The day as it stands now; null when it has no row. */
+  current: AttendanceDayValues | null;
+  /** Null unless the request is PENDING. */
+  preview: CorrectionPreview | null;
+});
+
+export type AttendanceCorrectionResult = AttendanceCorrection & ({
+  /** Set when the correction took a day out of approved leave. Null after a rejection. */
+  returnedLeave: ReturnedLeaveDay | null;
+  /**
+     * NEEDED (approved overtime changed and needs a new review), REMOVED, or null when no approved overtime was touched.
+     * @nullable
+     */
+  overtimeReview: string | null;
+});
+
+export interface UnusedLeaveDays {
+  /** The first day that stops being leave. */
+  from: string;
+  /** Leave days that stop being leave. 0 with whole true is leave without a leave day in it; it can still be cancelled. */
+  days: number;
+  /** Days that go back to the balance (0 for unpaid leave). */
+  daysReturned: number;
+  /** Nothing of the leave remains. */
+  whole: boolean;
+  /** Today stops being leave too, so it counts as absent unless the person checks in. False when today is a holiday or a weekly day off. */
+  includesToday: boolean;
+}
+
+export interface LeaveCancelInput {
+  reason?: string;
+}
+
+export interface LeaveCutShortInput {
+  /** YYYY-MM-DD */
+  lastDay: string;
+  reason?: string;
+}
+
 export interface LeaveRequest {
   id: string;
   userId: string;
@@ -4163,7 +4454,7 @@ export interface LeaveRequest {
   endDate: string;
   /** @nullable */
   reason?: string | null;
-  /** PENDING, APPROVED or REJECTED. */
+  /** PENDING, APPROVED, REJECTED or CANCELLED. */
   status: string;
   /** @nullable */
   reviewedBy?: string | null;
@@ -4179,6 +4470,13 @@ export interface LeaveRequest {
   /** @nullable */
   createdAt?: string | null;
 }
+
+export type LeaveEndResult = LeaveRequest & {
+  /** Leave days that stopped being leave. */
+  days: number;
+  /** Days that went back to the balance. */
+  daysReturned: number;
+};
 
 export interface LeaveRequestInput {
   /** CASUAL, SICK, EARNED or UNPAID (case-insensitive). */
@@ -4297,6 +4595,11 @@ export interface PayrollSummary {
   workingDaysInMonth?: number;
   totalDaysInMonth?: number;
   employeeCount?: number;
+  /**
+     * Undecided attendance corrections dated in the month. Sent to payroll managers only.
+     * @minimum 0
+     */
+  pendingCorrections?: number;
   totalOutflow?: number;
   totalGrossPayout?: number;
   totalLopAmount?: number;
@@ -4382,6 +4685,55 @@ export interface Payslip {
   /** @nullable */
   detail?: PayslipDetail;
   notes?: string[];
+}
+
+export interface PayDetails {
+  userId: string;
+  name: string;
+  /** 0 when no salary is recorded. */
+  monthlySalary: number;
+  /**
+     * Masked, last four characters only.
+     * @nullable
+     */
+  bankAccountNo: string | null;
+  /**
+     * 11-character IFSC.
+     * @nullable
+     */
+  bankIfsc: string | null;
+  /**
+     * 10-character PAN.
+     * @nullable
+     */
+  panNumber: string | null;
+  /** True only for a Super Admin. */
+  canEditSalary: boolean;
+  /** Whether you may change the bank account, IFSC and PAN. False on another account with a manager-level role or admin access unless you are Super Admin. */
+  canEditBank: boolean;
+}
+
+export interface PayDetailsInput {
+  /**
+     * Zero or more. Null clears it (stored as 0).
+     * @nullable
+     */
+  monthlySalary?: number | null;
+  /**
+     * 6 to 34 letters and digits, never the masked value.
+     * @nullable
+     */
+  bankAccountNo?: string | null;
+  /**
+     * 11-character IFSC.
+     * @nullable
+     */
+  bankIfsc?: string | null;
+  /**
+     * 10-character PAN.
+     * @nullable
+     */
+  panNumber?: string | null;
 }
 
 export interface ReopenPayrollInput {
@@ -4908,9 +5260,16 @@ export interface ContentBatchUploadResult {
   posts: ContentPost[];
 }
 
+/**
+ * The version of each post the approver looked at, by post id. A post left out is not checked.
+ */
+export type ContentBatchApproveInputVersions = {[key: string]: number};
+
 export interface ContentBatchApproveInput {
   /** 1 to 200 content post ids (UUIDs). */
   ids: string[];
+  /** The version of each post the approver looked at, by post id. A post left out is not checked. */
+  versions?: ContentBatchApproveInputVersions;
 }
 
 export interface ContentBatchApproveResult {
@@ -4919,8 +5278,10 @@ export interface ContentBatchApproveResult {
   count: number;
   /** The approved posts. */
   posts: ContentPost[];
-  /** Ids that were not approved because the post is not IN_REVIEW (or does not exist). */
+  /** Ids that were not approved because the post is not IN_REVIEW, does not exist or changed. */
   skipped: string[];
+  /** The skipped ids whose post has another version than the one sent. */
+  changed: string[];
 }
 
 export interface ContentScriptTemplateInput {
@@ -5121,12 +5482,19 @@ export interface ContentPinCommentResult {
   post: ContentPost;
 }
 
+export interface ContentDecisionInput {
+  /** The version of the post the approver looked at. Without it there is no check. */
+  version?: number;
+}
+
 export interface ContentRejectInput {
   /**
-     * Stored as the post's rejectionNote.
+     * Stored as the post's rejectionNote. At most 2000 characters.
      * @nullable
      */
   note?: string | null;
+  /** The version of the post the approver looked at. Without it there is no check. */
+  version?: number;
 }
 
 export interface ContentCreativeVersion {
@@ -5179,6 +5547,9 @@ export type ContentCreativeVersionDetail = ContentCreativeVersion & {
   comments?: ContentCreativeFileComment[];
 };
 
+/**
+ * The three URLs must be http(s) links or uploaded files (400 otherwise).
+ */
 export interface ContentVersionInput {
   fileUrl: string;
   fileName?: string;
@@ -5209,18 +5580,18 @@ export interface ContentFinalUploadInput {
   finalFileName: string;
   finalFileType: string;
   finalFileVersion: string;
-  /** Where the file is stored (link or path). Also becomes the post's assetsLink. */
+  /** An http(s) link, an uploaded file path or one of the post's own files (400 otherwise). A different file also becomes the post's assetsLink. */
   finalStorageLocation: string;
 }
 
 export interface ContentPublishInput {
   publishedPlatform: string;
   publishedAccount: string;
-  /** Required unless platformPostId is given. */
+  /** Required unless platformPostId is given. An http(s) link or uploaded file. */
   publishedUrl?: string;
   /** Required unless publishedUrl is given. */
   platformPostId?: string;
-  /** Screenshot or other evidence link. */
+  /** Screenshot or other evidence. An http(s) link or uploaded file. */
   publicationProofUrl: string;
   /** ISO 8601 timestamp. Defaults to now. */
   publishedAt?: string;
@@ -5295,11 +5666,9 @@ export interface SocialAccountIgniteResult {
 }
 
 /**
- * Body of the public (no sign-in) routes' 4xx and 5xx answers. Not the ErrorResponse shape.
+ * Body of the public (no sign-in) routes' 4xx and 5xx answers. The server gives it the ErrorResponse shape like everywhere else.
  */
-export interface PublicErrorResponse {
-  error: string;
-}
+export type PublicErrorResponse = ErrorResponse;
 
 /**
  * Client-safe view of a content post; internal owners, stamps and scripts-in-progress are left out.
@@ -5340,6 +5709,10 @@ export interface PublicCalendarPost {
   rejectionNote?: string | null;
   /** @nullable */
   needsRevision?: string | boolean | null;
+  /** Goes up with every change. Send it back with a decision. */
+  version: number;
+  /** Whether the client may approve, reject or ask for changes now. */
+  canReview: boolean;
 }
 
 export interface PublicCalendar {
@@ -5353,9 +5726,16 @@ export interface PublicCalendar {
   posts: PublicCalendarPost[];
 }
 
+export interface PublicCalendarApproveInput {
+  /** The version of the post the client looked at. Without it there is no check. */
+  version?: number;
+}
+
 export interface PublicCalendarRejectInput {
   /** Up to 1000 characters. Defaults to "Rejected by client". */
   reason?: string;
+  /** The version of the post the client looked at. Without it there is no check. */
+  version?: number;
 }
 
 export interface PublicCalendarChangeRequestInput {
@@ -5369,6 +5749,8 @@ export interface PublicCalendarChangeRequestInput {
   priority?: string;
   /** Must be an http(s) URL. */
   attachmentUrl?: string;
+  /** The version of the post the client looked at. Without it there is no check. */
+  version?: number;
 }
 
 export interface PublicCalendarIdeaInput {
@@ -7895,6 +8277,21 @@ month?: string;
 userId?: string;
 };
 
+export type ListAttendanceCorrectionsParams = {
+/**
+ * PENDING, APPROVED, REJECTED or WITHDRAWN.
+ */
+status?: string;
+/**
+ * YYYY-MM, the month of the corrected day.
+ */
+month?: string;
+/**
+ * Used only with attendance.manage.
+ */
+userId?: string;
+};
+
 export type ListLeaveRequestsParams = {
 userId?: string;
 status?: string;
@@ -7903,6 +8300,10 @@ status?: string;
 export type GetLeaveBalanceParams = {
 userId?: string;
 year?: number;
+};
+
+export type GetUnusedLeaveDaysParams = {
+lastDay?: string;
 };
 
 export type GetPayrollSummaryParams = {

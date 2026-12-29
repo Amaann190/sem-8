@@ -135,6 +135,18 @@ async function seed(url: string): Promise<void> {
     await c.query("ALTER TYPE leave_type ADD VALUE 'COMP_OFF' BEFORE 'CASUAL'");
     await c.query("ALTER TYPE leave_type ADD VALUE 'STUDY' AFTER 'SICK'");
     await c.query("INSERT INTO leave_requests (id, user_id, type, start_date, end_date) VALUES ('l1', 'u1', 'COMP_OFF', '2026-01-01', '2026-01-01'), ('l2', 'u1', 'STUDY', '2026-01-02', '2026-01-02')");
+    // Phase 2: a cancelled leave, and corrections with and without the values before and after
+    await c.query("INSERT INTO leave_requests (id, user_id, type, start_date, end_date, status, days_charged) VALUES ('l3', 'u1', 'CASUAL', '2026-01-05', '2026-01-06', 'CANCELLED', 0)");
+    await c.query(
+      `INSERT INTO attendance_corrections (id, user_id, date, requested_check_in_at, requested_status, reason, requested_by, status, decided_by, decided_at, before, after)
+       VALUES ('c1', 'u1', '2026-01-07', '2026-01-07 09:10:00.123456+05:30', 'HALF_DAY', $1, 'u1', 'APPROVED', 'u2', now(), $2, $3),
+              ('c2', 'u1', '2026-01-08', NULL, 'PRESENT', 'Forgot', 'u1', 'PENDING', NULL, NULL, NULL, NULL)`,
+      [
+        TRICKY,
+        JSON.stringify({ status: "ABSENT", checkInAt: null, checkOutAt: null, isLate: false, overtimeMin: 0, overtimeStatus: null }),
+        JSON.stringify({ status: "HALF_DAY", checkInAt: "2026-01-07T03:40:00.123Z", checkOutAt: null, isLate: true, overtimeMin: 0, overtimeStatus: null }),
+      ],
+    );
     await c.query("INSERT INTO file_attachments (id, entity_type, entity_id, filename, url) VALUES ('f1', 'TASK', 't-a', 'a.bin', '/api/uploads/a.bin')");
   } finally {
     await c.end();
@@ -205,6 +217,11 @@ describe("backup and restore", () => {
     const before = await fingerprint(source);
     expect(await fingerprint(target)).toEqual(before);
     expect(before.users).toMatch(/^2:[0-9a-f]{32}$/);
+
+    expect(before.attendance_corrections).toMatch(/^2:/);
+    expect(await query(target, "SELECT id, status::text FROM leave_requests WHERE id = 'l3'")).toEqual([{ id: "l3", status: "CANCELLED" }]);
+    const [corrected] = await query(target, "SELECT before->>'status' AS before, after->>'status' AS after, reason FROM attendance_corrections WHERE id = 'c1'");
+    expect(corrected).toEqual({ before: "ABSENT", after: "HALF_DAY", reason: TRICKY });
 
     // Every foreign key and CHECK is back and validated.
     const restored = await constraints(target);

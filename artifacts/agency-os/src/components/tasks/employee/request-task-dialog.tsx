@@ -39,7 +39,7 @@ interface Props {
 
 /** The employee's "Request Task" dialog. The task is requested for themselves and waits for approval. */
 export function RequestTaskDialog({ open, onOpenChange, canViewProjects, projects, userName, isPending, onSubmit }: Props) {
-  const { register, handleSubmit, control, reset, setValue } = useForm<RequestFormValues>({ defaultValues: BLANK });
+  const { register, handleSubmit, control, reset, setValue, formState: { isDirty } } = useForm<RequestFormValues>({ defaultValues: BLANK });
   const watchProjectId = useWatch({ control, name: "projectId" });
   const { data: subprojects = [] } = useSubprojects(watchProjectId, open && canViewProjects);
 
@@ -48,7 +48,7 @@ export function RequestTaskDialog({ open, onOpenChange, canViewProjects, project
   }, [open, reset]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} unsavedChanges={isDirty}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Request Task</DialogTitle>

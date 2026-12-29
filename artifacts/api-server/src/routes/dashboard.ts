@@ -16,6 +16,7 @@ import {
 } from "../middleware/auth";
 import { daysUntilDue, getDashboardStatsService } from "../services/dashboardService";
 import { getEffectiveModules } from "../middleware/moduleAccess";
+import { mapPgError } from "../middleware/errorHandler";
 import { logger } from "../lib/logger";
 import { round2, toMoney } from "../lib/money";
 import { monthIST, startOfDayIST, todayIST } from "../lib/ist";
@@ -28,6 +29,9 @@ router.get("/stats", requireAuth, asyncHandler(async (req, res) => {
     const result = await getDashboardStatsService(userId);
     return res.json(result);
   } catch (err: any) {
+    // A clash with another request: the shared handler answers 409 and asks to try again. Its other
+    // translations blame the caller's input, and this request has none.
+    if (mapPgError(err)?.status === 409) throw err;
     // The detail goes to the server log only; the client gets a generic message.
     logger.error({ err, userId }, "Dashboard stats failed");
     return res.status(500).json({ error: "Could not load dashboard statistics" });
@@ -70,7 +74,7 @@ router.get("/revenue-chart", requirePermission("invoices.view"), asyncHandler(as
     SELECT to_char(p.payment_date AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS ym, COALESCE(SUM(p.amount + COALESCE(p.tds_amount, 0)), 0) AS amount
     FROM payments p JOIN invoices i ON i.id = p.invoice_id
     WHERE p.deleted_at IS NULL AND p.status = 'SUCCESS' AND i.deleted_at IS NULL
-      AND i.status <> 'CANCELLED' AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'
+      AND COALESCE(i.status, '') NOT IN ('CANCELLED', 'DRAFT') AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'
       AND p.payment_date >= ${startOfDayIST(startStr)}
     GROUP BY 1`);
 
@@ -356,7 +360,17 @@ router.get("/recent-activity", requirePermission("tasks.view"), asyncHandler(asy
       }
     }
 
+    // A worked day inside approved leave splits the request into two rows that keep its submission and approval times:
+    // that is still one request, shown with its first start and last end.
+    const myRequests = new Map<string, (typeof myLeaves)[number]>();
     for (const lv of myLeaves) {
+      const key = lv.reviewedAt ? [lv.type, lv.createdAt?.getTime(), lv.reviewedAt.getTime(), lv.reason].join("|") : lv.id;
+      const seen = myRequests.get(key);
+      myRequests.set(key, seen
+        ? { ...seen, startDate: seen.startDate < lv.startDate ? seen.startDate : lv.startDate, endDate: seen.endDate > lv.endDate ? seen.endDate : lv.endDate }
+        : lv);
+    }
+    for (const lv of myRequests.values()) {
       const lvCreatedAt = lv.createdAt ? new Date(lv.createdAt) : new Date();
       activities.push({
         id: `leave-submitted-${lv.id}`,

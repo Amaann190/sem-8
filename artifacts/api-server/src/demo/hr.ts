@@ -29,13 +29,28 @@ export async function seedHolidays(ctx: Context): Promise<void> {
   await hr.post("/holidays", { name: "Team Offsite", date: free(addDays(ctx.today, 18)), type: "COMPANY", isPaid: true });
 }
 
+/** Which of the past working days (as an index) is the designer's approved leave. */
+const DESIGNER_LEAVE = 6;
+
+/**
+ * The day of the correction that waits for a decision: the newest working day outside the previous month, because
+ * payroll closes that month and the request could then not be approved. In the first days of a month that is a day
+ * before the payroll month. Never the designer's leave day: it has no check-in to correct.
+ */
+export function openCorrectionDay(days: string[], today: string): string {
+  const payrollMonth = monthStart(today, -1).slice(0, 7);
+  const day = days.filter((d, i) => d.slice(0, 7) !== payrollMonth && i !== DESIGNER_LEAVE).at(-1);
+  if (!day) throw new Error("No working day is left for the open attendance correction.");
+  return day;
+}
+
 /** Leave requests go through the API; approving one also writes the "on leave" attendance rows. */
 export async function seedLeaves(ctx: Context): Promise<void> {
   const { start, end } = attendanceRange(ctx.today);
   const past = await workingDays(ctx, start, end);
   const future = await workingDays(ctx, addDays(ctx.today, 3), addDays(ctx.today, 45));
-  const requests: Array<[string, string, string, string, "APPROVED" | "REJECTED" | "PENDING"]> = [
-    ["designer", "CASUAL", past[6], "Family function", "APPROVED"],
+  const requests: Array<[string, string, string, string, "APPROVED" | "REJECTED" | "PENDING" | "CANCELLED"]> = [
+    ["designer", "CASUAL", past[DESIGNER_LEAVE], "Family function", "APPROVED"],
     ["developer", "SICK", past[13], "Fever", "APPROVED"],
     ["am", "EARNED", past[past.length - 4], "Personal trip", "APPROVED"],
     ["custom", "UNPAID", past[9], "Personal work", "APPROVED"],
@@ -43,13 +58,15 @@ export async function seedLeaves(ctx: Context): Promise<void> {
     ["strategist", "CASUAL", future[2], "Cousin's wedding", "PENDING"],
     ["videographer", "EARNED", future[5], "Trek", "PENDING"],
     ["sales", "SICK", future[0], "Planned check-up", "PENDING"],
+    ["pc", "CASUAL", future[8], "Moving house", "CANCELLED"],
   ];
   for (const [who, type, day, reason, end] of requests) {
     const leave = await ctx.as(who).post("/leaves", { type, startDate: day, endDate: day, reason });
-    if (end === "APPROVED") await ctx.as("hr").post(`/leaves/${leave.id}/approve`);
+    if (end === "APPROVED" || end === "CANCELLED") await ctx.as("hr").post(`/leaves/${leave.id}/approve`);
+    if (end === "CANCELLED") await ctx.as("hr").post(`/leaves/${leave.id}/cancel`, { reason: "The move was postponed." });
     if (end === "REJECTED") await ctx.as("hr").post(`/leaves/${leave.id}/reject`, { reason: "Two editors are already away that day." });
     // Direct write: a request for a past day would otherwise look as if it was filed today.
-    if (end !== "PENDING") {
+    if (end === "APPROVED" || end === "REJECTED") {
       await ctx.pool.query("UPDATE leave_requests SET created_at = $2, reviewed_at = $3 WHERE id = $1", [
         leave.id, istInstant(addDays(day, -4), "10:00"), istInstant(addDays(day, -3), "12:00"),
       ]);
@@ -124,6 +141,12 @@ export async function seedAttendance(ctx: Context): Promise<void> {
       row.id, istInstant(addDays(String(row.date).slice(0, 10), 1), "10:15"),
     ]);
   }
+
+  // Corrections, through the API and before payroll closes the previous month: an absent day that was a client visit
+  // (approved), and a wrong check-out on a day that payroll does not close (waiting for a decision).
+  const visit = await ctx.as("sales").post("/attendance/corrections", { date: days[11], checkIn: "09:10", checkOut: "17:50", reason: "I was at a client's office all day and forgot to check in." });
+  await hr.post(`/attendance/corrections/${visit.id}/approve`, { note: "Confirmed with the client." });
+  await ctx.as("designer").post("/attendance/corrections", { date: openCorrectionDay(days, ctx.today), checkOut: "19:00", reason: "I checked out before the evening client call, which ended at 19:00." });
 }
 
 export async function seedPayroll(ctx: Context): Promise<void> {

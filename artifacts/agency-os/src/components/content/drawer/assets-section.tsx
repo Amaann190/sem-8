@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Image, Link2, UploadCloud, Download, FileX } from "lucide-react";
 import { errorMessage } from "@/lib/api-fetch";
-import { triggerFileDownload, type PostDraft } from "../content-constants";
+import { triggerFileDownload, type PostDraft, type PostRecord } from "../content-constants";
+import { creativeGate, editWithdrawsApproval } from "../post-moves";
 import { useUploadFile } from "../use-content-api";
 import type { DraftSetField } from "./types";
 
@@ -16,10 +17,13 @@ interface Props {
   draft: PostDraft;
   setField: DraftSetField;
   canManage: boolean;
+  /** The post as stored; null while a new one is written. */
+  post: PostRecord | null;
 }
 
-export function AssetsSection({ draft, setField, canManage }: Props) {
+export function AssetsSection({ draft, setField, canManage, post }: Props) {
   const upload = useUploadFile();
+  const gate = creativeGate(post);
   return (
   <div className="bg-card border border-border rounded-xl p-4 space-y-4">
     <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
@@ -31,7 +35,7 @@ export function AssetsSection({ draft, setField, canManage }: Props) {
         <Label className="text-xs font-semibold flex items-center gap-1.5">
           <Link2 className="h-3.5 w-3.5" /> Media File / Assets Link
         </Label>
-        <label className="cursor-pointer text-xs font-medium text-primary hover:underline flex items-center gap-1">
+        {gate.ok && <label className="cursor-pointer text-xs font-medium text-primary hover:underline flex items-center gap-1">
           <UploadCloud className="h-3.5 w-3.5" />
           {upload.isPending ? "Uploading…" : "Upload File"}
           <input
@@ -51,10 +55,15 @@ export function AssetsSection({ draft, setField, canManage }: Props) {
               }
             }}
           />
-        </label>
+        </label>}
       </div>
 
-      <Input aria-label="Asset link" placeholder="https://drive.google.com/… or /api/uploads/…" value={draft.assetsLink} onChange={(e) => setField("assetsLink", e.target.value)} />
+      <Input aria-label="Asset link" placeholder="https://drive.google.com/… or /api/uploads/…" value={draft.assetsLink} onChange={(e) => setField("assetsLink", e.target.value)} disabled={!gate.ok} />
+      {!gate.ok ? (
+        <p className="text-xs text-muted-foreground">{gate.reason}</p>
+      ) : post && editWithdrawsApproval(post) ? (
+        <p className="text-xs text-muted-foreground">Changing the file, the caption or the client withdraws the approval and sends this post back to review.</p>
+      ) : null}
 
       {draft.assetsLink ? (
         <div className="flex items-center justify-between bg-muted/60 p-2.5 rounded-lg border border-border">

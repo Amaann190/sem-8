@@ -8,6 +8,8 @@ import {
   usersTable,
 } from "@workspace/db/schema";
 import { and, asc, between, eq, inArray, isNull, like, ne, notInArray, or, sql } from "drizzle-orm";
+import { findPostForUpdate, updatePost, type ContentPost } from "../lib/contentMoves";
+import { APPROVED_STATUSES, taskStatusForPost } from "../lib/contentStages";
 import { addDays, todayIST } from "../lib/ist";
 
 type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -287,11 +289,28 @@ export async function autoAssignMonthContentPosts(params: {
       .orderBy(asc(contentPostsTable.scheduledAt), asc(contentPostsTable.id));
 
     const designerSet = new Set(designerIds);
-    const targets = candidates.filter((p) => {
+    const needsAssignee = (p: ContentPost) => {
       const unassigned = !p.assigneeId || p.assigneeId === "UNASSIGNED";
       const mismatchedReelOnDesigner = !unassigned && designerSet.has(p.assigneeId as string) && isVideoPost(p);
       return unassigned || mismatchedReelOnDesigner;
-    });
+    };
+    // The list above was read without a lock, so somebody may have assigned, moved or approved a post since. Lock the
+    // posts (in id order, like the batch approval, so the two cannot block each other), check them again and use them as
+    // they are now.
+    const lockedById = new Map<string, ContentPost>();
+    for (const id of candidates.filter(needsAssignee).map((p) => p.id).sort()) {
+      const post = await findPostForUpdate(tx, id);
+      if (
+        post &&
+        needsAssignee(post) &&
+        ![...DONE_POST_STATUSES, "CANCELLED"].includes(String(post.status ?? "").toUpperCase()) &&
+        (!params.clientId || post.clientId === params.clientId) &&
+        (!monthPrefix || !post.scheduledAt || post.scheduledAt.startsWith(monthPrefix))
+      ) {
+        lockedById.set(id, post);
+      }
+    }
+    const targets = candidates.flatMap((p) => lockedById.get(p.id) ?? []);
     if (targets.length === 0) return { assignedCount: 0, skippedCount: 0, assignments: [] };
 
     // Due dates first, so the shoot window can be loaded with one query.
@@ -358,7 +377,8 @@ export async function autoAssignMonthContentPosts(params: {
       if (!chosen) continue;
 
       let linkedTaskId = post.linkedTaskId || null;
-      if (!linkedTaskId) {
+      // An approved post has nothing left to produce, so it gets no new task.
+      if (!linkedTaskId && !APPROVED_STATUSES.includes(post.status ?? "")) {
         const projectId = post.clientId ? projectByClient.get(post.clientId) ?? null : null;
         const clientName = post.clientId ? clientNameById.get(post.clientId) : undefined;
         const taskTitle = clientName
@@ -376,7 +396,7 @@ export async function autoAssignMonthContentPosts(params: {
               : post.scheduledAt
                 ? new Date(post.scheduledAt)
                 : new Date(`${addDays(todayIST(), 5)}T00:00:00Z`),
-            status: "TODO",
+            status: taskStatusForPost(post.status) ?? "TODO",
             priority: "MEDIUM",
             approvalStatus: "APPROVED",
             description: `Auto-assigned content deliverable (${post.contentType || "POST"}). Scheduled post date: ${post.scheduledAt || "TBD"}.`,
@@ -385,7 +405,7 @@ export async function autoAssignMonthContentPosts(params: {
           .returning({ id: tasksTable.id });
 
         if (task) linkedTaskId = task.id;
-      } else {
+      } else if (linkedTaskId) {
         await tx
           .update(tasksTable)
           .set({
@@ -396,15 +416,12 @@ export async function autoAssignMonthContentPosts(params: {
           .where(eq(tasksTable.id, linkedTaskId));
       }
 
-      await tx
-        .update(contentPostsTable)
-        .set({
-          assigneeId: chosen.id,
-          taskDueDate: dueStr,
-          currentOwnerId: post.currentOwnerId || chosen.id,
-          linkedTaskId,
-        })
-        .where(eq(contentPostsTable.id, post.id));
+      await updatePost(
+        tx,
+        post,
+        { assigneeId: chosen.id, taskDueDate: dueStr, currentOwnerId: post.currentOwnerId || chosen.id, linkedTaskId },
+        params.actorId ?? null,
+      );
 
       assignments.push({
         postId: post.id,

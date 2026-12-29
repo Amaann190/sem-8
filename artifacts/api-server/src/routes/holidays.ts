@@ -1,14 +1,26 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { holidaysTable } from "@workspace/db/schema";
-import { asc, eq } from "drizzle-orm";
+import { holidaysTable, leaveRequestsTable } from "@workspace/db/schema";
+import { and, asc, count, eq, gte, lte } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate } from "../lib/validation";
-import { requirePermission } from "../middleware/auth";
+import { hasPermission, requirePermission } from "../middleware/auth";
 import { isValidDateString } from "../lib/payroll-calc";
 
 const router = Router();
+
+/**
+ * Approved leave requests whose dates include this day. Adding or deleting a holiday does not touch their balance or
+ * days charged, so the answer of both carries this number and the card tells the person.
+ */
+async function countApprovedLeaveOn(executor: Pick<typeof db, "select">, date: string): Promise<number> {
+  const [row] = await executor
+    .select({ n: count() })
+    .from(leaveRequestsTable)
+    .where(and(eq(leaveRequestsTable.status, "APPROVED"), lte(leaveRequestsTable.startDate, date), gte(leaveRequestsTable.endDate, date)));
+  return row.n;
+}
 
 // GET /api/holidays — list company & national holidays
 router.get("/", requirePermission("attendance.view"), asyncHandler(async (_req, res) => {
@@ -17,6 +29,11 @@ router.get("/", requirePermission("attendance.view"), asyncHandler(async (_req, 
     .from(holidaysTable)
     .orderBy(asc(holidaysTable.date));
   return res.json(rows);
+}));
+
+// GET /api/holidays/access — may the caller add and delete holidays? (the Settings card asks this)
+router.get("/access", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+  return res.json({ canManage: hasPermission(req, "attendance.manage") });
 }));
 
 // POST /api/holidays — create new holiday
@@ -37,6 +54,8 @@ router.post("/", requirePermission("attendance.manage"), asyncHandler(async (req
   if (existing) {
     throw createError(`${date} is already a holiday (${existing.name})`, 409, "DUPLICATE_HOLIDAY", "date");
   }
+
+  const approvedLeaveRequests = await countApprovedLeaveOn(db, date);
 
   // Payroll note: holidays are never deducted. A saved payroll month is a snapshot and does not change
   // when holidays are added or removed later.
@@ -59,15 +78,18 @@ router.post("/", requirePermission("attendance.manage"), asyncHandler(async (req
     throw err;
   }
 
-  return res.status(201).json(row);
+  return res.status(201).json({ ...row, approvedLeaveRequests });
 }));
 
 // DELETE /api/holidays/:id — delete holiday
 router.delete("/:id", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
-  const [deleted] = await db.delete(holidaysTable).where(eq(holidaysTable.id, id)).returning({ id: holidaysTable.id });
-  if (!deleted) throw createError("Holiday not found", 404);
-  return res.status(204).send();
+  const approvedLeaveRequests = await db.transaction(async (tx) => {
+    const [deleted] = await tx.delete(holidaysTable).where(eq(holidaysTable.id, id)).returning({ date: holidaysTable.date });
+    if (!deleted) throw createError("Holiday not found", 404);
+    return countApprovedLeaveOn(tx, deleted.date);
+  });
+  return res.json({ approvedLeaveRequests });
 }));
 
 export default router;

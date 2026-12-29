@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { extractClientFields } from "@/lib/utils";
 import { safeHttpUrl } from "@/lib/pdf-utils";
+import { valuesChanged } from "@/lib/unsaved-changes";
 import { CLIENT_CATEGORY_OPTIONS } from "./client-labels";
 import { quotaKind, type QuotaKind } from "./deliverable-quotas";
 import { GST_STATE_CODES, isValidGstin, isValidPan, stateCodeFromName } from "@/lib/money";
@@ -142,12 +143,16 @@ export function EditClientDialog({
   onSave: (data: ClientUpdate) => void;
 }) {
   const [form, setForm] = useState<FormState>(() => fromClient(client));
+  // What the form was opened with. Not read from `client`, which may be refetched while the dialog is open.
+  const [initial, setInitial] = useState<FormState>(form);
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
 
   // Re-seed from the latest saved client every time the dialog opens.
   useEffect(() => {
     if (open) {
-      setForm(fromClient(client));
+      const seed = fromClient(client);
+      setForm(seed);
+      setInitial(seed);
       setErrors({});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -191,7 +196,7 @@ export function EditClientDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} unsavedChanges={valuesChanged(initial, form)}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">

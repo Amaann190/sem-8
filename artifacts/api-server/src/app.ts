@@ -12,7 +12,7 @@ import router from "./routes";
 import v1Router from "./routes/v1";
 import { logger, accessLogger } from "./lib/logger";
 import publicRouter from "./routes/publicCalendar";
-import { errorHandler, errorShape } from "./middleware/errorHandler";
+import { createError, errorHandler, errorShape, maskPublicTokens, UNSAVABLE_CHARACTER } from "./middleware/errorHandler";
 import { isDraining } from "./lib/shutdown";
 import { serveUploadedFile } from "./routes/uploads";
 
@@ -74,7 +74,7 @@ app.use(
         return {
           id: req.id,
           method: req.method,
-          url: req.url?.split("?")[0],
+          url: maskPublicTokens(req.url?.split("?")[0] ?? ""),
         };
       },
       res(res) {
@@ -159,6 +159,32 @@ app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || "2mb" }));
 app.use(express.urlencoded({ extended: true }));
 // Every 4xx/5xx JSON body leaves the API as { error: { code, message, details? }, message, code } (middleware/errorHandler.ts).
 app.use(errorShape);
+
+/** True when a parsed body holds a NUL character in any text or key. A loop, so a deeply nested body cannot overflow the stack. */
+function hasNul(body: unknown): boolean {
+  const pending: unknown[] = [body];
+  while (pending.length) {
+    const value = pending.pop();
+    if (typeof value === "string") {
+      if (value.includes("\0")) return true;
+    } else if (Array.isArray(value)) {
+      // Numbers and the like are skipped: this runs before every rate limit, and a 2 MB body can hold a million of them.
+      for (const inner of value) if (typeof inner === "string" || (inner && typeof inner === "object")) pending.push(inner);
+    } else if (value && typeof value === "object") {
+      for (const key in value) {
+        if (key.includes("\0")) return true;
+        pending.push((value as Record<string, unknown>)[key]);
+      }
+    }
+  }
+  return false;
+}
+
+// Postgres cannot store a NUL character. Refused here for every route, also those that catch their own database errors.
+app.use((req, _res, next) => {
+  if (!/%00/.test(req.url) && !hasNul(req.body)) return next();
+  next(createError(UNSAVABLE_CHARACTER.message, UNSAVABLE_CHARACTER.status, UNSAVABLE_CHARACTER.code));
+});
 
 const uploadsDir = process.env.UPLOADS_DIR || (process.env.VERCEL ? "/tmp/uploads" : path.resolve(process.cwd(), "uploads"));
 try {

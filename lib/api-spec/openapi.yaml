@@ -13,6 +13,7 @@ info:
     Authentication: `Authorization: Bearer <access token>`. The refresh token is the httpOnly cookie `aos_rt`, never a JSON field.
     Errors: 4xx/5xx bodies follow the ErrorResponse schema. Request schemas are deliberately lenient (the server validates them with the generated zod schemas and then applies its own business rules).
     Allowed values of request fields are listed in descriptions, not enforced as enums, because the server normalises case and spacing.
+    Any operation can also answer 400 INVALID_VALUE (a hidden NUL character in the body or address, checked before sign-in, or a value the database cannot store) and, when it writes, 409 CONFLICT (someone else changed the same records at the same moment; try again).
 servers:
   - url: /api
     description: Relative to the site origin; /api/v1 is an alias.
@@ -271,7 +272,7 @@ paths:
       tags:
         - users
       summary: List team members work can be assigned to
-      description: "Active team members with name and role only. Needs one of projects.create, projects.edit, content.view or ideation.view (not users.view)."
+      description: "Active team members with name and role only. Needs one of projects.create, projects.edit, content.view, ideation.view or attendance.manage (not users.view). A caller who has only attendance.manage gets id and name without systemRole."
       responses:
         "200":
           description: OK
@@ -291,7 +292,7 @@ paths:
       tags:
         - users
       summary: List access audit logs
-      description: Newest first. Without limit/offset the latest 100 rows are returned. Header X-Total-Count carries the total.
+      description: Newest first. Without limit/offset the latest 100 rows are returned. Header X-Total-Count carries the total. Leave rows (LEAVE_*) have reason and details null for callers who may not see everybody's leave.
       parameters:
         - name: limit
           in: query
@@ -697,6 +698,7 @@ paths:
       tags:
         - clients
       summary: Update a client
+      description: Server-stamped fields in the body (portalToken, portalTokenExpiresAt, statusChangedAt, closedAt, revivedAt) are ignored.
       parameters:
         - name: id
           in: path
@@ -832,6 +834,30 @@ paths:
                     type: string
                 required:
                   - portalToken
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /clients/{id}/portal-token:
+    delete:
+      operationId: revokeClientPortalToken
+      tags:
+        - clients
+      summary: Turn off the client portal link
+      description: Clears the token and its expiry. The old link then answers 404 like an unknown one.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No content
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1129,7 +1155,7 @@ paths:
       tags:
         - leads
       summary: Convert a won lead to client, project and document
-      description: 409 ALREADY_CONVERTED when the lead already produced a client.
+      description: 409 ALREADY_CONVERTED when the lead already produced a client. client.portalToken and client.portalTokenExpiresAt are present only for callers who may manage clients.
       parameters:
         - name: id
           in: path
@@ -1742,6 +1768,7 @@ paths:
       tags:
         - tasks
       summary: Update a task
+      description: Moving a task to DONE or COMPLETED also approves its linked content post when that is in review. That needs content.edit and the right to approve content (403 otherwise). Moving it to TODO or IN_PROGRESS while that post is in review sends the post back to PRODUCTION. When a manager does this, with or without content.edit, the post gets needsRevision "true" and internalApprovalStatus CHANGES_REQUESTED; when the maker takes it back, it gets "false" and PENDING.
       parameters:
         - name: id
           in: path
@@ -2078,7 +2105,7 @@ paths:
       tags:
         - content
       summary: Create a content post
-      description: Managers only.
+      description: Managers only. A new post starts in a production stage (IDEA to IN_REVIEW) without approvals; anything else is refused with 409.
       requestBody:
         required: true
         content:
@@ -2098,6 +2125,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /content-posts/{id}:
     get:
       operationId: getContentPost
@@ -2123,6 +2152,9 @@ paths:
       tags:
         - content
       summary: Update a content post
+      description: |-
+        Send only the changed fields. With `version` (the version the post was opened at) in the body, a post that was changed since is refused with 409 VERSION_CONFLICT. A status move the stage rules do not allow is refused with 409. Changing the creative or caption of an approved post withdraws the approval and returns it to IN_REVIEW; the creative of a published post cannot be changed (409). The linked task moves with the post.
+        SCHEDULED and SCHEDULING need manager and client approval and a date; PUBLISHED and POSTED need both approvals (409 INVALID_STATE otherwise). Another clientId withdraws the approvals; a published post cannot move to another client (409). Clearing scheduledAt of a scheduled post makes it ADMIN_APPROVED, or IN_REVIEW when an approval is missing.
       parameters:
         - name: id
           in: path
@@ -2150,6 +2182,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
     delete:
       operationId: deleteContentPost
       tags:
@@ -2302,6 +2336,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FinancialSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /invoices/ageing:
+    get:
+      operationId: getInvoiceAgeing
+      tags:
+        - invoices
+      summary: Unpaid balances per client by days past the due date
+      description: Totals equal `outstanding` and `overdue` of the financial summary. Currencies are added at face value.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceAgeing"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3527,7 +3579,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Holiday"
+                $ref: "#/components/schemas/HolidayCreated"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3536,6 +3588,23 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /holidays/access:
+    get:
+      operationId: getHolidayAccess
+      tags:
+        - holidays
+      summary: Whether the caller may add and delete holidays
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HolidayAccess"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /holidays/{id}:
     delete:
       operationId: deleteHoliday
@@ -3549,8 +3618,12 @@ paths:
           schema:
             type: string
       responses:
-        "204":
-          description: No content
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HolidayDeleted"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3771,18 +3844,22 @@ paths:
       tags:
         - attendance
       summary: Check in
-      description: The server also reads an optional JSON body { workMode, locationNote }; it is not declared here so that useCheckIn().mutate() needs no argument.
+      description: The server also reads an optional JSON body { workMode, locationNote }; it is not declared here so that useCheckIn().mutate() needs no argument. On a day of approved leave that day stops being leave (see returnedLeave). 400 when already checked in today; on a leave day 409 PAYROLL_FINALIZED when payroll of the month is finalized. When the leave balance cannot take the day back, the check-in still works and returnedLeave.daysReturned is 0.
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Attendance"
+                $ref: "#/components/schemas/CheckInResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /attendance/check-out:
     post:
       operationId: checkOut
@@ -4040,6 +4117,201 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /attendance/corrections:
+    get:
+      operationId: listAttendanceCorrections
+      tags:
+        - attendance
+      summary: List attendance corrections (own; everybody's with attendance.manage)
+      description: Newest first, at most 500 rows.
+      parameters:
+        - name: status
+          in: query
+          description: PENDING, APPROVED, REJECTED or WITHDRAWN.
+          schema:
+            type: string
+        - name: month
+          in: query
+          description: YYYY-MM, the month of the corrected day.
+          schema:
+            type: string
+        - name: userId
+          in: query
+          description: Used only with attendance.manage.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AttendanceCorrectionRow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: requestAttendanceCorrection
+      tags:
+        - attendance
+      summary: Ask for a correction of a day of your own
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceCorrectionInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceCorrection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /attendance/corrections/direct:
+    post:
+      operationId: correctAttendanceDay
+      tags:
+        - attendance
+      summary: Correct someone else's day directly (attendance.manage)
+      description: The employee's own open request for that day is closed as REJECTED. 409 PAYROLL_FINALIZED or ON_APPROVED_LEAVE (ABSENT on a day of approved leave).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceDirectCorrectionInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceCorrectionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /attendance/corrections/{id}/approve:
+    post:
+      operationId: approveAttendanceCorrection
+      tags:
+        - attendance
+      summary: Approve a correction request and change the day (never your own)
+      description: 409 when it is already decided or withdrawn, and with PAYROLL_FINALIZED, ON_APPROVED_LEAVE or EMPLOYEE_LEFT (the account was deleted; the request can only be rejected).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceCorrectionDecisionInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceCorrectionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /attendance/corrections/{id}/withdraw:
+    post:
+      operationId: withdrawAttendanceCorrection
+      tags:
+        - attendance
+      summary: Take back your own pending correction request
+      description: Needs attendance.record. 409 when it is already decided or withdrawn.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceCorrection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /attendance/corrections/{id}/reject:
+    post:
+      operationId: rejectAttendanceCorrection
+      tags:
+        - attendance
+      summary: Reject a correction request (never your own)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceCorrectionDecisionInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceCorrectionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /leaves:
     get:
       operationId: listLeaveRequests
@@ -4187,6 +4459,141 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /leaves/{id}/withdraw:
+    post:
+      operationId: withdrawLeaveRequest
+      tags:
+        - leaves
+      summary: Withdraw your own pending leave request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /leaves/{id}/unused:
+    get:
+      operationId: getUnusedLeaveDays
+      tags:
+        - leaves
+      summary: What cancelling approved leave, or cutting it after lastDay, gives back
+      description: Changes nothing. When the leave cannot be changed, 409 LEAVE_NOT_APPROVED, LEAVE_OVER, PAYROLL_FINALIZED, LEAVE_BALANCE_MISSING (days are due back but there is no leave balance for that year) or LEAVE_CHANGED (the leave now starts after lastDay, for example because the person checked in, or it is only one day long and can only be cancelled; load it again).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: lastDay
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnusedLeaveDays"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /leaves/{id}/cancel:
+    post:
+      operationId: cancelLeave
+      tags:
+        - leaves
+      summary: Cancel the unused days of approved leave
+      description: 409 LEAVE_NOT_APPROVED, LEAVE_OVER, NO_UNUSED_LEAVE, PAYROLL_FINALIZED or LEAVE_BALANCE_MISSING (no leave balance for that year).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveCancelInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveEndResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /leaves/{id}/cut-short:
+    post:
+      operationId: cutLeaveShort
+      tags:
+        - leaves
+      summary: End approved leave earlier; lastDay is the new last day
+      description: 409 LEAVE_NOT_APPROVED, LEAVE_OVER, NO_UNUSED_LEAVE, PAYROLL_FINALIZED, LEAVE_BALANCE_MISSING (no leave balance for that year) or LEAVE_CHANGED (the leave now starts after lastDay, for example because the person checked in, or it is only one day long and can only be cancelled; load it again).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaveCutShortInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveEndResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /payroll/summary:
     get:
       operationId: getPayrollSummary
@@ -4303,6 +4710,67 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /payroll/{userId}/pay-details:
+    get:
+      operationId: getPayDetails
+      tags:
+        - payroll
+      summary: Salary, bank account, IFSC and PAN of an employee
+      description: Payroll managers only. The bank account number is masked to its last four characters.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayDetails"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updatePayDetails
+      tags:
+        - payroll
+      summary: Set an employee's pay details
+      description: Payroll managers only. Absent fields stay unchanged, null or an empty string clears one. Only a Super Admin may change a salary (403 SALARY_SUPER_ADMIN_ONLY) or anything on an account with a manager-level role or admin access other than your own (403 PROTECTED_ACCOUNT). Finalized months do not change.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayDetailsInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayDetails"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /payroll/{userId}/payslip:
     get:
       operationId: getPayslip
@@ -4383,6 +4851,8 @@ paths:
                 $ref: "#/components/schemas/DashboardStats"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /dashboard/revenue-chart:
     get:
       operationId: getRevenueChart
@@ -4905,6 +5375,7 @@ paths:
       description: |-
         Also mounted at /content. Managers and admins only. Only posts that are IN_REVIEW are approved (status becomes ADMIN_APPROVED); every other id is returned in `skipped`.
         Answers 409 INVALID_TRANSITION (details: skipped, allowedFrom) when none of the ids qualifies.
+        With `versions` in the body, a post that has another version by now is not approved and is returned in `skipped` and `changed`; 409 VERSION_CONFLICT (details: skipped, changed) when nothing was approved for that reason.
       requestBody:
         required: true
         content:
@@ -5090,6 +5561,7 @@ paths:
       description: |-
         Also mounted at /content. Needs content.edit, and the caller must be a manager or on the post's pipeline (current owner, assignee, ideation, videographer, editor or approver), otherwise 403.
         Actions: TO_SHOOTING (status SHOOTING, brief to the videographer), TO_PRODUCTION (status PRODUCTION, raw footage to the editor), TO_IN_REVIEW (status IN_REVIEW, adds an asset version when assetsLink or mediaFiles is given), ROUTE_REVISION (sends back to the editor, videographer or strategist and adds a timestamped revision comment). The linked task is kept in step.
+        409 INVALID_TRANSITION when the action may not start from the post's stage: an approved, scheduled or SCHEDULING post can only be sent back with ROUTE_REVISION, a published one not at all.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5109,6 +5581,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /content-posts/{id}/comments/{commentId}:
     delete:
       operationId: deleteContentComment
@@ -5159,9 +5632,15 @@ paths:
         - content
       summary: Manager approval before the client sees the post
       description: |-
-        Also mounted at /content. Managers and admins only. Only a post that is IN_REVIEW can be approved: it stays IN_REVIEW with internalApprovalStatus APPROVED and approvalStatus PENDING (waiting for the client). Any other status answers 409 INVALID_TRANSITION.
+        Also mounted at /content. Managers and admins only. Only a post that is IN_REVIEW can be approved: it stays IN_REVIEW with internalApprovalStatus APPROVED and approvalStatus PENDING (waiting for the client). Any other status answers 409 INVALID_TRANSITION. A post that already has this approval is returned unchanged, unless the client has rejected it or asked for changes (approvalStatus REJECTED or NEEDS_CHANGES): then the approval is recorded anew, the rejection note is cleared and the client is asked again. 409 VERSION_CONFLICT when `version` is not the current one.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContentDecisionInput"
       responses:
         "200":
           description: OK
@@ -5180,9 +5659,15 @@ paths:
       tags:
         - content
       summary: Record client approval (final approved state)
-      description: Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED and both approval statuses to APPROVED, clears any rejection note, and notifies admins and managers. Not stage-gated.
+      description: Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED and both approval statuses to APPROVED, clears any rejection note, and notifies admins and managers. The post must be IN_REVIEW (409 INVALID_TRANSITION) and still have the `version` in the body, when sent (409 VERSION_CONFLICT).
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContentDecisionInput"
       responses:
         "200":
           description: OK
@@ -5190,18 +5675,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ContentHandoffResult"
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /content-posts/{id}/approve:
     post:
       operationId: approveContentPost
       tags:
         - content
       summary: Approve a post (manager shortcut)
-      description: Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED with approvalStatus and internalApprovalStatus APPROVED. Not stage-gated. Returns the post row itself.
+      description: Also mounted at /content. Managers and admins only. Sets status ADMIN_APPROVED with approvalStatus and internalApprovalStatus APPROVED. The post must be IN_REVIEW (409 INVALID_TRANSITION) and still have the `version` in the body, when sent (409 VERSION_CONFLICT). Returns the post row itself.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContentDecisionInput"
       responses:
         "200":
           description: OK
@@ -5209,16 +5702,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ContentPost"
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /content-posts/{id}/reject:
     post:
       operationId: rejectContentPost
       tags:
         - content
       summary: Reject a post
-      description: Also mounted at /content. Managers and admins only. Sets approvalStatus and internalApprovalStatus to REJECTED and stores the note as rejectionNote. Does not change status. Returns the post row.
+      description: Also mounted at /content. Managers and admins only. Sets approvalStatus and internalApprovalStatus to REJECTED and stores the note as rejectionNote. The post must be IN_REVIEW (409 otherwise); it goes back to PRODUCTION and its task to IN_PROGRESS. 409 VERSION_CONFLICT when `version` is not the current one. Returns the post row.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5234,9 +5729,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ContentPost"
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /content-posts/{id}/versions:
     get:
       operationId: listContentVersions
@@ -5285,6 +5782,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /content-posts/{id}/versions/{versionId}/comments:
     post:
       operationId: createContentVersionComment
@@ -5317,7 +5815,7 @@ paths:
       tags:
         - content
       summary: Record the final deliverable file
-      description: Also mounted at /content. Needs content.edit, publishing.publish or publishing.manage. Sets finalUploadStatus UPLOADED, stores the file details, points assetsLink at finalStorageLocation and bumps the post's version counter. All four body fields are required (400 lists the missing ones).
+      description: Also mounted at /content. Needs content.edit, publishing.publish or publishing.manage. Sets finalUploadStatus UPLOADED, stores the file details and bumps the post's version counter. The post must be approved and not published yet (409 otherwise). A file that differs from the approved creative replaces it, returns the post to IN_REVIEW and keeps the previous creative in assetVersions. All four body fields are required (400 lists the missing ones).
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5337,6 +5835,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /content-posts/{id}/publish:
     post:
       operationId: publishContentPost
@@ -5344,8 +5843,9 @@ paths:
         - content
       summary: Mark a post as published, with evidence
       description: |-
-        Also mounted at /content. Needs publishing.publish, publishing.manage or content.edit. The final asset must already be uploaded (400 otherwise) and the body must carry publication evidence: publishedPlatform, publishedAccount, publishedUrl or platformPostId, and publicationProofUrl.
+        Also mounted at /content. Needs publishing.publish, publishing.manage or content.edit. The final asset must already be uploaded (400 otherwise) and the body must carry publication evidence: publishedPlatform, publishedAccount, publishedUrl or platformPostId, and publicationProofUrl. 400 VALIDATION_ERROR when publishedAt is not a date in the years 2000 to 9999.
         Sets status PUBLISHED, publishingStatus PUBLISHED and verificationStatus EMPLOYEE_REPORTED.
+        The post must be ADMIN_APPROVED, SCHEDULED or SCHEDULING with manager and client approval (409 otherwise). On a published post that is not verified yet, the call only corrects the evidence.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5365,6 +5865,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /content-posts/{id}/verify-publication:
     post:
       operationId: verifyContentPublication
@@ -5373,7 +5874,7 @@ paths:
       summary: Verify a reported publication
       description: |-
         Also mounted at /content. Needs publishing.manage or approvals.approve. The post must be published with a live URL or platform post id (400 otherwise). Four-eyes rule: whoever reported the publication cannot verify it (403), except a SUPER_ADMIN.
-        Sets verificationStatus SYSTEM_VERIFIED and status COMPLETED.
+        Sets verificationStatus SYSTEM_VERIFIED and status COMPLETED. A post that is already verified is refused with 409.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -5387,6 +5888,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /social-accounts:
     get:
       operationId: listSocialAccounts
@@ -5440,9 +5942,9 @@ paths:
       operationId: igniteSocialPosts
       tags:
         - social-accounts
-      summary: Create one scheduled post per platform
+      summary: Create one post for review per platform
       description: |-
-        Needs clients.edit and access to the client. Creates a content post for each listed platform (status SCHEDULED, contentType POST) sharing the same caption, title, schedule date and assets link. It does not publish anything to the platforms.
+        Needs clients.edit and access to the client. Creates a content post for each listed platform (status IN_REVIEW, contentType POST) sharing the same caption, title, schedule date and assets link. The posts need approval before they can be scheduled. It does not publish anything to the platforms.
         scheduledAt must not be in the past. Platforms: INSTAGRAM, FACEBOOK, YOUTUBE, LINKEDIN, TWITTER, TIKTOK or PINTEREST.
       requestBody:
         required: true
@@ -5509,7 +6011,7 @@ paths:
       summary: Shared client content calendar
       description: |-
         No sign-in; the unguessable share token in the path is the credential. Also served at /public/content/{shareToken} and /public/content-calendar/{shareToken}.
-        Returns the client's posts without internal production stages (SCRIPTING, SHOOTING, DESIGNING, PRODUCTION) and without internal fields. 410 when the link is revoked or expired. Errors use the short body {error: text}.
+        Returns the client's posts without internal production stages (SCRIPTING, SHOOTING, DESIGNING, PRODUCTION), cancelled posts and internal fields. A post the client sent back stays in the list while the team reworks it, with status IN_REVIEW and approvalStatus REJECTED or NEEDS_CHANGES. 410 when the link is revoked or expired.
       security: []
       parameters:
         - {name: shareToken, in: path, required: true, schema: {type: string}}
@@ -5520,10 +6022,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicCalendar"
-        "400": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "410": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "400": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "404": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "410": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "429": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
   /public/calendar/{shareToken}/approve/{postId}:
     post:
       operationId: approvePublicCalendarPost
@@ -5531,11 +6033,17 @@ paths:
         - public
       summary: Client approves a post
       description: |-
-        No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets the post to ADMIN_APPROVED / APPROVED and notifies the agency team. 409 when the post is still in an internal production stage; 410 when the link is revoked or expired.
+        No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets the post to ADMIN_APPROVED / APPROVED and notifies the agency team. 409 when the post is not up for client review, or with code VERSION_CONFLICT when it changed after the client opened it; 410 when the link is revoked or expired.
       security: []
       parameters:
         - {name: shareToken, in: path, required: true, schema: {type: string}}
         - {name: postId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicCalendarApproveInput"
       responses:
         "200":
           description: OK
@@ -5543,11 +6051,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicCalendarPost"
-        "400": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "409": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "410": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "400": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "404": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "409": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "410": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "429": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
   /public/calendar/{shareToken}/reject/{postId}:
     post:
       operationId: rejectPublicCalendarPost
@@ -5555,7 +6063,7 @@ paths:
         - public
       summary: Client rejects a post
       description: |-
-        No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus REJECTED and needsRevision, stores the reason (default "Rejected by client") and notifies the agency team. 409 when the post is still in an internal production stage; 410 when the link is revoked or expired.
+        No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus REJECTED and needsRevision, stores the reason (default "Rejected by client"), sends the post back to production and notifies the agency team. 409 when the post is not up for client review, or with code VERSION_CONFLICT when it changed after the client opened it; 410 when the link is revoked or expired.
       security: []
       parameters:
         - {name: shareToken, in: path, required: true, schema: {type: string}}
@@ -5573,11 +6081,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicCalendarPost"
-        "400": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "409": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "410": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "400": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "404": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "409": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "410": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "429": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
   /public/calendar/{shareToken}/request-changes/{postId}:
     post:
       operationId: requestPublicCalendarChanges
@@ -5585,7 +6093,7 @@ paths:
         - public
       summary: Client requests changes on a post
       description: |-
-        No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus NEEDS_CHANGES, adds a revision comment, reopens the linked task as URGENT and notifies the assignee and managers. 400 when attachmentUrl is not an http(s) URL; 409 when the post is still in an internal production stage; 410 when the link is revoked or expired.
+        No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Sets approvalStatus NEEDS_CHANGES, adds a revision comment, reopens the linked task as URGENT and notifies the assignee and managers. 400 when attachmentUrl is not an http(s) URL; 409 when the post is not up for client review, or with code VERSION_CONFLICT when it changed after the client opened it; 410 when the link is revoked or expired.
       security: []
       parameters:
         - {name: shareToken, in: path, required: true, schema: {type: string}}
@@ -5603,11 +6111,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicCalendarPost"
-        "400": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "409": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "410": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "400": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "404": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "409": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "410": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "429": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
   /public/calendar/{shareToken}/ideas:
     post:
       operationId: submitPublicCalendarIdea
@@ -5632,10 +6140,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicCalendarPost"
-        "400": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "410": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "400": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "404": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "409": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "410": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "429": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
   /public/calendar/{shareToken}/posts/{postId}/pin-comment:
     post:
       operationId: pinPublicCalendarComment
@@ -5661,10 +6170,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicCalendarPinCommentResult"
-        "400": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "410": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "400": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "404": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "409": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "410": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "429": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
   /public/portal/{token}:
     get:
       operationId: getPublicClientPortal
@@ -5673,7 +6183,7 @@ paths:
       summary: Client portal overview
       description: |-
         No sign-in; the client's portal token in the path is the credential. Also served at /public/client-portal/{token}.
-        Returns the client's profile, client-safe posts, projects, milestones, proposals and invoices. 404 for an unknown token, 410 when the portal link has expired.
+        Returns the client's profile, client-safe posts (the same ones as the shared calendar), projects, milestones, proposals and invoices. 404 for an unknown or turned-off token, 410 when the portal link has expired.
       security: []
       parameters:
         - {name: token, in: path, required: true, schema: {type: string}}
@@ -5684,9 +6194,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicPortal"
-        "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "410": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "404": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "410": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "429": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
   /public/proposals/{token}:
     get:
       operationId: getPublicProposal
@@ -5706,8 +6216,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicProposal"
-        "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "404": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "429": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
   /public/proposals/{token}/accept:
     post:
       operationId: acceptPublicProposal
@@ -5733,10 +6243,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicProposalAcceptResult"
-        "400": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "404": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "409": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
-        "429": {description: "Error with the short body {error: text}.", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "400": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "404": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "409": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
+        "429": {description: "Error (same body as every other route).", content: {application/json: {schema: {$ref: "#/components/schemas/PublicErrorResponse"}}}}
   /ideation/access:
     get:
       operationId: getIdeationAccess
@@ -7154,7 +7664,7 @@ paths:
       tags:
         - attachments
       summary: Upload a file and attach it to a record in one step
-      description: "Multipart form with one file field named `file`; the record comes from the query (entityType and entityId, same values as GET /attachments). Needs attachments.upload plus access to the record. The record is checked before the file is stored, and if saving the attachment fails the stored file is removed again, so no orphan file is left behind. File type and size limits are those of POST /uploads. Returns the attachment (201)."
+      description: "Multipart form with one file field named `file`; the record comes from the query (entityType and entityId, same values as GET /attachments). Needs attachments.upload plus access to the record. The record is checked before the file is stored, and if saving the attachment fails the stored file is removed again, so no orphan file is left behind. File type and size limits are those of POST /uploads. A damaged or cut-off upload answers 400 BAD_REQUEST. Returns the attachment (201)."
       parameters:
         - name: entityType
           in: query
@@ -7226,7 +7736,7 @@ paths:
       tags:
         - uploads
       summary: Upload a file
-      description: "Multipart form with one file field named `file`. Needs attachments.upload. Allowed types: images (png, jpg, gif, webp), documents (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt), media (mp4, mov, webm, mp3, wav, m4a) and zip; anything else is 415. The stored name is random. Maximum size comes from MAX_FILE_SIZE (default 50 MB). Use the returned url as the `url` of an attachment."
+      description: "Multipart form with one file field named `file`. Needs attachments.upload. Allowed types: images (png, jpg, gif, webp), documents (pdf, doc, docx, xls, xlsx, ppt, pptx, csv, txt), media (mp4, mov, webm, mp3, wav, m4a) and zip; anything else is 415. A damaged or cut-off upload answers 400 BAD_REQUEST. The stored name is random. Maximum size comes from MAX_FILE_SIZE (default 50 MB). Use the returned url as the `url` of an attachment."
       requestBody:
         required: true
         content:
@@ -8751,7 +9261,7 @@ paths:
       tags:
         - workload
       summary: Reassign a task to another employee
-      description: Needs tasks.edit and a manager role. A reason of at most 1000 characters is required and is stored on the task; the new assignee is notified. 400 for a missing or invalid taskId, newAssigneeId or reason, or an inactive assignee; 404 for an unknown task.
+      description: Needs tasks.edit and a manager role. A reason of at most 1000 characters is required and is stored on the task; the new assignee is notified. The linked content post gets the same assignee. 400 for a missing or invalid taskId, newAssigneeId or reason, or an inactive assignee; 404 for an unknown task.
       requestBody:
         required: true
         content:
@@ -9579,7 +10089,7 @@ components:
           type:
             - string
             - "null"
-          description: ISO 8601 timestamp.
+          description: ISO 8601 timestamp. Only sent to users who manage clients.
         createdAt:
           type: string
         updatedAt:
@@ -11623,29 +12133,30 @@ components:
             - "null"
         createdAt:
           type: string
-        clientApprovalStatus:
-          clientApprovedBy:
-          clientApprovedAt:
-          finalUploadStatus:
-          finalFileName:
-          finalFileType:
-          finalFileVersion:
-          finalStorageLocation:
-          finalUploadedBy:
-          finalUploadedAt:
-          publishingStatus:
-          publishedPlatform:
-          publishedAccount:
-          publishedUrl:
-          platformPostId:
-          publicationProofUrl:
-          publishedBy:
-          publishedAt:
-          verificationStatus:
-          verifiedBy:
-          verifiedAt:
-          version:
+        clientApprovalStatus: {type: [string, "null"]}
+        clientApprovedBy: {type: [string, "null"]}
+        clientApprovedAt: {type: [string, "null"]}
+        finalUploadStatus: {type: [string, "null"]}
+        finalFileName: {type: [string, "null"]}
+        finalFileType: {type: [string, "null"]}
+        finalFileVersion: {type: [string, "null"]}
+        finalStorageLocation: {type: [string, "null"]}
+        finalUploadedBy: {type: [string, "null"]}
+        finalUploadedAt: {type: [string, "null"]}
+        publishingStatus: {type: [string, "null"]}
+        publishedPlatform: {type: [string, "null"]}
+        publishedAccount: {type: [string, "null"]}
+        publishedUrl: {type: [string, "null"]}
+        platformPostId: {type: [string, "null"]}
+        publicationProofUrl: {type: [string, "null"]}
+        publishedBy: {type: [string, "null"]}
+        publishedAt: {type: [string, "null"]}
+        verificationStatus: {type: [string, "null"]}
+        verifiedBy: {type: [string, "null"]}
+        verifiedAt: {type: [string, "null"]}
+        version:
           type: integer
+          description: Goes up with every change. Send it back with an edit or a decision.
       required:
         - id
       additionalProperties: true
@@ -11716,7 +12227,7 @@ components:
             - string
             - "null"
       additionalProperties: true
-      description: Server-stamped fields (approval, publishing) are ignored.
+      description: Server-stamped fields (approval, final file, publishing and its evidence, asset versions) are ignored.
     ContentPostUpdate:
       type: object
       properties:
@@ -11782,8 +12293,11 @@ components:
           type:
             - string
             - "null"
+        version:
+          type: integer
+          description: The version the post was opened at. A post that was changed since is refused with 409 VERSION_CONFLICT. Without it there is no check.
       additionalProperties: true
-      description: Server-stamped fields (approval, publishing) are ignored.
+      description: Server-stamped fields (approval, final file, publishing and its evidence, asset versions) are ignored.
     ClientCalendarShareInput:
       type: object
       properties:
@@ -12713,6 +13227,84 @@ components:
           type:
             - integer
             - "null"
+    InvoiceAgeingAmounts:
+      type: object
+      properties:
+        invoiceCount:
+          type: integer
+        notDue:
+          type: number
+        days1to30:
+          type: number
+        days31to60:
+          type: number
+        days61to90:
+          type: number
+        over90:
+          type: number
+        overdue:
+          type: number
+          description: Sum of the four past-due buckets.
+        outstanding:
+          type: number
+          description: overdue plus notDue.
+      required:
+        - invoiceCount
+        - notDue
+        - days1to30
+        - days31to60
+        - days61to90
+        - over90
+        - overdue
+        - outstanding
+    InvoiceAgeing:
+      type: object
+      properties:
+        asOf:
+          type: string
+          description: Today in India, YYYY-MM-DD.
+        clients:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/InvoiceAgeingAmounts"
+              - type: object
+                properties:
+                  clientId:
+                    type:
+                      - string
+                      - "null"
+                  clientName:
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - clientId
+                  - clientName
+        totals:
+          $ref: "#/components/schemas/InvoiceAgeingAmounts"
+        otherCurrencies:
+          type: array
+          description: Currencies other than INR among the unpaid invoices.
+          items:
+            type: string
+        unreadableDueDates:
+          type: object
+          description: Unpaid invoices whose due date is not a real date; they are counted under notDue. Zeros when there are none.
+          properties:
+            invoiceCount:
+              type: integer
+            amount:
+              type: number
+          required:
+            - invoiceCount
+            - amount
+      required:
+        - asOf
+        - clients
+        - totals
+        - otherCurrencies
+        - unreadableDueDates
     NextNumberResponse:
       type: object
       properties:
@@ -14454,6 +15046,25 @@ components:
         - id
         - name
         - date
+    HolidayCreated:
+      allOf:
+        - $ref: "#/components/schemas/Holiday"
+        - $ref: "#/components/schemas/HolidayDeleted"
+    HolidayDeleted:
+      type: object
+      properties:
+        approvedLeaveRequests:
+          type: integer
+          description: Approved leave requests whose dates include that day. Their balance is not adjusted.
+      required:
+        - approvedLeaveRequests
+    HolidayAccess:
+      type: object
+      properties:
+        canManage:
+          type: boolean
+      required:
+        - canManage
     HolidayInput:
       type: object
       properties:
@@ -15016,6 +15627,38 @@ components:
         - id
         - userId
         - date
+    LeaveToday:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        startDate:
+          type: string
+        endDate:
+          type: string
+        returnsToBalance:
+          type: boolean
+          description: Whether a check-in gives a day back to the leave balance.
+        checkInCountsAs:
+          type: string
+          description: PRESENT or HALF_DAY, for a check-in now.
+        workingDay:
+          type: boolean
+          description: False when today is a holiday or a weekly day off, so a half day costs no pay.
+        locked:
+          type: boolean
+          description: Payroll of this month is finalized, so check-in on the leave day is refused.
+      required:
+        - id
+        - type
+        - startDate
+        - endDate
+        - returnsToBalance
+        - checkInCountsAs
+        - workingDay
+        - locked
     TodayAttendance:
       type: object
       properties:
@@ -15023,6 +15666,14 @@ components:
           type: boolean
         canMarkAbsent:
           type: boolean
+        canCorrect:
+          type: boolean
+          description: May decide on and make attendance corrections.
+        leaveToday:
+          description: Set when today is a day of approved leave and there is no check-in yet. Checking in cancels this leave day.
+          anyOf:
+            - $ref: "#/components/schemas/LeaveToday"
+            - type: "null"
         checkedIn:
           type: boolean
         status:
@@ -15075,6 +15726,8 @@ components:
             - string
             - "null"
       required:
+        - canCorrect
+        - leaveToday
         - checkedIn
     ProcessAbsentInput:
       type: object
@@ -15210,6 +15863,308 @@ components:
       required:
         - id
         - status
+    CheckInResult:
+      allOf:
+        - $ref: "#/components/schemas/Attendance"
+        - type: object
+          properties:
+            returnedLeave:
+              anyOf:
+                - $ref: "#/components/schemas/ReturnedLeaveDay"
+                - type: "null"
+              description: The day of approved leave this check-in turned into a worked day; null on any other day.
+          required:
+            - returnedLeave
+    AttendanceCorrectionInput:
+      type: object
+      required:
+        - date
+        - reason
+      properties:
+        date:
+          type: string
+          description: YYYY-MM-DD, today or earlier.
+        checkIn:
+          type: [string, "null"]
+          description: HH:MM, India time.
+        checkOut:
+          type: [string, "null"]
+          description: HH:MM, India time.
+        checkOutNextDay:
+          type: boolean
+          description: The shift ended after midnight.
+        status:
+          type: [string, "null"]
+          description: PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.
+        reason:
+          type: string
+    AttendanceDirectCorrectionInput:
+      type: object
+      required:
+        - userId
+        - date
+        - reason
+      properties:
+        userId:
+          type: string
+        date:
+          type: string
+          description: YYYY-MM-DD, today or earlier.
+        checkIn:
+          type: [string, "null"]
+          description: HH:MM, India time.
+        checkOut:
+          type: [string, "null"]
+          description: HH:MM, India time.
+        checkOutNextDay:
+          type: boolean
+          description: The shift ended after midnight.
+        status:
+          type: [string, "null"]
+          description: PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.
+        reason:
+          type: string
+    AttendanceCorrectionDecisionInput:
+      type: object
+      properties:
+        note:
+          type: string
+    AttendanceDayValues:
+      type: object
+      properties:
+        status:
+          type: string
+        checkInAt:
+          type:
+            - string
+            - "null"
+        checkOutAt:
+          type:
+            - string
+            - "null"
+        isLate:
+          type: boolean
+        overtimeMin:
+          type: integer
+        overtimeStatus:
+          type:
+            - string
+            - "null"
+      required:
+        - status
+        - checkInAt
+        - checkOutAt
+        - isLate
+        - overtimeMin
+        - overtimeStatus
+    ReturnedLeaveDay:
+      type: object
+      properties:
+        type:
+          type: string
+          description: CASUAL, SICK, EARNED or UNPAID.
+        date:
+          type: string
+        daysReturned:
+          type: integer
+          description: Days that go back to the balance, never more than it shows as used (0 for unpaid leave, or when there is no balance for that year).
+      required:
+        - type
+        - date
+        - daysReturned
+    CorrectionPreview:
+      type: object
+      description: What approving a pending request would do now.
+      properties:
+        blocked:
+          type: [string, "null"]
+          description: Why approving would be refused, in words for the user; null when it would work.
+        after:
+          anyOf:
+            - $ref: "#/components/schemas/AttendanceDayValues"
+            - type: "null"
+          description: The day after approving; null when blocked.
+        overtimeReview:
+          type: [string, "null"]
+          description: NEEDED (approved overtime changes and needs a new review), REMOVED, or null when no approved overtime is touched.
+        returnedLeave:
+          anyOf:
+            - $ref: "#/components/schemas/ReturnedLeaveDay"
+            - type: "null"
+          description: The day of approved leave that becomes a worked day.
+      required:
+        - blocked
+        - after
+        - overtimeReview
+        - returnedLeave
+    AttendanceCorrectionRow:
+      allOf:
+        - $ref: "#/components/schemas/AttendanceCorrection"
+        - type: object
+          properties:
+            userName:
+              type: [string, "null"]
+            requestedByName:
+              type: [string, "null"]
+            decidedByName:
+              type: [string, "null"]
+            current:
+              anyOf:
+                - $ref: "#/components/schemas/AttendanceDayValues"
+                - type: "null"
+              description: The day as it stands now; null when it has no row.
+            preview:
+              anyOf:
+                - $ref: "#/components/schemas/CorrectionPreview"
+                - type: "null"
+              description: Null unless the request is PENDING.
+          required:
+            - userName
+            - requestedByName
+            - decidedByName
+            - current
+            - preview
+    AttendanceCorrectionResult:
+      allOf:
+        - $ref: "#/components/schemas/AttendanceCorrection"
+        - type: object
+          properties:
+            returnedLeave:
+              anyOf:
+                - $ref: "#/components/schemas/ReturnedLeaveDay"
+                - type: "null"
+              description: Set when the correction took a day out of approved leave. Null after a rejection.
+            overtimeReview:
+              type: [string, "null"]
+              description: NEEDED (approved overtime changed and needs a new review), REMOVED, or null when no approved overtime was touched.
+          required:
+            - returnedLeave
+            - overtimeReview
+    AttendanceCorrection:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        date:
+          type: string
+        requestedCheckInAt:
+          type:
+            - string
+            - "null"
+        requestedCheckOutAt:
+          type:
+            - string
+            - "null"
+        requestedStatus:
+          type:
+            - string
+            - "null"
+        reason:
+          type: string
+        requestedBy:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          description: PENDING, APPROVED, REJECTED or WITHDRAWN.
+        decidedBy:
+          type:
+            - string
+            - "null"
+          description: Null for a withdrawn request.
+        decidedAt:
+          type:
+            - string
+            - "null"
+          description: ISO 8601 timestamp; for a withdrawn request the time it was withdrawn.
+        decisionNote:
+          type:
+            - string
+            - "null"
+        before:
+          anyOf:
+            - $ref: "#/components/schemas/AttendanceDayValues"
+            - type: "null"
+          description: The day before the correction; null while undecided or when it had no row.
+        after:
+          anyOf:
+            - $ref: "#/components/schemas/AttendanceDayValues"
+            - type: "null"
+          description: The day after the correction; null until applied.
+        createdAt:
+          type: string
+      required:
+        - id
+        - userId
+        - date
+        - requestedCheckInAt
+        - requestedCheckOutAt
+        - requestedStatus
+        - reason
+        - requestedBy
+        - status
+        - decidedBy
+        - decidedAt
+        - decisionNote
+        - before
+        - after
+        - createdAt
+    UnusedLeaveDays:
+      type: object
+      properties:
+        from:
+          type: string
+          description: The first day that stops being leave.
+        days:
+          type: integer
+          description: Leave days that stop being leave. 0 with whole true is leave without a leave day in it; it can still be cancelled.
+        daysReturned:
+          type: integer
+          description: Days that go back to the balance (0 for unpaid leave).
+        whole:
+          type: boolean
+          description: Nothing of the leave remains.
+        includesToday:
+          type: boolean
+          description: Today stops being leave too, so it counts as absent unless the person checks in. False when today is a holiday or a weekly day off.
+      required:
+        - from
+        - days
+        - daysReturned
+        - whole
+        - includesToday
+    LeaveCancelInput:
+      type: object
+      properties:
+        reason:
+          type: string
+    LeaveCutShortInput:
+      type: object
+      required:
+        - lastDay
+      properties:
+        lastDay:
+          type: string
+          description: YYYY-MM-DD
+        reason:
+          type: string
+    LeaveEndResult:
+      allOf:
+        - $ref: "#/components/schemas/LeaveRequest"
+        - type: object
+          properties:
+            days:
+              type: integer
+              description: Leave days that stopped being leave.
+            daysReturned:
+              type: integer
+              description: Days that went back to the balance.
+          required:
+            - days
+            - daysReturned
     LeaveRequest:
       type: object
       properties:
@@ -15234,7 +16189,7 @@ components:
             - "null"
         status:
           type: string
-          description: PENDING, APPROVED or REJECTED.
+          description: PENDING, APPROVED, REJECTED or CANCELLED.
         reviewedBy:
           type:
             - string
@@ -15467,6 +16422,10 @@ components:
           type: number
         employeeCount:
           type: integer
+        pendingCorrections:
+          type: integer
+          minimum: 0
+          description: Undecided attendance corrections dated in the month. Sent to payroll managers only.
         totalOutflow:
           type: number
         totalGrossPayout:
@@ -15607,6 +16566,69 @@ components:
         - month
         - finalized
         - payslip
+    PayDetails:
+      type: object
+      properties:
+        userId:
+          type: string
+        name:
+          type: string
+        monthlySalary:
+          type: number
+          description: 0 when no salary is recorded.
+        bankAccountNo:
+          type:
+            - string
+            - "null"
+          description: Masked, last four characters only.
+        bankIfsc:
+          type:
+            - string
+            - "null"
+          description: 11-character IFSC.
+        panNumber:
+          type:
+            - string
+            - "null"
+          description: 10-character PAN.
+        canEditSalary:
+          type: boolean
+          description: True only for a Super Admin.
+        canEditBank:
+          type: boolean
+          description: Whether you may change the bank account, IFSC and PAN. False on another account with a manager-level role or admin access unless you are Super Admin.
+      required:
+        - userId
+        - name
+        - monthlySalary
+        - bankAccountNo
+        - bankIfsc
+        - panNumber
+        - canEditSalary
+        - canEditBank
+    PayDetailsInput:
+      type: object
+      properties:
+        monthlySalary:
+          type:
+            - number
+            - "null"
+          description: Zero or more. Null clears it (stored as 0).
+        bankAccountNo:
+          type:
+            - string
+            - "null"
+          description: 6 to 34 letters and digits, never the masked value.
+        bankIfsc:
+          type:
+            - string
+            - "null"
+          description: 11-character IFSC.
+        panNumber:
+          type:
+            - string
+            - "null"
+          description: 10-character PAN.
     ReopenPayrollInput:
       type: object
       properties:
@@ -16415,6 +17437,11 @@ components:
           description: 1 to 200 content post ids (UUIDs).
           items:
             type: string
+        versions:
+          type: object
+          description: The version of each post the approver looked at, by post id. A post left out is not checked.
+          additionalProperties:
+            type: integer
       required:
         - ids
     ContentBatchApproveResult:
@@ -16432,7 +17459,12 @@ components:
             $ref: "#/components/schemas/ContentPost"
         skipped:
           type: array
-          description: Ids that were not approved because the post is not IN_REVIEW (or does not exist).
+          description: Ids that were not approved because the post is not IN_REVIEW, does not exist or changed.
+          items:
+            type: string
+        changed:
+          type: array
+          description: The skipped ids whose post has another version than the one sent.
           items:
             type: string
       required:
@@ -16440,6 +17472,7 @@ components:
         - count
         - posts
         - skipped
+        - changed
     ContentScriptTemplateInput:
       type: object
       properties:
@@ -16747,12 +17780,21 @@ components:
         - success
         - comment
         - post
+    ContentDecisionInput:
+      type: object
+      properties:
+        version:
+          type: integer
+          description: The version of the post the approver looked at. Without it there is no check.
     ContentRejectInput:
       type: object
       properties:
         note:
           type: [string, "null"]
-          description: Stored as the post's rejectionNote.
+          description: Stored as the post's rejectionNote. At most 2000 characters.
+        version:
+          type: integer
+          description: The version of the post the approver looked at. Without it there is no check.
     ContentCreativeVersion:
       type: object
       properties:
@@ -16835,6 +17877,7 @@ components:
                 $ref: "#/components/schemas/ContentCreativeFileComment"
     ContentVersionInput:
       type: object
+      description: The three URLs must be http(s) links or uploaded files (400 otherwise).
       properties:
         fileUrl:
           type: string
@@ -16892,7 +17935,7 @@ components:
           type: string
         finalStorageLocation:
           type: string
-          description: Where the file is stored (link or path). Also becomes the post's assetsLink.
+          description: An http(s) link, an uploaded file path or one of the post's own files (400 otherwise). A different file also becomes the post's assetsLink.
       required:
         - finalFileName
         - finalFileType
@@ -16907,13 +17950,13 @@ components:
           type: string
         publishedUrl:
           type: string
-          description: Required unless platformPostId is given.
+          description: Required unless platformPostId is given. An http(s) link or uploaded file.
         platformPostId:
           type: string
           description: Required unless publishedUrl is given.
         publicationProofUrl:
           type: string
-          description: Screenshot or other evidence link.
+          description: Screenshot or other evidence. An http(s) link or uploaded file.
         publishedAt:
           type: string
           description: ISO 8601 timestamp. Defaults to now.
@@ -17017,13 +18060,9 @@ components:
         - created
         - posts
     PublicErrorResponse:
-      type: object
-      description: Body of the public (no sign-in) routes' 4xx and 5xx answers. Not the ErrorResponse shape.
-      properties:
-        error:
-          type: string
-      required:
-        - error
+      description: Body of the public (no sign-in) routes' 4xx and 5xx answers. The server gives it the ErrorResponse shape like everywhere else.
+      allOf:
+        - $ref: "#/components/schemas/ErrorResponse"
     PublicCalendarPost:
       type: object
       description: Client-safe view of a content post; internal owners, stamps and scripts-in-progress are left out.
@@ -17068,8 +18107,16 @@ components:
           type: [string, "null"]
         needsRevision:
           type: [string, boolean, "null"]
+        version:
+          type: integer
+          description: Goes up with every change. Send it back with a decision.
+        canReview:
+          type: boolean
+          description: Whether the client may approve, reject or ask for changes now.
       required:
         - id
+        - version
+        - canReview
     PublicCalendar:
       type: object
       properties:
@@ -17092,12 +18139,21 @@ components:
         - clientId
         - clientName
         - posts
+    PublicCalendarApproveInput:
+      type: object
+      properties:
+        version:
+          type: integer
+          description: The version of the post the client looked at. Without it there is no check.
     PublicCalendarRejectInput:
       type: object
       properties:
         reason:
           type: string
           description: Up to 1000 characters. Defaults to "Rejected by client".
+        version:
+          type: integer
+          description: The version of the post the client looked at. Without it there is no check.
     PublicCalendarChangeRequestInput:
       type: object
       properties:
@@ -17116,6 +18172,9 @@ components:
         attachmentUrl:
           type: string
           description: Must be an http(s) URL.
+        version:
+          type: integer
+          description: The version of the post the client looked at. Without it there is no check.
     PublicCalendarIdeaInput:
       type: object
       properties:

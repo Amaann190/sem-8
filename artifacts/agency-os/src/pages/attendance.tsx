@@ -1,6 +1,7 @@
 import { downloadBlob } from "@/lib/download";
-import { useState } from "react";
-import { useListAttendance, useListUsers, useGetTodayAttendance, getListAttendanceQueryKey } from "@workspace/api-client-react";
+import { useEffect, useState } from "react";
+import { useSearch } from "wouter";
+import { useListAssignableUsers, useListAttendance, useListUsers, useGetTodayAttendance, getListAttendanceQueryKey } from "@workspace/api-client-react";
 import type { Attendance, ListAttendanceParams } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/App";
@@ -9,9 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AlertTriangle, Download } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AlertTriangle, ClipboardPen, Download } from "lucide-react";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { OvertimePanel } from "@/components/attendance/overtime-panel";
+import { CorrectionDialog, type CorrectionTarget } from "@/components/attendance/correction-dialog";
+import { CorrectionsPanel } from "@/components/attendance/corrections-panel";
 import { ShiftCard } from "@/components/attendance/shift-card";
 import { LiveBoard } from "@/components/attendance/live-board";
 import { MonthlySummary } from "@/components/attendance/monthly-summary";
@@ -43,12 +47,25 @@ export default function AttendancePage() {
   const { user } = useAuth();
   // Asked of the server, so the page offers exactly what the list and "mark absent" routes will accept.
   const { data: todayStatus } = useGetTodayAttendance();
-  const access = todayStatus as { canViewAll?: boolean; canMarkAbsent?: boolean } | undefined;
+  const access = todayStatus as { canViewAll?: boolean; canMarkAbsent?: boolean; canCorrect?: boolean } | undefined;
   const isUserAdminOrManager = access?.canViewAll === true;
+  const canCorrect = access?.canCorrect === true;
+  const [correcting, setCorrecting] = useState<CorrectionTarget | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string>("ALL");
   const [month, setMonth] = useState(currentMonthIST);
   const [markingAbsent, setMarkingAbsent] = useState(false);
-  const { data: usersList } = useListUsers({ query: { enabled: isUserAdminOrManager } as never });
+  const { data: usersList, isError: usersFailed } = useListUsers({ query: { enabled: isUserAdminOrManager } as never });
+  // The team list needs more rights than correcting a day does; without them the names-only list fills the picker.
+  const namesOnly = canCorrect && (!isUserAdminOrManager || usersFailed);
+  const { data: names, isError: namesFailed } = useListAssignableUsers({ query: { enabled: namesOnly } as never });
+  const people: Array<{ id: string; name: string }> = (namesOnly ? names : usersList) ?? [];
+
+  // A notification link (?correction=) opens the Corrections tab, which highlights that request.
+  const linkedCorrection = new URLSearchParams(useSearch()).get("correction");
+  const [tab, setTab] = useState(linkedCorrection ? "corrections" : "overtime");
+  useEffect(() => {
+    if (linkedCorrection) setTab("corrections");
+  }, [linkedCorrection]);
 
   const monthValid = MONTH_RE.test(month);
   const thisMonth = currentMonthIST();
@@ -131,6 +148,14 @@ export default function AttendancePage() {
               <AlertTriangle className="h-4 w-4" /> {markingAbsent ? "Marking..." : "Mark Absent (Today)"}
             </Button>
           )}
+          <Button variant="outline" size="sm" className="gap-2" onClick={() => setCorrecting({ mode: "request" })}>
+            <ClipboardPen className="h-4 w-4" /> Ask for a Correction
+          </Button>
+          {canCorrect && (
+            <Button variant="outline" size="sm" className="gap-2" onClick={() => setCorrecting({ mode: "direct" })}>
+              <ClipboardPen className="h-4 w-4" /> Correct a Day
+            </Button>
+          )}
           {history.length > 0 && (
             <Button
               variant="outline"
@@ -189,12 +214,35 @@ export default function AttendancePage() {
           </div>
         </CardHeader>
         <CardContent>
-          <AttendanceHistoryTable rows={paginate(history, historyPage)} loading={historyLoading} isError={historyError} showEmployee={isUserAdminOrManager} />
+          <AttendanceHistoryTable rows={paginate(history, historyPage)} loading={historyLoading} isError={historyError} showEmployee={isUserAdminOrManager}
+            canCorrect={(r) => r.userId === user?.id || canCorrect}
+            onCorrect={(r) => setCorrecting(r.userId === user?.id
+              ? { mode: "request", date: r.date ?? undefined }
+              : { mode: "direct", date: r.date ?? undefined, userId: r.userId, userName: r.userName })}
+          />
           <Pagination page={historyPage} total={history.length} onPageChange={setHistoryPage} noun="records" />
         </CardContent>
       </Card>
 
-      <OvertimePanel currentUserId={user?.id} title={isUserAdminOrManager ? "Overtime Approvals" : "My Overtime"} />
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="overtime">Overtime</TabsTrigger>
+          <TabsTrigger value="corrections">Corrections</TabsTrigger>
+        </TabsList>
+        <TabsContent value="overtime">
+          <OvertimePanel currentUserId={user?.id} title={isUserAdminOrManager ? "Overtime Approvals" : "My Overtime"} />
+        </TabsContent>
+        <TabsContent value="corrections">
+          <CorrectionsPanel currentUserId={user?.id} canDecide={canCorrect} linkedId={linkedCorrection} />
+        </TabsContent>
+      </Tabs>
+
+      <CorrectionDialog
+        target={correcting}
+        employees={people.filter((u) => u.id !== user?.id).map((u) => ({ id: u.id, name: u.name }))}
+        employeesFailed={namesOnly && namesFailed && !names}
+        onClose={() => setCorrecting(null)}
+      />
     </div>
   );
 }

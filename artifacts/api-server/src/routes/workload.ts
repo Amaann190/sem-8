@@ -16,6 +16,7 @@ import { requirePermission, isManagerRole, canManageTaskWorkspace } from "../mid
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { istDate, todayIST } from "../lib/ist";
+import { syncPostFromTask } from "../lib/contentMoves";
 import { logger } from "../lib/logger";
 
 const router = Router();
@@ -155,7 +156,13 @@ router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (re
   if (!assignee) throw createError("New assignee not found or inactive", 400);
 
   const actorId = (req as any).userId;
-  const [updated] = await db.transaction(async (tx) => {
+  const updated = await db.transaction(async (tx) => {
+    const [before] = await tx
+      .select()
+      .from(tasksTable)
+      .where(and(eq(tasksTable.id, String(taskId)), isNull(tasksTable.deletedAt)))
+      .for("update");
+    if (!before) throw createError("Task not found", 404);
     const [row] = await tx
       .update(tasksTable)
       .set({
@@ -164,10 +171,11 @@ router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (re
         updatedAt: new Date(),
         updatedBy: actorId,
       })
-      .where(and(eq(tasksTable.id, String(taskId)), isNull(tasksTable.deletedAt)))
+      .where(eq(tasksTable.id, before.id))
       .returning();
 
-    if (!row) throw createError("Task not found", 404);
+    // The linked content post follows its task, as on the Task Board. The status stays, so nothing is approved here.
+    await syncPostFromTask(tx, before, row, { id: actorId, canApprove: true, isManager: true });
 
     await tx.insert(workflowOutboxTable).values({
       eventType: "TASK_REASSIGNED",
@@ -180,7 +188,7 @@ router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (re
       idempotencyKey: `task_reassign:${row.id}:${crypto.randomUUID()}`,
     });
 
-    return [row];
+    return row;
   });
 
   if (newAssigneeId !== actorId) {

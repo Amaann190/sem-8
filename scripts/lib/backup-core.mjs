@@ -773,7 +773,7 @@ async function matchSourceSchema(client, manifest, warn) {
 async function loadDatabase(client, manifest, dir, warn, log) {
   await inTransaction(client, "BEGIN", async () => {
     // The last word on "empty": checked again under locks that keep every other session out until the commit. The
-    // migrations insert no rows (0000 to 0005 contain no INSERT; the backfill UPDATE in 0005 finds nothing in an empty
+    // migrations insert no rows (0000 to 0006 contain no INSERT; the backfill UPDATE in 0005 finds nothing in an empty
     // database), so any row here was written by somebody else and must not be deleted. A future migration that inserts
     // data has to be handled explicitly at this point.
     const before = await listPublicTables(client);

@@ -593,7 +593,7 @@ function HawanHubContent() {
                 <div className="flex gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 dark:bg-amber-950/20 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
                   <span className="shrink-0 mt-0.5">ℹ️</span>
                   <span>
-                    Posts are added to your <strong>Content Calendar</strong> as "Scheduled" so your team can track them.
+                    Posts are added to your <strong>Content Calendar</strong> as "In review". Approve them, then schedule them.
                     Hawan Hub does not publish to the platforms itself: your team publishes each post from the calendar.
                   </span>
                 </div>

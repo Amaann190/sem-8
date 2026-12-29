@@ -7,6 +7,7 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import {
+  hasPermission,
   requirePermission,
   isManagerRole,
   canManageTaskWorkspace,
@@ -16,6 +17,7 @@ import { canEmployeeAccessTask } from "../middleware/taskAccess";
 import { NotificationService } from "../services/notificationService";
 import { logger, notificationLogger } from "../lib/logger";
 import { istDate } from "../lib/ist";
+import { isManagerOrAdmin, syncPostFromTask } from "../lib/contentMoves";
 import { parsePagination, setTotalCount, selectListFields } from "../lib/pagination";
 import { hideItemForUser, getHiddenEntityIds, deleteHiddenItemsForEntity } from "../services/hiddenItemsService";
 
@@ -643,16 +645,30 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
     }
   }
 
-  const [row] = await db
-    .update(tasksTable)
-    .set({ ...sanitized, updatedAt: new Date(), updatedBy: requesterId })
-    .where(and(eq(tasksTable.id, (req.params.id as string)), liveTask))
-    .returning();
-  if (!row) throw createError("Not found", 404);
+  // The linked content post moves in the same transaction; a move its stage does not allow refuses the whole change.
+  // `before` is the task as it was when this change got its turn: history and notices compare with it, because somebody
+  // else may have moved the task after it was read above.
+  const isManager = isManagerOrAdmin(requesterSystemRole, Boolean((req as any).userIsDelegatedAdmin), (req as any).userRole);
+  const { before, row } = await db.transaction(async (tx) => {
+    const [before] = await tx.select().from(tasksTable).where(and(eq(tasksTable.id, task.id), liveTask)).for("update");
+    if (!before) throw createError("Not found", 404);
+    const [updated] = await tx
+      .update(tasksTable)
+      .set({ ...sanitized, updatedAt: new Date(), updatedBy: requesterId })
+      .where(eq(tasksTable.id, task.id))
+      .returning();
+    await syncPostFromTask(tx, before, updated, {
+      id: requesterId,
+      // The same rule as the approval actions of the content calendar.
+      canApprove: hasPermission(req, "content.edit") && isManager,
+      isManager,
+    });
+    return { before, row: updated };
+  });
 
   // Record immutable task_events for Daily Operations Reporting
-  if (task.status !== row.status) {
-    const wasDone = DONE_TASK_STATUSES.has(String(task.status || ""));
+  if (before.status !== row.status) {
+    const wasDone = DONE_TASK_STATUSES.has(String(before.status || ""));
     const isNowDone = DONE_TASK_STATUSES.has(String(row.status || ""));
     let eventType = "STATUS_CHANGED";
     if (!wasDone && isNowDone) eventType = "COMPLETED";
@@ -663,22 +679,22 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
       taskId: row.id,
       eventType,
       actorId: requesterId,
-      fromStatus: task.status,
+      fromStatus: before.status,
       toStatus: row.status,
       completedBy: isNowDone ? requesterId : null,
     });
   }
-  if ((task.assigneeId || null) !== (row.assigneeId || null)) {
+  if ((before.assigneeId || null) !== (row.assigneeId || null)) {
     await recordTaskEvent({
       taskId: row.id,
-      eventType: task.assigneeId ? "REASSIGNED" : "ASSIGNED",
+      eventType: before.assigneeId ? "REASSIGNED" : "ASSIGNED",
       actorId: requesterId,
-      fromAssigneeId: task.assigneeId,
+      fromAssigneeId: before.assigneeId,
       toAssigneeId: row.assigneeId,
       metadata: sanitized.reassignmentReason ? { reason: sanitized.reassignmentReason } : {},
     });
   }
-  if ((task.approvalStatus || null) !== (row.approvalStatus || null) && row.approvalStatus) {
+  if ((before.approvalStatus || null) !== (row.approvalStatus || null) && row.approvalStatus) {
     await recordTaskEvent({
       taskId: row.id,
       eventType:
@@ -692,106 +708,12 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
     });
   }
 
-  // Bi-directional Auto-Sync with Content Studio
-  try {
-    const [linkedPost] = await db
-      .select({
-        id: contentPostsTable.id,
-        status: contentPostsTable.status,
-        mediaUrls: contentPostsTable.mediaUrls,
-        coverImageUrl: contentPostsTable.coverImageUrl,
-      })
-      .from(contentPostsTable)
-      .where(eq(contentPostsTable.linkedTaskId, row.id));
-
-    if (linkedPost) {
-      // Query task attachments to sync deliverables & preview artworks
-      const taskAttachments = await db
-        .select({
-          url: fileAttachmentsTable.url,
-          filename: fileAttachmentsTable.filename,
-        })
-        .from(fileAttachmentsTable)
-        .where(
-          and(
-            inArray(fileAttachmentsTable.entityType, ["task", "tasks"]),
-            eq(fileAttachmentsTable.entityId, row.id)
-          )
-        );
-
-      const attachedUrls = taskAttachments.map((a) => a.url).filter(Boolean);
-      const postUpdates: any = {};
-      const statusChanged = task.status !== row.status;
-      const approvalNewlyApproved =
-        task.approvalStatus !== row.approvalStatus && row.approvalStatus === "APPROVED";
-      const terminalPostStatuses = new Set([
-        "ADMIN_APPROVED",
-        "SCHEDULED",
-        "PUBLISHED",
-        "POSTED",
-        "COMPLETED",
-      ]);
-
-      if (statusChanged && row.status === "IN_REVIEW" && linkedPost.status !== "IN_REVIEW") {
-        postUpdates.status = "IN_REVIEW";
-      } else if (
-        ((statusChanged && DONE_TASK_STATUSES.has(String(row.status || ""))) || approvalNewlyApproved) &&
-        !terminalPostStatuses.has(String(linkedPost.status || ""))
-      ) {
-        postUpdates.status = "ADMIN_APPROVED";
-        postUpdates.approvalStatus = "APPROVED";
-        postUpdates.approvedAt = new Date();
-        postUpdates.approvedBy = row.approvedBy || requesterId;
-      } else if (statusChanged && row.status === "IN_PROGRESS" && linkedPost.status === "IN_REVIEW") {
-        postUpdates.status = "PRODUCTION";
-        postUpdates.needsRevision = "true";
-      } else if (
-        statusChanged &&
-        row.status === "IN_PROGRESS" &&
-        !terminalPostStatuses.has(String(linkedPost.status || "")) &&
-        linkedPost.status !== "PRODUCTION"
-      ) {
-        postUpdates.status = "PRODUCTION";
-      }
-
-      if ((task.assigneeId || null) !== (row.assigneeId || null)) {
-        postUpdates.assigneeId = row.assigneeId || null;
-      }
-      if ((task.dueDate?.getTime?.() || null) !== (row.dueDate?.getTime?.() || null) && row.dueDate) {
-        postUpdates.taskDueDate = istDate(row.dueDate);
-      }
-
-      if (attachedUrls.length > 0) {
-        const existingMedia = Array.isArray(linkedPost.mediaUrls) ? linkedPost.mediaUrls : [];
-        const mergedMedia = Array.from(new Set([...existingMedia, ...attachedUrls]));
-        postUpdates.mediaUrls = mergedMedia;
-        postUpdates.mediaFiles = mergedMedia;
-        if (!linkedPost.coverImageUrl && attachedUrls[0]) {
-          postUpdates.coverImageUrl = attachedUrls[0];
-        }
-      }
-
-      if (row.deliverables && (row.deliverables.startsWith("http://") || row.deliverables.startsWith("https://"))) {
-        postUpdates.assetsLink = row.deliverables;
-      }
-
-      if (Object.keys(postUpdates).length > 0) {
-        await db
-          .update(contentPostsTable)
-          .set(postUpdates)
-          .where(eq(contentPostsTable.id, linkedPost.id));
-      }
-    }
-  } catch (syncPostErr) {
-    logger.warn({ syncPostErr }, "Failed to sync task status back to linked content post");
-  }
-
   logger.info({
     taskId: row.id,
     assigneeId: row.assigneeId,
     creatorId: row.requestedBy || row.createdBy,
     approverId: row.approvedBy,
-    currentStatus: task.status,
+    currentStatus: before.status,
     nextStatus: row.status,
     approvalDecision: row.approvalStatus,
   }, "[Task Workflow] Task status/approval updated");
@@ -803,10 +725,10 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
 
     // 1. Assignee or co-assignees changed — notify team members
     const notifyAssignees = new Set<string>();
-    if (row.assigneeId && row.assigneeId !== task.assigneeId && row.assigneeId !== requesterId) {
+    if (row.assigneeId && row.assigneeId !== before.assigneeId && row.assigneeId !== requesterId) {
       notifyAssignees.add(row.assigneeId);
     }
-    const oldCo = new Set(Array.isArray(task.coAssignees) ? (task.coAssignees as string[]) : []);
+    const oldCo = new Set(Array.isArray(before.coAssignees) ? (before.coAssignees as string[]) : []);
     const newCo = Array.isArray(row.coAssignees) ? (row.coAssignees as string[]) : [];
     for (const ca of newCo) {
       if (ca && typeof ca === "string" && !oldCo.has(ca) && ca !== requesterId) {
@@ -829,7 +751,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
     }
 
     // 2. Approval status changed
-    if (sanitized.approvalStatus && sanitized.approvalStatus !== task.approvalStatus && task.requestedBy) {
+    if (sanitized.approvalStatus && sanitized.approvalStatus !== before.approvalStatus && task.requestedBy) {
       if (sanitized.approvalStatus === "MANAGER_APPROVED" && task.requestedBy !== requesterId) {
         await NotificationService.createNotification({
           userId: task.requestedBy,
@@ -873,7 +795,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
     }
 
     // 3. Status changed
-    if (sanitized.status && sanitized.status !== task.status) {
+    if (sanitized.status && sanitized.status !== before.status) {
       if (sanitized.status === "IN_REVIEW") {
         // Task submitted for review -> Notify Admins/Managers and creator
         await NotificationService.notifyAdminsAndManagers({
@@ -902,7 +824,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
             actionUrl: "/tasks",
           });
         }
-      } else if (task.status === "IN_REVIEW" && sanitized.status === "IN_PROGRESS") {
+      } else if (before.status === "IN_REVIEW" && sanitized.status === "IN_PROGRESS") {
         // Manager requested revisions / rejected work from review
         if (row.assigneeId && row.assigneeId !== requesterId) {
           const reasonText = sanitized.rejectionReason || sanitized.notes || sanitized.assignmentNote;
@@ -963,7 +885,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
             actionUrl: "/tasks",
           });
         }
-      } else if (sanitized.status === "IN_PROGRESS" && task.status === "IN_REVIEW") {
+      } else if (sanitized.status === "IN_PROGRESS" && before.status === "IN_REVIEW") {
         // Manager requested changes / sent back to In Progress
         if (row.assigneeId && row.assigneeId !== requesterId) {
           await NotificationService.createNotification({
@@ -998,7 +920,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
     // 4. Due date changed
     // Dates are compared by value (getTime), never by reference: a Date parsed from the request is a new object
     // every time, so `!==` would notify on every save that merely repeats the current deadline.
-    if (dueDateChanged(sanitized.dueDate, task.dueDate) && row.assigneeId && row.assigneeId !== requesterId) {
+    if (dueDateChanged(sanitized.dueDate, before.dueDate) && row.assigneeId && row.assigneeId !== requesterId) {
       await NotificationService.createNotification({
         userId: row.assigneeId,
         title: "⏰ Task Deadline Changed",
@@ -1014,7 +936,7 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
     }
 
     // 5. Priority changed
-    if (sanitized.priority && sanitized.priority !== task.priority && row.assigneeId && row.assigneeId !== requesterId) {
+    if (sanitized.priority && sanitized.priority !== before.priority && row.assigneeId && row.assigneeId !== requesterId) {
       await NotificationService.createNotification({
         userId: row.assigneeId,
         title: "⚡ Task Priority Updated",

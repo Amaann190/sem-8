@@ -29,7 +29,7 @@ describe("Phase 3: Content Lifecycle, Versioning Invalidation & Publication Evid
       .returning();
     tempClientId = client.id;
 
-    // 1. Create a content post that is internally approved
+    // 1. Create a content post that is approved
     const [post] = await db
       .insert(contentPostsTable)
       .values({
@@ -37,7 +37,7 @@ describe("Phase 3: Content Lifecycle, Versioning Invalidation & Publication Evid
         clientId: tempClientId,
         platform: "INSTAGRAM",
         contentType: "REEL",
-        status: "APPROVED",
+        status: "ADMIN_APPROVED",
         approvalStatus: "APPROVED",
         internalApprovalStatus: "APPROVED",
         finalUploadStatus: "PENDING",
@@ -75,16 +75,22 @@ describe("Phase 3: Content Lifecycle, Versioning Invalidation & Publication Evid
     expect(verRes.body.post.internalApprovalStatus).toBe("PENDING");
     expect(verRes.body.post.approvalStatus).toBe("PENDING");
 
-    // 4. Final asset upload succeeds without marking post as published
-    const uploadRes = await request(app)
+    expect(verRes.body.post.status).toBe("IN_REVIEW");
+
+    // 4. The new version needs approval again; then the final asset upload succeeds without publishing the post
+    const upload = () => request(app)
       .post(`/api/content-posts/${tempPostId}/final-upload`)
       .set("Authorization", `Bearer ${admin.token}`)
       .send({
         finalFileName: "January_Reel_04_Final.mp4",
         finalFileType: "MP4",
         finalFileVersion: "V2",
-        finalStorageLocation: "https://cdn.example.com/reel_v2_final.mp4",
+        finalStorageLocation: "https://cdn.example.com/reel_v2.mp4",
       });
+    expect((await upload()).status).toBe(409);
+    const approveRes = await request(app).post(`/api/content-posts/${tempPostId}/approve`).set("Authorization", `Bearer ${admin.token}`);
+    expect(approveRes.status).toBe(200);
+    const uploadRes = await upload();
     expect(uploadRes.status).toBe(200);
     expect(uploadRes.body.finalUploadStatus).toBe("UPLOADED");
     expect(uploadRes.body.publishingStatus).not.toBe("PUBLISHED");

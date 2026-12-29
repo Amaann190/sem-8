@@ -27,6 +27,7 @@ import { loadAccessibleLead, PROTECTED_LEAD_FIELDS } from "../lib/leadAccess";
 import { logger } from "../lib/logger";
 import { parseOptInPage, setTotalCount, countWhere } from "../lib/pagination";
 import { addDays } from "../lib/ist";
+import { auditPortalLink, withoutPortalToken } from "./clients";
 
 const router = Router();
 
@@ -262,6 +263,8 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
     }).returning();
 
     createdClient = client;
+    // The conversion also creates the client's portal link, so it is recorded like any other link.
+    await auditPortalLink(tx, requesterId, client, "PORTAL_LINK_CREATED", client.portalTokenExpiresAt);
 
     // 3. Create Project & SOP Tasks
     if (createProject) {
@@ -465,7 +468,8 @@ router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async 
   return res.status(200).json({
     success: true,
     lead: { ...lead, stage: "WON" },
-    client: createdClient,
+    // Someone who may convert a lead but not manage clients does not get the portal token.
+    client: createdClient && withoutPortalToken(req, createdClient),
     project: createdProject,
     tasksCreated: createdTasks.length,
     document: createdDocument,

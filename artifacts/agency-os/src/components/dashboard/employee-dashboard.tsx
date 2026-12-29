@@ -18,6 +18,12 @@ import { UpcomingTasksCard } from "./employee/upcoming-tasks-card";
 import { useEmployeeDashboardData } from "./employee/use-employee-dashboard-data";
 import { useTaskReviewActions } from "./use-task-review-actions";
 
+type LeaveRow = { id: string; status: string; type?: string; reason?: string | null; createdAt?: string | null; reviewedAt?: string | null };
+
+/** A worked day inside approved leave splits the request into two rows with the same submission and approval times: one request. */
+const countRequests = (rows: LeaveRow[]) =>
+  new Set(rows.map((l) => (l.reviewedAt ? [l.type, l.createdAt, l.reviewedAt, l.reason].join("|") : l.id))).size;
+
 const isOpenTask = (status?: string | null) => status !== "COMPLETED" && status !== "DONE";
 
 export function EmployeeDashboard({
@@ -61,9 +67,9 @@ export function EmployeeDashboard({
 
   // Counts are for this user's own reports and leaves only (see useEmployeeDashboardData).
   const reportCounts = countReportsByStatus(myWorkReports.data ?? []);
-  const leaves = myLeaves.data ?? [];
-  const pendingLeaves = leaves.filter((l) => l.status === "PENDING").length;
-  const approvedLeaves = leaves.filter((l) => l.status === "APPROVED").length;
+  const leaves: LeaveRow[] = myLeaves.data ?? [];
+  const pendingLeaves = countRequests(leaves.filter((l) => l.status === "PENDING"));
+  const approvedLeaves = countRequests(leaves.filter((l) => l.status === "APPROVED"));
 
   const unreadCount = unreadNotifications.data?.unreadCount ?? 0;
   const isManager = isManagerOrAdminRole(user) || Boolean(safeStats.isManager);

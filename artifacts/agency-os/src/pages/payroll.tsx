@@ -17,8 +17,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useConfirm, usePromptText } from "@/components/common/confirm-dialog";
 import { OvertimePanel } from "@/components/attendance/overtime-panel";
+import { PayDetailsDialog } from "@/components/payroll/pay-details-dialog";
+import { HolidaysCard } from "@/components/settings/holidays-card";
+import { zeroSalaryNames } from "@/components/payroll/pay-details-logic";
 import {
-  Wallet, Calendar, UserCheck, AlertCircle, Printer, Lock, LockOpen, ShieldCheck,
+  Wallet, Calendar, UserCheck, AlertCircle, Printer, Lock, LockOpen, Pencil, ShieldCheck,
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -70,6 +73,8 @@ interface PayrollSummary {
   workingDaysInMonth?: number;
   finalized?: boolean;
   finalizedAt?: string | null;
+  /** Undecided attendance corrections of the month; only sent to payroll managers. */
+  pendingCorrections?: number;
   /** Notes to print with the figures (for example that statutory deductions are not calculated). */
   notes?: string[];
 }
@@ -87,6 +92,7 @@ export default function PayrollPage() {
   const confirmAction = useConfirm();
   const promptText = usePromptText();
   const [selectedMonth, setSelectedMonth] = useState(currentMonthIST);
+  const [payEmployee, setPayEmployee] = useState<{ userId: string; name: string } | null>(null);
   // The month input can be cleared (empty string); only a real YYYY-MM is sent to the server.
   const monthIsValid = MONTH_RE.test(selectedMonth);
   const isRoot = String(user?.systemRole ?? user?.role ?? "").toUpperCase() === "SUPER_ADMIN";
@@ -150,6 +156,8 @@ export default function PayrollPage() {
 
   const handleFinalize = async () => {
     const pending = employees.reduce((a, e) => a + num(e.pendingOvertimeHours), 0);
+    const noSalary = zeroSalaryNames(employees);
+    const corrections = num(summary?.pendingCorrections);
     const ok = await confirmAction({
       title: `Finalize payroll for ${monthLabel(selectedMonth)}?`,
       description: (
@@ -157,9 +165,21 @@ export default function PayrollPage() {
           This saves every payslip for the month as it is today and locks it. Later changes to salaries, holidays,
           leaves or attendance will not change these payslips, and overtime for the month can no longer be approved.
           Only a Super Admin can reopen a finalized month.
+          {noSalary.length > 0 && (
+            <span className="block mt-2 font-semibold text-amber-700 dark:text-amber-400">
+              {noSalary.length === 1 ? "1 employee has" : `${noSalary.length} employees have`} a salary of 0, so their payslip pays nothing: {noSalary.join(", ")}.
+              If that is wrong, a Super Admin can set it under Pay details first.
+            </span>
+          )}
           {pendingLeaveCount > 0 && (
             <span className="block mt-2 font-semibold text-amber-700 dark:text-amber-400">
               {pendingLeaveCount} leave request(s) for this month are still pending. Decide them first: unapproved days are deducted.
+            </span>
+          )}
+          {corrections > 0 && (
+            <span className="block mt-2 font-semibold text-amber-700 dark:text-amber-400">
+              {corrections === 1 ? "1 attendance correction for this month is" : `${corrections} attendance corrections for this month are`} still pending.
+              Decide {corrections === 1 ? "it" : "them"} first: a correction cannot be approved once the month is finalized.
             </span>
           )}
           {pending > 0 && (
@@ -169,8 +189,8 @@ export default function PayrollPage() {
           )}
         </>
       ),
-      confirmLabel: "Finalize month",
-      destructive: false,
+      confirmLabel: noSalary.length > 0 ? "Finalize with salary 0" : "Finalize month",
+      destructive: noSalary.length > 0,
     });
     if (ok) finalizeMutation.mutate();
   };
@@ -228,7 +248,7 @@ export default function PayrollPage() {
               <TableHead className="text-right">Gross</TableHead>
               <TableHead className="text-right">Net payable</TableHead>
               <TableHead>Bank</TableHead>
-              <TableHead className="text-center">Payslip</TableHead>
+              <TableHead className="text-center">{isPayrollManager ? "Actions" : "Payslip"}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -282,7 +302,19 @@ export default function PayrollPage() {
                       <span className="italic opacity-60">Not configured</span>
                     )}
                   </TableCell>
-                  <TableCell className="text-center">
+                  <TableCell className="text-center whitespace-nowrap">
+                    {isPayrollManager && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs gap-1 mr-1.5"
+                        aria-label={`Pay details of ${empName}`}
+                        onClick={() => setPayEmployee({ userId: emp.userId, name: empName })}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Pay details
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="outline"
@@ -466,6 +498,8 @@ export default function PayrollPage() {
       ) : (
         register
       )}
+      <HolidaysCard explainNoAccess={isPayrollManager} />
+      {isPayrollManager && <PayDetailsDialog employee={payEmployee} onClose={() => setPayEmployee(null)} />}
     </div>
   );
 }

@@ -1,14 +1,20 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { attendance, users, leaveRequests, agencySettings, holidaysTable, timeEntriesTable } from "@workspace/db/schema";
+import { attendance, attendanceCorrectionsTable, users, leaveRequests, agencySettings, holidaysTable, timeEntriesTable } from "@workspace/db/schema";
 import { eq, and, sql, isNull, gte, lte, desc, inArray } from "drizzle-orm";
 import { requirePermission, hasPermission, isManagerRole } from "../middleware/auth";
 import { canApproveOvertime, requireOvertimeApprover } from "../lib/overtimeAccess";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
-import { computeOvertimeMinutes, isValidDateString, parseMonth, round2, PAYROLL_RULES } from "../lib/payroll-calc";
+import { isValidDateString, parseMonth, round2, PAYROLL_RULES } from "../lib/payroll-calc";
 import { isMonthFinalized, lockPayrollMonth } from "../lib/payroll-service";
+import { breakAtCheckOut, checkInOutcome, overtimeClaim, overtimeMinutes, parseAgencyDateTime } from "../lib/attendanceRules";
+import { findLeaveDay, lockOpenMonths, lockUserLeave, releaseLeaveDay, workingDaysFor } from "../services/leaveDays";
+import {
+  applyCorrection, checkCorrection, correctionToApi, dayValues, EMPLOYEE_LEFT, getCorrectionApproverIds, overtimeReviewAfter, parseCorrection,
+  previewCorrections,
+} from "../services/attendanceCorrections";
 import { NotificationService } from "../services/notificationService";
 import { notificationLogger } from "../lib/logger";
 import { todayIST, istDate, addDays } from "../lib/ist";
@@ -22,10 +28,7 @@ function getTodayDateStr(): string {
   return todayIST();
 }
 
-export function parseAgencyDateTime(dateStr: string, timeStr: string): Date {
-  const [hh, mm] = (timeStr || "00:00").split(":").map((v) => (v || "00").padStart(2, "0"));
-  return new Date(`${dateStr}T${hh}:${mm}:00+05:30`);
-}
+export { parseAgencyDateTime };
 
 export async function processAutomaticAbsentMarking(targetDateStr?: string) {
   const today = getTodayDateStr();
@@ -162,7 +165,8 @@ export function isManagerOrAdmin(
 /** What the attendance page may show: the same rules the list and "mark absent" routes apply. */
 function attendanceAccess(req: any) {
   const canViewAll = isManagerOrAdmin(req.userSystemRole, Boolean(req.userIsDelegatedAdmin), req.userRoleText);
-  return { canViewAll, canMarkAbsent: canViewAll && hasPermission(req, "attendance.manage") };
+  const canCorrect = hasPermission(req, "attendance.manage");
+  return { canViewAll, canMarkAbsent: canViewAll && canCorrect, canCorrect };
 }
 
 /**
@@ -183,12 +187,6 @@ async function currentShift(userId: string) {
     return Boolean(since) && Date.now() - since!.getTime() < 18 * 3_600_000;
   });
   return open ?? todayRow;
-}
-
-/** Overtime starts at the end of the standard day, and never before the person actually arrived. */
-function overtimeFloor(date: string, workDayEnd: string, checkInAt: Date | null): Date {
-  const workEnd = parseAgencyDateTime(date, workDayEnd);
-  return checkInAt && checkInAt > workEnd ? checkInAt : workEnd;
 }
 
 router.get("/attendance", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
@@ -268,87 +266,50 @@ router.post("/attendance/check-in", requirePermission("attendance.record"), asyn
   if (!user) throw createError("Unauthorized", 401);
 
   const today = getTodayDateStr();
-  const existing = await db.query.attendance.findFirst({
-    where: and(eq(attendance.userId, userId), eq(attendance.date, today)),
-  });
-
-  const settings = await db.query.agencySettings.findFirst({
-    where: eq(agencySettings.id, "default"),
-  });
-  const workDayStart = settings?.workDayStart || "09:00";
-  const gracePeriodMin = settings?.gracePeriodMin ?? 30;
-  const halfDayCutoffTime = settings?.halfDayCutoffTime || "12:00";
-
-  const now = new Date();
-  const baseStart = parseAgencyDateTime(today, workDayStart);
-  const graceCutoff = new Date(baseStart.getTime() + (gracePeriodMin * 60000));
-  const halfDayCutoff = parseAgencyDateTime(today, halfDayCutoffTime);
-
-  let status = "PRESENT";
-  let isLate = false;
-
-  if (now > graceCutoff && now <= halfDayCutoff) {
-    status = "PRESENT";
-    isLate = true;
-  } else if (now > halfDayCutoff) {
-    status = "HALF_DAY";
-    isLate = true;
-  }
-
   const { workMode = "WFO", locationNote } = req.body || {};
 
-  if (existing) {
-    if (existing.status === "ABSENT") {
-      const [updated] = await db.update(attendance)
-        .set({
-          checkInAt: now,
-          status,
-          isLate,
-          workMode,
-          locationNote: locationNote || null,
-        })
-        .where(eq(attendance.id, existing.id))
-        .returning();
-
-      return res.json({
-        ...updated,
-        userName: user.name,
-        checkInAt: updated.checkInAt?.toISOString() ?? null,
-        checkOutAt: updated.checkOutAt?.toISOString() ?? null,
-        status: updated.status,
-      });
+  // One transaction under the person's leave lock: a leave that is being approved, cancelled or worked today is
+  // changed together with the attendance row, or not at all.
+  const { record, returnedLeave } = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    await lockUserLeave(executor, userId);
+    const existing = await executor.query.attendance.findFirst({
+      where: and(eq(attendance.userId, userId), eq(attendance.date, today)),
+    });
+    if (existing && existing.status !== "ABSENT" && existing.status !== "ON_LEAVE") {
+      throw createError("Already checked in today", 400);
     }
-    throw createError(existing.status === "ON_LEAVE" ? "You are on approved leave today" : "Already checked in today", 400);
-  }
 
-  const [record] = await db.insert(attendance).values({
-    id: crypto.randomUUID(),
-    userId,
-    checkInAt: now,
-    status,
-    isLate,
-    workMode,
-    locationNote: locationNote || null,
-    date: today,
-  })
-  .onConflictDoUpdate({
-    target: [attendance.userId, attendance.date],
-    set: {
-      checkInAt: sql`COALESCE(${attendance.checkInAt}, ${now})`,
-      status,
-      isLate,
-      workMode,
-      locationNote: locationNote || null,
-    },
-  })
-  .returning();
+    // Working on a day of approved leave: that one day stops being leave and goes back to the balance.
+    let returned = null;
+    if (existing?.status === "ON_LEAVE" || (await findLeaveDay(executor, userId, today))) {
+      await lockOpenMonths(executor, today, today, "you can check in on a day of leave");
+      returned = await releaseLeaveDay(executor, userId, today, userId);
+    }
+
+    const settings = await executor.query.agencySettings.findFirst({
+      where: eq(agencySettings.id, "default"),
+    });
+    const now = new Date();
+    const checkIn = { checkInAt: now, ...checkInOutcome(today, now, settings), workMode, locationNote: locationNote || null };
+    const [saved] = await executor
+      .insert(attendance)
+      .values({ id: crypto.randomUUID(), userId, date: today, ...checkIn })
+      .onConflictDoUpdate({
+        target: [attendance.userId, attendance.date],
+        set: { ...checkIn, checkInAt: sql`COALESCE(${attendance.checkInAt}, ${now})` },
+      })
+      .returning();
+    return { record: saved, returnedLeave: returned };
+  });
 
   return res.json({
     ...record,
     userName: user.name,
     checkInAt: record.checkInAt?.toISOString() ?? null,
-    checkOutAt: null,
+    checkOutAt: record.checkOutAt?.toISOString() ?? null,
     status: record.status,
+    returnedLeave,
   });
 }));
 
@@ -387,36 +348,12 @@ router.post("/attendance/check-out", requirePermission("attendance.record"), asy
   const settings = await db.query.agencySettings.findFirst({
     where: eq(agencySettings.id, "default"),
   });
-  const workDayEnd = settings?.workDayEnd || "18:00";
   const now = new Date();
-  const workEnd = overtimeFloor(existing.date, workDayEnd, existing.checkInAt);
-  // Overtime has one source: time between the end of the standard day and check-out. It is only a
-  // claim (PENDING) until a manager approves it; payroll pays approved overtime only.
-  const overtimeMin = computeOvertimeMinutes({ workEnd, checkOutAt: now });
-
-  let totalBreakMin = existing.breakDurationMin || 0;
-  let breakEndAt = existing.breakEndAt;
-  let breakStatus = existing.breakStatus || "IDLE";
-  if (existing.breakStatus === "ON_BREAK" && existing.breakStartAt) {
-    const bStart = new Date(existing.breakStartAt);
-    const addedBreak = Math.max(1, Math.round((now.getTime() - bStart.getTime()) / 60000));
-    totalBreakMin += addedBreak;
-    breakEndAt = now;
-    breakStatus = "IDLE";
-  }
-
   const [updated] = await db.update(attendance)
     .set({
       checkOutAt: now,
-      overtimeMin,
-      overtimeStatus: overtimeMin > 0 ? "PENDING" : null,
-      overtimeApprovedMin: null,
-      overtimeApprovedBy: null,
-      overtimeApprovedAt: null,
-      overtimeReviewNote: null,
-      breakDurationMin: totalBreakMin,
-      breakEndAt,
-      breakStatus,
+      ...overtimeClaim(overtimeMinutes({ ...existing, checkOutAt: now }, settings)),
+      ...breakAtCheckOut(existing, now),
     })
     .where(eq(attendance.id, existing.id))
     .returning();
@@ -436,6 +373,28 @@ router.get("/attendance/today", requirePermission("attendance.view"), asyncHandl
 
   const checkedIn = !!record && record.status !== "ABSENT" && record.status !== "ON_LEAVE" && !!record.checkInAt;
 
+  // Before checking in on a day of approved leave, the page says what that does: the day stops being leave.
+  let leaveToday = null;
+  if (!checkedIn) {
+    const today = getTodayDateStr();
+    const found = await findLeaveDay(db, userId, today);
+    if (found) {
+      const settings = await db.query.agencySettings.findFirst({ where: eq(agencySettings.id, "default") });
+      leaveToday = {
+        id: found.leave.id,
+        type: found.leave.type,
+        startDate: found.leave.startDate,
+        endDate: found.leave.endDate,
+        returnsToBalance: found.daysReturned > 0,
+        checkInCountsAs: checkInOutcome(today, new Date(), settings).status,
+        // On a holiday or a weekly day off a half day costs no pay, and the page must not say that it does.
+        workingDay: (await workingDaysFor(db, today, today)).length > 0,
+        // Payroll of this month is finalized: check-in on a leave day is refused until a Super Admin reopens it.
+        locked: await isMonthFinalized(db, today.slice(0, 7)),
+      };
+    }
+  }
+
   return res.json({
     // What the attendance page may offer this viewer.
     ...attendanceAccess(req),
@@ -452,6 +411,7 @@ router.get("/attendance/today", requirePermission("attendance.view"), asyncHandl
     overtimeMin: record?.overtimeMin ?? 0,
     overtimeStatus: record?.overtimeStatus ?? null,
     attendanceId: record?.id ?? null,
+    leaveToday,
   });
 }));
 
@@ -597,24 +557,12 @@ router.post("/attendance/overtime-check-out", requirePermission("attendance.reco
   const settings = await db.query.agencySettings.findFirst({
     where: eq(agencySettings.id, "default"),
   });
-  const workEnd = overtimeFloor(existing.date, settings?.workDayEnd || "18:00", existing.checkInAt);
   // One total for the day: the automatic window (standard end -> check-out) and the manual session are
   // merged, so time that appears in both is counted once. The result is a new PENDING request.
-  const totalOvertimeMin = computeOvertimeMinutes({
-    workEnd,
-    checkOutAt: existing.checkOutAt,
-    sessions: [{ start: existing.overtimeCheckInAt, end: now }],
-  });
-
   const [updated] = await db.update(attendance)
     .set({
       overtimeCheckOutAt: now,
-      overtimeMin: totalOvertimeMin,
-      overtimeStatus: totalOvertimeMin > 0 ? "PENDING" : null,
-      overtimeApprovedMin: null,
-      overtimeApprovedBy: null,
-      overtimeApprovedAt: null,
-      overtimeReviewNote: null,
+      ...overtimeClaim(overtimeMinutes({ ...existing, overtimeCheckOutAt: now }, settings)),
     })
     .where(eq(attendance.id, existing.id))
     .returning();
@@ -803,6 +751,246 @@ router.post("/attendance/overtime/:id/approve", ...requireOvertimeApprover, vali
 // POST /api/attendance/overtime/:id/reject  (a manager, see lib/overtimeAccess.ts; never your own)
 router.post("/attendance/overtime/:id/reject", ...requireOvertimeApprover, validateBody(RejectOvertimeBody), asyncHandler(async (req, res) => {
   return reviewOvertime(req, res, "REJECTED");
+}));
+
+// ---------------------------------------------------------------------------------------------
+// Attendance corrections. The employee asks for a day of their own; someone with attendance.manage decides, or corrects
+// a day directly. Nobody decides on or corrects their own day, but everybody can withdraw their own open request. Every
+// correction stays in attendance_corrections.
+// ---------------------------------------------------------------------------------------------
+
+// GET /api/attendance/corrections?status=&month=&userId=  (own ones; everybody's for attendance managers)
+router.get("/attendance/corrections", requirePermission("attendance.view"), asyncHandler(async (req, res) => {
+  const { status, month, userId } = req.query as Record<string, string>;
+  const conditions = [];
+  if (!hasPermission(req, "attendance.manage")) {
+    conditions.push(eq(attendanceCorrectionsTable.userId, (req as any).userId as string));
+  } else if (userId) {
+    if (!isValidUUID(userId)) throw createError("Invalid userId format", 400);
+    conditions.push(eq(attendanceCorrectionsTable.userId, userId));
+  }
+  if (status) {
+    const upper = String(status).toUpperCase();
+    if (!["PENDING", "APPROVED", "REJECTED", "WITHDRAWN"].includes(upper)) {
+      throw createError("status must be PENDING, APPROVED, REJECTED or WITHDRAWN", 400, undefined, "status");
+    }
+    conditions.push(eq(attendanceCorrectionsTable.status, upper));
+  }
+  if (month) {
+    const info = parseMonth(month);
+    if (!info) throw createError("month must be in YYYY-MM format", 400, undefined, "month");
+    conditions.push(gte(attendanceCorrectionsTable.date, info.startDate), lte(attendanceCorrectionsTable.date, info.endDate));
+  }
+
+  const rows = await db
+    .select({ correction: attendanceCorrectionsTable, day: attendance })
+    .from(attendanceCorrectionsTable)
+    .leftJoin(attendance, and(eq(attendance.userId, attendanceCorrectionsTable.userId), eq(attendance.date, attendanceCorrectionsTable.date)))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(desc(attendanceCorrectionsTable.createdAt))
+    .limit(500);
+  const people = [...new Set(rows.flatMap(({ correction: c }) => [c.userId, c.requestedBy, c.decidedBy]).filter((id): id is string => !!id))];
+  const accounts = people.length > 0
+    ? await db.select({ id: users.id, name: users.name, deletedAt: users.deletedAt }).from(users).where(inArray(users.id, people))
+    : [];
+  const names = new Map(accounts.map((u) => [u.id, u.name]));
+  const left = new Set(accounts.filter((u) => u.deletedAt).map((u) => u.id));
+  const previews = await previewCorrections(
+    db,
+    rows.filter((r) => r.correction.status === "PENDING").map((r) => ({ ...r, employeeLeft: left.has(r.correction.userId) })),
+  );
+  return res.json(rows.map(({ correction: c, day }) => ({
+    ...correctionToApi(c),
+    userName: names.get(c.userId) ?? null,
+    requestedByName: c.requestedBy ? names.get(c.requestedBy) ?? null : null,
+    decidedByName: c.decidedBy ? names.get(c.decidedBy) ?? null : null,
+    // The day as it stands now, next to what is asked for.
+    current: day ? dayValues(day) : null,
+    // Pending requests only: what approving would do now.
+    preview: previews.get(c.id) ?? null,
+  })));
+}));
+
+// POST /api/attendance/corrections { date, checkIn?, checkOut?, checkOutNextDay?, status?, reason }: ask for your own day
+router.post("/attendance/corrections", requirePermission("attendance.record"), asyncHandler(async (req, res) => {
+  const userId = (req as any).userId as string;
+  const ask = parseCorrection(req.body);
+
+  const correction = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    // The same checks as at approval, so a request that could never be approved is refused now.
+    await checkCorrection(executor, userId, ask);
+    const [row] = await executor
+      .insert(attendanceCorrectionsTable)
+      .values({ userId, requestedBy: userId, ...ask })
+      .onConflictDoNothing()
+      .returning();
+    if (!row) throw createError(`You already have a correction request for ${ask.date} waiting for a decision`, 409, "CORRECTION_PENDING", "date");
+    return row;
+  });
+
+  try {
+    const [user] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+    await NotificationService.createNotificationsForUsers((await getCorrectionApproverIds()).filter((id) => id !== userId), {
+      title: "Attendance correction requested",
+      message: `${user?.name ?? "An employee"} asked for a correction of ${ask.date}: ${ask.reason}`,
+      type: "ATTENDANCE",
+      priority: "MEDIUM",
+      referenceId: correction.id,
+      referenceType: "ATTENDANCE_CORRECTION",
+      createdBy: userId,
+      action: "Review",
+      actionUrl: "/attendance",
+    });
+  } catch (e) {
+    notificationLogger.warn({ err: e }, "Failed to notify managers on attendance correction request");
+  }
+  return res.status(201).json(correctionToApi(correction));
+}));
+
+// POST /api/attendance/corrections/:id/withdraw: take back your own request while nobody has decided it
+router.post("/attendance/corrections/:id/withdraw", requirePermission("attendance.record"), asyncHandler(async (req, res) => {
+  const id = req.params.id as string;
+  if (!isValidUUID(id)) throw createError("Invalid correction id format", 400);
+  const userId = (req as any).userId as string;
+
+  const correction = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    // The same row lock as a decision, so a request is either decided or withdrawn, never both.
+    const [existing] = await executor.select().from(attendanceCorrectionsTable).where(eq(attendanceCorrectionsTable.id, id)).for("update").limit(1);
+    if (!existing) throw createError("Correction request not found", 404);
+    if (existing.userId !== userId) throw createError("Forbidden: You can only withdraw your own correction request", 403);
+    if (existing.status !== "PENDING") {
+      throw createError(`Correction request has already been ${existing.status.toLowerCase()}`, 409);
+    }
+    const [row] = await executor
+      .update(attendanceCorrectionsTable)
+      .set({ status: "WITHDRAWN", decidedAt: new Date() })
+      .where(eq(attendanceCorrectionsTable.id, id))
+      .returning();
+    return row;
+  });
+
+  try {
+    const [user] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+    await NotificationService.createNotificationsForUsers((await getCorrectionApproverIds()).filter((approver) => approver !== userId), {
+      title: "Correction request withdrawn",
+      message: `${user?.name ?? "An employee"} withdrew the correction request for ${correction.date}. Nothing to decide.`,
+      type: "ATTENDANCE",
+      priority: "LOW",
+      referenceId: correction.id,
+      referenceType: "ATTENDANCE_CORRECTION",
+      createdBy: userId,
+      actionUrl: "/attendance",
+    });
+  } catch (e) {
+    notificationLogger.warn({ err: e }, "Failed to notify managers on a withdrawn attendance correction");
+  }
+  return res.json(correctionToApi(correction));
+}));
+
+/** Tells the employee when a correction sent approved (paid) overtime back to review, or removed it. */
+const overtimeNote = (review: "NEEDED" | "REMOVED" | null) =>
+  review === "NEEDED" ? " The approved overtime of that day changed and needs a new review before it is paid."
+    : review === "REMOVED" ? " The approved overtime of that day was removed."
+      : "";
+
+async function notifyCorrected(userId: string, actorId: string, correctionId: string, title: string, message: string) {
+  try {
+    await NotificationService.createNotification({
+      userId, title, message, type: "ATTENDANCE", priority: "MEDIUM", referenceId: correctionId, referenceType: "ATTENDANCE_CORRECTION",
+      createdBy: actorId, actionUrl: "/attendance",
+    });
+  } catch (e) {
+    notificationLogger.warn({ err: e }, "Failed to notify user on attendance correction");
+  }
+}
+
+// POST /api/attendance/corrections/direct { userId, date, ..., reason }: a manager corrects someone else's day
+router.post("/attendance/corrections/direct", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
+  const actorId = (req as any).userId as string;
+  const userId = req.body?.userId;
+  if (typeof userId !== "string" || !isValidUUID(userId)) throw createError("userId must be a valid ID", 400, undefined, "userId");
+  if (userId === actorId) throw createError("Forbidden: You cannot correct your own attendance; ask for a correction instead", 403);
+  const ask = parseCorrection(req.body);
+  const [user] = await db.select({ id: users.id }).from(users).where(and(eq(users.id, userId), isNull(users.deletedAt)));
+  if (!user) throw createError("Employee not found", 404);
+
+  const { correction, returnedLeave, closedRequest } = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    // The employee's own open request for this day is closed with it: approving it later would undo this correction.
+    // Its row is locked before the leave lock, in the same order as a decision, so the two cannot block each other.
+    const openRequest = and(
+      eq(attendanceCorrectionsTable.userId, userId),
+      eq(attendanceCorrectionsTable.date, ask.date),
+      eq(attendanceCorrectionsTable.status, "PENDING"),
+    );
+    await executor.select({ id: attendanceCorrectionsTable.id }).from(attendanceCorrectionsTable).where(openRequest).for("update");
+    const { before, after, returnedLeave } = await applyCorrection(executor, userId, ask, actorId);
+    const closed = await executor
+      .update(attendanceCorrectionsTable)
+      .set({ status: "REJECTED", decidedBy: actorId, decidedAt: new Date(), decisionNote: "Corrected directly by a manager" })
+      .where(openRequest)
+      .returning({ id: attendanceCorrectionsTable.id });
+    const [row] = await executor
+      .insert(attendanceCorrectionsTable)
+      .values({ userId, requestedBy: actorId, ...ask, status: "APPROVED", decidedBy: actorId, decidedAt: new Date(), before, after })
+      .returning();
+    return { correction: row, returnedLeave, closedRequest: closed.length > 0 };
+  });
+  const overtimeReview = overtimeReviewAfter(correction.before, correction.after);
+  await notifyCorrected(
+    userId, actorId, correction.id, "Attendance corrected",
+    `Your attendance on ${ask.date} was corrected.${overtimeNote(overtimeReview)}${closedRequest ? " Your own request for this day is closed." : ""} Reason: ${ask.reason}`,
+  );
+  return res.status(201).json({ ...correctionToApi(correction), returnedLeave, overtimeReview });
+}));
+
+async function decideCorrection(req: any, res: any, decision: "APPROVED" | "REJECTED") {
+  const id = req.params.id as string;
+  if (!isValidUUID(id)) throw createError("Invalid correction id format", 400);
+  const actorId = req.userId as string;
+  const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 500) || null : null;
+
+  const { correction, returnedLeave } = await db.transaction(async (tx) => {
+    const executor = tx as unknown as typeof db;
+    const [existing] = await executor.select().from(attendanceCorrectionsTable).where(eq(attendanceCorrectionsTable.id, id)).for("update").limit(1);
+    if (!existing) throw createError("Correction request not found", 404);
+    if (existing.userId === actorId) {
+      throw createError(`Forbidden: You cannot ${decision === "APPROVED" ? "approve" : "reject"} your own correction`, 403);
+    }
+    if (existing.status !== "PENDING") {
+      throw createError(`Correction request has already been ${existing.status.toLowerCase()}`, 409);
+    }
+    if (decision === "APPROVED") {
+      const [owner] = await executor.select({ deletedAt: users.deletedAt }).from(users).where(eq(users.id, existing.userId));
+      if (owner?.deletedAt) throw createError(EMPLOYEE_LEFT, 409, "EMPLOYEE_LEFT");
+    }
+    const applied = decision === "APPROVED" ? await applyCorrection(executor, existing.userId, existing, actorId) : null;
+    const [row] = await executor
+      .update(attendanceCorrectionsTable)
+      .set({ status: decision, decidedBy: actorId, decidedAt: new Date(), decisionNote: note, before: applied?.before, after: applied?.after })
+      .where(eq(attendanceCorrectionsTable.id, id))
+      .returning();
+    return { correction: row, returnedLeave: applied?.returnedLeave ?? null };
+  });
+  const word = decision === "APPROVED" ? "approved" : "rejected";
+  const overtimeReview = overtimeReviewAfter(correction.before, correction.after);
+  await notifyCorrected(
+    correction.userId, actorId, id, `Attendance correction ${word}`,
+    `Your correction of ${correction.date} was ${word}.${overtimeNote(overtimeReview)}${note ? ` Note: ${note}` : ""}`,
+  );
+  return res.json({ ...correctionToApi(correction), returnedLeave, overtimeReview });
+}
+
+// POST /api/attendance/corrections/:id/approve { note? }  (attendance.manage; never your own)
+router.post("/attendance/corrections/:id/approve", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
+  return decideCorrection(req, res, "APPROVED");
+}));
+
+// POST /api/attendance/corrections/:id/reject { note? }  (attendance.manage; never your own)
+router.post("/attendance/corrections/:id/reject", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
+  return decideCorrection(req, res, "REJECTED");
 }));
 
 export default router;

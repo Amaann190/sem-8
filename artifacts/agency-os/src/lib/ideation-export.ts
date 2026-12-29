@@ -1,4 +1,5 @@
 import { openPrintWindow, esc } from "./pdf-print";
+import { safeHttpUrl } from "./pdf-utils";
 import { downloadBlob } from "./download";
 
 export interface IdeationExportOverview {
@@ -124,7 +125,8 @@ export async function exportMonthlyIdeationExcel(params: {
     const refText = idea.references
       .map((r) => `${r.type}: ${r.url || r.fileUrl || r.notes || r.title || ""}`.trim())
       .join("\n");
-    const firstUrl = idea.references.find((r) => r.url)?.url;
+    // The first safe web address; a path such as /api/uploads/... does not open from a workbook.
+    const firstUrl = idea.references.map((r) => safeHttpUrl(r.url)).find((u) => u && !u.startsWith("/"));
     const isApproved = ["APPROVED", "READY_FOR_PRODUCTION"].includes(idea.status);
 
     const added = detail.addRow({
@@ -184,11 +186,16 @@ export function exportMonthlyIdeationPdf(params: {
     const refsHtml = idea.references.length > 0
       ? idea.references.map((r) => {
           const link = r.url || r.fileUrl;
-          return link
-            ? `<div><a href="${esc(link)}" target="_blank">${esc(r.type)}: ${esc(r.title || link)}</a></div>`
-            : `<div>${esc(r.type)}: ${esc(r.notes || "")}</div>`;
+          if (!link) return `<div>${esc(r.type)}: ${esc(r.notes || "")}</div>`;
+          const label = `${esc(r.type)}: ${esc(r.title || link)}`;
+          const safeLink = safeHttpUrl(link);
+          return safeLink ? `<div><a href="${esc(safeLink)}" target="_blank">${label}</a></div>` : `<div>${label}</div>`;
         }).join("")
       : `<span style="color:#dc2626">Missing references</span>`;
+
+    const publishedUrl = idea.linkedPost?.publishedUrl;
+    const liveLink = safeHttpUrl(publishedUrl);
+    const published = liveLink ? `<a href="${esc(liveLink)}">Live Link</a>` : publishedUrl ? "Published" : "Not published";
 
     return `
       <tr>
@@ -199,7 +206,7 @@ export function exportMonthlyIdeationPdf(params: {
         <td>${refsHtml}</td>
         <td>${esc(idea.ideatorName)}<div class="sub">Rev: ${esc(idea.reviewerName)}</div></td>
         <td><strong>${esc(idea.status)}</strong><div class="sub">Revisions: ${idea.revisionCount}</div></td>
-        <td>${esc(idea.linkedPost?.status || "—")}<div class="sub">${idea.linkedPost?.publishedUrl ? `<a href="${esc(idea.linkedPost.publishedUrl)}">Live Link</a>` : "Not published"}</div></td>
+        <td>${esc(idea.linkedPost?.status || "—")}<div class="sub">${published}</div></td>
       </tr>
     `;
   }).join("");

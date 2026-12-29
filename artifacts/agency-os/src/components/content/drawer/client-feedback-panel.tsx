@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/common/confirm-dialog";
-import { apiJson, errorMessage } from "@/lib/api-fetch";
+import { ApiError, apiJson, errorMessage } from "@/lib/api-fetch";
 import {
   CheckCircle2, XCircle, AlertTriangle, RotateCcw, Paperclip, Clock,
 } from "lucide-react";
@@ -20,11 +20,13 @@ interface ClientFeedbackPanelProps {
   canManage: boolean;
   savePost: (overridePayload?: Partial<PostDraft>) => Promise<boolean>;
   closePanel: () => void;
+  /** The server refused because the post changed: load it again. */
+  onConflict?: () => void;
 }
 
 /** Banner at the top of the drawer: what the client decided about this post (approved / rejected / changes / pending). */
 export function ClientFeedbackPanel({
-  activePost, activeClientName, draft, setField, canManage, savePost, closePanel,
+  activePost, activeClientName, draft, setField, canManage, savePost, closePanel, onConflict,
 }: ClientFeedbackPanelProps) {
   const confirmAction = useConfirm();
   const clientApprove = useClientApprove();
@@ -108,19 +110,19 @@ export function ClientFeedbackPanel({
           <p className="text-xs text-red-800 dark:text-red-300 font-medium">
             Update the content to resolve the concerns, then save.
           </p>
-          <Button
+          {canManage && <Button
             size="sm"
             variant="outline"
             className="border-red-300 text-red-700 hover:bg-red-100 dark:border-red-800 dark:text-red-300 font-semibold text-xs gap-1.5 shrink-0"
             onClick={() => {
               setField("needsRevision", true);
               setField("status", "SCRIPTING");
-              toast.info("Status moved back to Scripting for rework.");
+              toast.info("Status set to Scripting. Save the post to apply it.");
             }}
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Rework Post
-          </Button>
+          </Button>}
         </div>
       </div>
     );
@@ -185,14 +187,14 @@ export function ClientFeedbackPanel({
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">
-            Review changes and mark resolved when completed.
+            Once the changes are made, mark them resolved to send the post back to review.
           </p>
           {canManage && (
             <Button
               size="sm"
               className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs gap-1.5 shadow-xs shrink-0 btn-micro-anim"
               onClick={async () => {
-                if (!(await savePost({ needsRevision: false, approvalStatus: "PENDING" }))) return;
+                if (!(await savePost({ status: "IN_REVIEW", needsRevision: false, approvalStatus: "PENDING" }))) return;
                 try {
                   await apiJson(`/api/content/${encodeURIComponent(activePost.id)}/comments/pin`, {
                     method: "POST",
@@ -202,7 +204,7 @@ export function ClientFeedbackPanel({
                   toast.error(errorMessage(err, "Resolved, but the note could not be added"));
                   return;
                 }
-                toast.success("Client revision marked as resolved!");
+                toast.success("Client revision marked as resolved. The post is in review again.");
               }}
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
@@ -233,7 +235,7 @@ export function ClientFeedbackPanel({
         <Badge variant="outline" className="border-blue-300 text-blue-700 dark:text-blue-300 bg-blue-100/50 shrink-0 text-xs">
           {getStatusConfig(draft.status).label.toUpperCase()}
         </Badge>
-        {canManage && draft.status === "IN_REVIEW" && (
+        {canManage && activePost.status === "IN_REVIEW" && (
           <Button
             size="sm"
             className="bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs gap-1.5 shadow-xs shrink-0"
@@ -247,11 +249,13 @@ export function ClientFeedbackPanel({
                       });
                       if (!ok) return;
                       try {
-                        await clientApprove.mutateAsync({ id: activePost.id });
+                        // Right after a save the list row is still the old one; the draft already has the stored version.
+                        await clientApprove.mutateAsync({ id: activePost.id, version: draft.version ?? activePost.version });
                         toast.success("Client approval confirmed by manager!");
                         closePanel();
                       } catch (err) {
                         toast.error(errorMessage(err, "Failed to confirm client approval"));
+                        if (err instanceof ApiError && err.status === 409) onConflict?.();
                       }
                     }}
           >

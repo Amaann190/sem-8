@@ -56,7 +56,7 @@ function blankValues(status: string): CreateFormValues {
 }
 
 export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, users, onSubmit, isPending }: Props) {
-  const { register, handleSubmit, control, setValue, reset } = useForm<CreateFormValues>({
+  const { register, handleSubmit, control, setValue, reset, formState: { isDirty } } = useForm<CreateFormValues>({
     defaultValues: blankValues(defaultStatus),
   });
   const watchProjectId = useWatch({ control, name: "projectId" });
@@ -73,7 +73,11 @@ export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, 
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(next) => { onOpenChange(next); if (!next) setCoAssignees([]); }}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => { onOpenChange(next); if (!next) setCoAssignees([]); }}
+        unsavedChanges={isDirty || coAssignees.length > 0}
+      >
         <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>New Task</DialogTitle>

@@ -159,7 +159,8 @@ router.post("/ignite", requirePermission("clients.edit"), asyncHandler(async (re
         title: title || undefined,
         scheduledAt: validatedScheduledAt || undefined,
         assetsLink: safeAssetsLink,
-        status: "SCHEDULED",
+        // Scheduling needs the approvals of manager and client, so the posts start in review.
+        status: "IN_REVIEW",
         contentType: "POST",
       })),
     )

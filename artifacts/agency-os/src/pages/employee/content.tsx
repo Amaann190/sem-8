@@ -29,6 +29,7 @@ import {
 } from "@/components/content/content-constants";
 import { useAssignableUsers } from "@/hooks/use-assignable-users";
 import { matchesSearch } from "@/components/content/page/filter-posts";
+import { PRODUCTION_STAGES } from "@/components/content/post-moves";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 
 type EmployeePost = PostRecord & { authorId?: string | null };
@@ -102,8 +103,10 @@ export default function EmployeeContentPage() {
   );
 
   // Editing posts (for Video Editors & Designers)
+  // An approved or published post cannot be handed in again, whatever its revision flag says.
   const editingPosts = visiblePosts.filter((p) =>
-    ["PRODUCTION", "DESIGNING"].includes(p.status ?? "") || (isNeedsRevision(p.needsRevision) && p.editorId === user?.id)
+    ["PRODUCTION", "DESIGNING"].includes(p.status ?? "") ||
+    (isNeedsRevision(p.needsRevision) && p.editorId === user?.id && (PRODUCTION_STAGES as readonly string[]).includes(p.status || "IDEA"))
   );
 
   const invalidatePosts = () => qc.invalidateQueries({ queryKey: getListContentPostsQueryKey() });

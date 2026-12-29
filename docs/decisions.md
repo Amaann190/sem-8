@@ -4,7 +4,7 @@
 
 Code comments that cite "decisions.md" or `.claude/plans/decisions.md` mean this file.
 
-This page records the choices that shaped Agency OS and that the code alone does not explain. It was edited from the team's working notes, and every record was checked against the code at commit d421135 and the start-up checks added after it. Where the code has moved on, the record describes what the code does now and its status says "Superseded".
+This page records the choices that shaped Agency OS and that the code alone does not explain. It was edited from the team's working notes, and every record was checked against the code at commit d421135 and the start-up checks added after it. Records 30 to 36, and the older records they changed, were checked on 2026-12-29. Where the code has moved on, the record describes what the code does now and its status says "Superseded".
 
 How to read it:
 
@@ -57,7 +57,7 @@ How to read it:
 
 **Choice.** Deleting a client, invoice, payment, quotation, purchase order, user or task sets a deletion time and keeps the row. Lists leave such rows out. Users are deactivated at the same time. An issued invoice cannot be deleted at all; the request fails with status 409.
 
-**Consequence.** Document numbers of deleted invoices are never reused. The decision does not cover every record: projects, leads, unsigned proposals, content posts, meetings and shoots are still removed permanently. See [Known limitations](known-limitations.md#some-records-are-deleted-permanently). The later review finding [D-07](#d-07) brought tasks into line with this record.
+**Consequence.** Document numbers of deleted invoices are never reused. The decision does not cover every record: projects, leads, unsigned proposals, content posts, meetings and shoots are still removed permanently. So are attachments, together with their files ([Record 35](#record-35-the-file-of-a-deleted-attachment-is-removed)). See [Known limitations](known-limitations.md#some-records-are-deleted-permanently). The later review finding [D-07](#d-07) brought tasks into line with this record.
 
 ### Record 5. One shared confirmation dialog
 
@@ -65,7 +65,7 @@ How to read it:
 
 **Choice.** Every destructive action in the web app asks through one shared dialog (`useConfirm` in `components/common/confirm-dialog.tsx`) instead of the browser's own pop-ups. Reason not recorded.
 
-**Consequence.** The browser's `confirm`, `alert` and `prompt` functions are not used in the web app.
+**Consequence.** The browser's `confirm`, `alert` and `prompt` functions are not used in the web app. The question about unsaved work in a form is a separate dialog; see [Record 36](#record-36-forms-ask-before-typed-work-is-thrown-away).
 
 ## Money
 
@@ -93,7 +93,7 @@ The project owners approved these rules on 2026-12-16. `artifacts/api-server/src
 
 **What changed.** The first version divided the salary by configured working days times 8 hours. The code divides by the pay-divisor days of Record 9 times 8 hours, so paid holidays are part of the divisor.
 
-**Consequence.** Overtime is counted from the end of the standard day, or from the check-in if the person arrived later. A shift that runs past midnight can still be closed. Unapproved overtime appears separately as pending and does not change the pay. Once a month is finalized, its overtime can no longer be reviewed unless a Super Admin reopens the month.
+**Consequence.** Overtime is counted from the end of the standard day, or from the check-in if the person arrived later. A shift that runs past midnight can still be closed. Unapproved overtime appears separately as pending and does not change the pay. An attendance correction that changes the overtime minutes sets the overtime back to pending, even if it was approved; if no overtime is left, it is removed ([Record 30](#record-30-attendance-corrections-are-requested-and-approved)). Once a month is finalized, its overtime can no longer be reviewed unless a Super Admin reopens the month.
 
 ### Record 8. How loss of pay is counted
 
@@ -101,7 +101,7 @@ The project owners approved these rules on 2026-12-16. `artifacts/api-server/src
 
 **Choice.** The company's configured weekdays decide which days are working days. A working day with no attendance and no approved leave costs one day of pay. A half day costs half a day. Approved unpaid leave costs one day for each working day. Paid leave, holidays and weekly offs cost nothing. Reason not recorded.
 
-**Consequence.** Loss of pay is the number of lost days times the per-day rate and can never exceed the monthly salary. Working days that have not happened yet are not counted as absences.
+**Consequence.** Loss of pay is the number of lost days times the per-day rate and can never exceed the monthly salary. Working days that have not happened yet are not counted as absences. A leave day on which the person worked is no longer leave ([Record 31](#record-31-changing-approved-leave-and-working-on-a-leave-day)).
 
 ### Record 9. Paid holidays stay in the pay divisor
 
@@ -121,7 +121,7 @@ The project owners approved these rules on 2026-12-16. `artifacts/api-server/src
 
 **Choice.** A payroll manager finalizes a month, which saves one payslip row per employee. Later changes do not alter it. Only a Super Admin can reopen a finalized month.
 
-**Consequence.** Reading a finalized month returns the saved rows with `finalized: true`. The code also refuses to finalize a month that has not ended or that has nobody to pay. A leave request that touches a finalized month cannot be approved until the month is reopened. Finalizing and reopening are written to the audit log.
+**Consequence.** Reading a finalized month returns the saved rows with `finalized: true`. The code also refuses to finalize a month that has not ended or that has nobody to pay. Until a finalized month is reopened, these are refused for its days: approving, cancelling or cutting short leave, checking in on a day of approved leave, and asking for, approving or directly making an attendance correction. A pending correction can still be rejected or withdrawn. The payroll page warns about corrections that are still pending before the month is finalized. Each payslip also keeps the bank account (last four characters), IFSC and PAN of that moment; payslips finalized before this was added show the current ones. Finalizing and reopening are written to the audit log.
 
 ### Record 11. Which documents count towards GST
 
@@ -183,7 +183,7 @@ These are the agreements about money documents, company details, payroll runs an
 
 **Choice.** Overtime may be approved or rejected by a Super Admin, by anyone in a manager-class role, or by a user with the attendance module or the `attendance.manage` permission. Nobody may review their own overtime. The code also includes delegated administrators. Reason not recorded.
 
-**Consequence.** The web app asks the server whether to show the buttons (`GET /api/attendance/overtime/access`), so the screen and the rule cannot disagree. The rule is in `artifacts/api-server/src/lib/overtimeAccess.ts`.
+**Consequence.** The web app asks the server whether to show the buttons (`GET /api/attendance/overtime/access`), so the screen and the rule cannot disagree. The rule is in `artifacts/api-server/src/lib/overtimeAccess.ts`. Attendance corrections have a narrower rule: only the `attendance.manage` permission counts ([Record 30](#record-30-attendance-corrections-are-requested-and-approved)).
 
 ### Record 17. Old overtime is treated as approved
 
@@ -319,6 +319,92 @@ The project owners made these decisions on 2026-12-17.
 
 **What changed.** The original text used a Docker container. The test setup now starts an embedded Postgres when nothing is listening on the test port. It ignores `.env` files, so a developer's own database settings cannot redirect it.
 
+## Decisions of 2026-12-29
+
+The project owners decided the main rules of Records 30, 31 and 32 on this date. Where the owners had not decided, the project lead chose a careful default, and the owners can change it. Each record says which is which. The paths below start in `artifacts/api-server/src`, unless a path says otherwise.
+
+### Record 30. Attendance corrections are requested and approved
+
+**Status:** In force. Decided by the project owners, with details chosen by the project lead.
+
+**Context.** A wrong attendance day changes pay, and the app had no way to correct one.
+
+**Choice.** The employee asks for a correction of their own day and gives a reason. Someone with the `attendance.manage` permission approves or rejects it, but never their own request. The same people can also correct another person's day directly, with a reason. Days in a finalized payroll month stay locked. Reason not recorded.
+
+**Chosen by the project lead.** Employees can withdraw their own pending request. The request of a deleted employee can be rejected but not approved. There is no limit on how far back a correction can go, except for finalized months.
+
+**Consequence.** A corrected day follows the same check-in, check-out and overtime rules as a normal day, but a status chosen in the correction wins over the one that follows from the check-in time. If the overtime minutes change, the overtime needs a new review; if none are left, it is removed. A person has at most one pending request per day, and a direct correction closes it. Every request and every direct correction stays in the `attendance_corrections` table. Once a correction is applied, the row also keeps the values of the day before and after. The rules are in `parseCorrection`, `checkCorrection` and `applyCorrection` in `services/attendanceCorrections.ts`, and the check on who may decide is in `decideCorrection` and the `/attendance/corrections` routes in `routes/attendance.ts`.
+
+### Record 31. Changing approved leave, and working on a leave day
+
+**Status:** In force. Decided by the project owners, with details chosen by the project lead.
+
+**Context.** Approved leave could not be changed, although plans change and people sometimes work on a day of leave.
+
+**Choice.** An employee can withdraw a leave request while it is pending. After approval, only someone who may approve leave can cancel it or cut it short. Unused days go back to the balance. Checking in on a day of approved leave works: that day stops being leave and goes back to the balance, and on unpaid leave the person is paid for the day. Finalized payroll months stay locked. Reason not recorded.
+
+**Chosen by the project lead.** Adding or deleting a holiday inside approved leave changes no balance. The Holidays card says how many approved requests include the date and what to do. In the audit log, people who may not see other people's leave see that leave was changed, by whom and for whom, but not its type, dates or reason.
+
+**Not decided by the owners.** A person who approves leave cannot cancel or shorten their own approved leave. The developers added this, following the rule that nobody approves their own leave.
+
+**Consequence.** Days that have passed stay taken; today counts as unused. Only days that were really charged go back. A leave that is cut short keeps the status approved with an earlier end date. A worked day in the middle splits the leave into two approved requests. When no leave day is left, the request becomes `CANCELLED`. The normal half-day rule applies to a late check-in, so it can cost half a day of pay. The withdraw, cancel and cut-short routes are in `routes/leaves.ts`, where `assertEndable` refuses a person's own leave. The days are freed by `cutLeave` and, for a day that was worked, by `releaseLeaveDay`, both in `services/leaveDays.ts`; check-in in `routes/attendance.ts` calls the second one. `redactLeaveAudit` in `routes/users.ts` hides the details. The open points are in [Known limitations](known-limitations.md#hr-and-payroll).
+
+### Record 32. Publishing needs the same approvals as scheduling
+
+**Status:** In force. Decided by the project owners, with one detail chosen by the project lead.
+
+**Context.** Scheduling a post needed the approval of the manager and the client, but a post could be marked as published without either.
+
+**Choice.** A post can be marked as published only when it is approved or scheduled and both approvals are recorded. Nobody can skip this, whatever their role. Reason not recorded.
+
+**Chosen by the project lead.** Approving, rejecting and the client's decision can carry the version of the post that the person was looking at. If the post has changed since, the server refuses with status 409. A request without a version works as before.
+
+**Consequence.** Changing the creative, the client or an existing caption of an approved post withdraws the approval and sends the post back to review, so it must be approved again before it is published. The creative of a published post cannot be replaced. A manager can record the client's approval in the app. "Approve as Client", approving several posts at once and completing the linked task of a post in review record both approvals in one step, so a recorded client approval does not prove that the client answered through the link. Saving the post form uses the same version check, so nobody saves over a change they have not seen. The publishing rule is `assertPublishable` in `lib/contentStages.ts`, used by the edit and publish routes in `routes/content.ts`. `withdrawApproval` and `assertOpenedVersion` in `lib/contentMoves.ts` do the rest, and `decisionRefusal` in `routes/publicCalendar.ts` checks the version for clients. What is not reviewed again is in [Known limitations](known-limitations.md#some-changes-to-an-approved-post-are-not-reviewed-again).
+
+### Record 33. Who may change pay details
+
+**Status:** In force. Chosen by the project lead; the project owners can change it.
+
+**Context.** Payroll needs a salary, a bank account, an IFSC and a PAN for each employee. A person who can change them can redirect or raise a payment.
+
+**Choice.** Only a Super Admin can change a monthly salary. Payroll managers can enter the bank account, IFSC and PAN. For an account with a manager-level role or admin access, only a Super Admin can, except that payroll managers can enter their own. This is the careful reading of the rules that the Team page already had.
+
+**Consequence.** Every change is written to the audit log in the same transaction. The account number and PAN are shortened there to their last four characters, and people without payroll rights see only which fields changed. Finalized payslips do not change. A payroll manager who may not change holidays sees one line on the payroll page that says how to get access. The rule is `canSetBankOf` and the `pay-details` routes in `routes/payroll.ts`, with `isProtectedAccount` in `lib/userGuards.ts`; the audit part is `writePayAudit` and `redactPayAudit` in `lib/payDetails.ts`.
+
+### Record 34. The client portal link can be turned off
+
+**Status:** In force. The working notes do not say who decided it.
+
+**Context.** Anyone who has the portal link can see the client's posts, projects and invoices. A link could be replaced but not removed.
+
+**Choice.** Someone who manages clients can turn the link off. It stops working at once, and a new link can be created later. Creating, renewing and turning off a link are written to the audit log, without the link itself.
+
+**Consequence.** An old link gets the same answer as an unknown one. The shared content calendar has its own link, which keeps working until it is disabled on the Content page. Converting a lead also creates a portal link, which is recorded too and shown only to people who manage clients. The rule is in `changePortalLink` and `auditPortalLink` in `routes/clients.ts`.
+
+### Record 35. The file of a deleted attachment is removed
+
+**Status:** In force. The rule for content posts was chosen by the project lead. The working notes do not say who decided the rest.
+
+**Context.** Deleting an attachment used to leave its file on the disk. The same file can also be used in other places, such as a content post.
+
+**Choice.** After an attachment is deleted, the server searches every table for the file's name, waits 30 seconds and searches again. It removes the file only if nothing refers to it. Any doubt or error keeps the file, because losing a file that is still shown is worse than keeping one that is not needed.
+
+**Chosen by the project lead.** Adding or deleting a task's attachment changes the linked content post only before approval. An approved or published post keeps its creative, so its file stays as well.
+
+**Consequence.** The delete request does not wait for the removal. Nothing tries again after a restart or a failed search; see [Known limitations](known-limitations.md#some-uploaded-files-stay-on-the-disk-for-good). The removal is `removeUnreferencedUpload` in `lib/storedFileCleanup.ts`, and the rule for posts is `changePostCreative` in `routes/attachments.ts`.
+
+### Record 36. Forms ask before typed work is thrown away
+
+**Status:** In force. The working notes do not say who decided it.
+
+**Context.** In most forms, pressing Escape or clicking beside the form closed it and lost everything typed.
+
+**Choice.** When a form holds unsaved changes, Escape, a click outside and the X ask "Discard changes?" first. In most forms the form's own Cancel button does not ask.
+
+**Alternatives considered.** The code comments name the shared confirmation dialog of [Record 5](#record-5-one-shared-confirmation-dialog). It was not used, because the question has to disappear when the form closes underneath it and to give the focus back to the field.
+
+**Consequence.** A form takes part by passing `unsavedChanges` to `Dialog` or `Sheet`. The rule is in `mustConfirmClose` in `artifacts/agency-os/src/lib/unsaved-changes.ts` and in `GuardedDialogRoot` in `artifacts/agency-os/src/components/ui/guarded-dialog-root.tsx`. Pay details, ideas and work reports ask through the shared dialog instead; in the pay details form the Cancel button asks too. Some forms do not ask yet; see [Known limitations](known-limitations.md#not-every-form-asks-before-it-closes).
+
 ## Review findings cited in the code
 
 Many comments and test names carry an id from a code review of the project. Those ids are findings, not owner decisions. This section says what each cited one means. The description comes from the code and its tests.
@@ -328,9 +414,9 @@ Many comments and test names carry an id from a code review of the project. Thos
 | Id | What it means in the code |
 | --- | --- |
 | B-19 | When the AI calendar request fails, the server returns an error and saves nothing. It used to save prewritten posts and report success. |
-| B-27, BG-11 | Leave requests are checked for valid dates, overlaps and remaining balance, and are approved in one database transaction. |
+| B-27, BG-11 | Leave requests are checked for valid dates, overlaps and remaining balance, and are approved in one database transaction. For later changes see [Record 31](#record-31-changing-approved-leave-and-working-on-a-leave-day). |
 | B-28 | See [Record 23](#record-23-statutory-payroll-deductions-are-not-calculated-b-28). |
-| B-29 | Salary, bank and PAN details are visible only to payroll managers and to the employee concerned. |
+| B-29 | Salary, bank and PAN details are visible only to payroll managers and to the employee concerned. For who may change them, see [Record 33](#record-33-who-may-change-pay-details). |
 | B-30 | See [Record 24](#record-24-agency-os-runs-on-one-server-b-30-b-57-d-23). |
 | B-33, FB-07 | Lists can be loaded in pages of at most 200 rows. Paging is optional, because some screens filter and count the whole list in the browser. |
 | B-57 | See [Record 24](#record-24-agency-os-runs-on-one-server-b-30-b-57-d-23) and [Record 26](#record-26-the-telegram-position-is-saved-b-57). |
@@ -387,7 +473,7 @@ These numbers are sections of the same review.
 | 5.2-28 | Work report access, paging, notifications and deletion. The reports module lets a user see all reports; changing someone else's needs the permission to approve reports. |
 | 5.6-2 | All signed-in pages are declared in one route registry. |
 | 5.6-29 | Position data in revision requests and pinned comments. |
-| 5.6-30, 5.6-31 | Replacing one image keeps the others, and an upload does not force a status. |
+| 5.6-30, 5.6-31 | Replacing one image keeps the others, and an upload does not force a status, except that new creative on an approved post sends it back to review (Record 32). |
 | 5.6-33 | Only a post in review can be approved in the approval studio. |
 | 5.6-37 | Allowed stage moves in the approval studio. |
 | 5.7-3 | Keyboard and screen-reader support. |
@@ -431,6 +517,9 @@ Comments that say "QA", and `tests/integration/phase4-fix-batch.test.ts`, use th
 | "owner decision 2026-12-16" on holidays | [Record 9](#record-9-paid-holidays-stay-in-the-pay-divisor) |
 | "owner decision 2026-12-16" on legacy overtime | [Record 17](#record-17-old-overtime-is-treated-as-approved) |
 | "user decision 2026-12-17", B-28 | [Record 23](#record-23-statutory-payroll-deductions-are-not-calculated-b-28) |
+| "Owner rule of 2026-12-29" on attendance corrections (tests) | [Record 30](#record-30-attendance-corrections-are-requested-and-approved) |
+| "Owner rules of 2026-12-29" on leave (tests) | [Record 31](#record-31-changing-approved-leave-and-working-on-a-leave-day) |
+| "PUBLISHING RULE" in `contentStages.ts` | [Record 32](#record-32-publishing-needs-the-same-approvals-as-scheduling) |
 | `pdf-print.ts`, "using the company state (decisions.md)" | [Record 13](#record-13-one-totals-rule-for-invoices-quotations-and-purchase-orders) |
 | B-30, D-23 | [Record 24](#record-24-agency-os-runs-on-one-server-b-30-b-57-d-23); for files, [Record 25](#record-25-files-move-out-of-the-database-d-23) |
 | B-57 | [Record 26](#record-26-the-telegram-position-is-saved-b-57) |

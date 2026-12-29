@@ -318,6 +318,7 @@ export function notificationTarget(item: NotificationRef, user: AccessUser | nul
   if (item.actionUrl === "/approvals") return "/approvals";
   if (kind.includes("WORK_REPORT")) return open(staff ? "/employee/work-reports" : "/work-reports", "reportId");
   if (kind.includes("DAILY_OPS")) return "/daily-ops";
+  if (kind.includes("ATTENDANCE_CORRECTION")) return open(staff ? "/employee/attendance" : "/attendance", "correction");
   if (kind.includes("OVERTIME")) return staff ? "/employee/attendance" : "/attendance";
   if (kind.includes("TASK")) return open(staff && !isManagerClass(user) ? "/employee/tasks" : "/tasks");
   if (kind.includes("PROJECT")) return open(staff ? "/employee/projects" : "/projects");

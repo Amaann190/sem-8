@@ -1,19 +1,21 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { db } from "@workspace/db";
 import { usersTable, auditLogsTable } from "@workspace/db/schema";
-import { and, eq, desc, isNull, sql } from "drizzle-orm";
+import { and, eq, desc, inArray, isNull, sql } from "drizzle-orm";
 import { hash } from "bcryptjs";
 import crypto from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
-import { requireAnyPermission, requirePermission } from "../middleware/auth";
+import { hasPermission, isManagerRole, requireAnyPermission, requirePermission, type Permission } from "../middleware/auth";
 import { normalizeModuleKey, parseConfiguredModules } from "@workspace/permissions";
 import { syncUserEmployeeAndRole } from "../services/userService";
 import { parsePagination, setTotalCount, MAX_PAGE_SIZE } from "../lib/pagination";
 import { isRootUser, countOtherActiveRoots, normalizeRoleName, ROLE_NAME_PATTERN, isElevatedRoleName, isProtectedAccount } from "../lib/userGuards";
 import { validateBody } from "../middleware/validate";
 import { CreateUserBody, UpdateUserBody } from "@workspace/api-zod";
+import { canManagePayroll } from "../lib/payrollAccess";
+import { redactPayAudit, toPayDetails, writePayAudit } from "../lib/payDetails";
 
 const router = Router();
 
@@ -72,6 +74,36 @@ function parseModules(row: any) {
   };
 }
 
+type AuditRow = typeof auditLogsTable.$inferSelect;
+
+/** Who sees other people's leave: the same rule as GET /leaves (routes/leaves.ts). */
+function canSeeAllLeave(req: Request): boolean {
+  const r = req as any;
+  return hasPermission(req, "leave.view") &&
+    (isManagerRole(r.userSystemRole) || Boolean(r.userIsDelegatedAdmin) || hasPermission(req, "leave.approve"));
+}
+
+/** Leave rows hold the leave type, dates and reason. Without leave rights only who, whom and what was done remain. */
+const redactLeaveAudit = (row: AuditRow): AuditRow =>
+  row.action.startsWith("LEAVE_") ? { ...row, reason: null, details: null } : row;
+
+/** Some audit rows were stored with ids only. Their names are looked up here; removed accounts keep theirs. */
+async function withAuditNames(rows: AuditRow[]): Promise<AuditRow[]> {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (!row.adminUserName) ids.add(row.adminUserId);
+    if (!row.targetUserName) ids.add(row.targetUserId);
+  }
+  if (ids.size === 0) return rows;
+  const people = await db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable).where(inArray(usersTable.id, [...ids]));
+  const names = new Map(people.map((p) => [p.id, p.name]));
+  return rows.map((row) => ({
+    ...row,
+    adminUserName: row.adminUserName || names.get(row.adminUserId) || null,
+    targetUserName: row.targetUserName || names.get(row.targetUserId) || null,
+  }));
+}
+
 router.get("/audit-logs", requirePermission("users.view"), asyncHandler(async (req, res) => {
   // Newest first. Default page is 100 rows (as before), `limit` is capped at 500, `offset` pages further back,
   // and `X-Total-Count` carries the number of audit rows.
@@ -81,7 +113,11 @@ router.get("/audit-logs", requirePermission("users.view"), asyncHandler(async (r
     db.select({ total: sql<number>`count(*)::int` }).from(auditLogsTable),
   ]);
   setTotalCount(res, Number(total) || 0);
-  return res.json(logs);
+  // Two separate checks: a payroll manager does not automatically see leave, nor the other way round.
+  let rows = await withAuditNames(logs);
+  if (!canManagePayroll(req)) rows = rows.map(redactPayAudit);
+  if (!canSeeAllLeave(req)) rows = rows.map(redactLeaveAudit);
+  return res.json(rows);
 }));
 
 router.get("/", requirePermission("users.view"), asyncHandler(async (req, res) => {
@@ -94,10 +130,14 @@ router.get("/", requirePermission("users.view"), asyncHandler(async (req, res) =
 }));
 
 // Active team members to pick from when assigning work. The full team list above needs users.view, which the Projects,
-// Content and Ideation modules do not grant, so this returns only what an assignee picker shows.
-router.get("/assignees", requireAnyPermission("projects.create", "projects.edit", "content.view", "ideation.view"), asyncHandler(async (_req, res) => {
+// Content and Ideation modules do not grant, so this returns only what an assignee picker shows. Someone who may correct
+// attendance needs the same people for "Correct a Day", and gets ids and names without the role.
+const ASSIGN_PERMISSIONS: Permission[] = ["projects.create", "projects.edit", "content.view", "ideation.view"];
+router.get("/assignees", requireAnyPermission(...ASSIGN_PERMISSIONS, "attendance.manage"), asyncHandler(async (req, res) => {
+  const names = { id: usersTable.id, name: usersTable.name };
+  const canAssign = ASSIGN_PERMISSIONS.some((p) => hasPermission(req, p));
   const rows = await db
-    .select({ id: usersTable.id, name: usersTable.name, systemRole: usersTable.systemRole })
+    .select(canAssign ? { ...names, systemRole: usersTable.systemRole } : names)
     .from(usersTable)
     .where(and(isNull(usersTable.deletedAt), eq(usersTable.isActive, true)))
     .orderBy(usersTable.name, usersTable.id);
@@ -335,11 +375,25 @@ router.patch("/:id", requirePermission("users.manage"), validateBody(UpdateUserB
     updateData.tokenVersion = sql`${usersTable.tokenVersion} + 1`;
   }
 
-  const [row] = await db
-    .update(usersTable)
-    .set(updateData)
-    .where(and(eq(usersTable.id, targetId), isNull(usersTable.deletedAt)))
-    .returning(USER_SAFE_COLS);
+  const row = await db.transaction(async (tx) => {
+    const PAY_COLS = {
+      monthlySalary: usersTable.monthlySalary, bankAccountNo: usersTable.bankAccountNo,
+      bankIfsc: usersTable.bankIfsc, panNumber: usersTable.panNumber,
+    };
+    const target = and(eq(usersTable.id, targetId), isNull(usersTable.deletedAt));
+    const setsSalary = updateData.monthlySalary !== undefined;
+    const [payBefore] = setsSalary ? await tx.select(PAY_COLS).from(usersTable).where(target).for("update") : [];
+    const [updated] = await tx.update(usersTable).set(updateData).where(target).returning(USER_SAFE_COLS);
+    // A salary set on the Team page is audited like one set on the payroll register.
+    if (updated && payBefore) {
+      const [payAfter] = await tx.select(PAY_COLS).from(usersTable).where(target);
+      const [before, after] = [toPayDetails(payBefore), toPayDetails(payAfter)];
+      if (before.monthlySalary !== after.monthlySalary) {
+        await writePayAudit(tx, currentUserId, updated, before, after, ["monthlySalary"]);
+      }
+    }
+    return updated;
+  });
 
   if (!row) throw createError("User not found", 404);
 

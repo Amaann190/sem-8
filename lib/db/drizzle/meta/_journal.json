@@ -43,6 +43,13 @@
       "when": 1798450032509,
       "tag": "0005_expense_billed_invoice",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798484545137,
+      "tag": "0006_attendance_corrections",
+      "breakpoints": true
     }
   ]
 }

@@ -31,8 +31,8 @@ Agencies often run on a mix of spreadsheets, chat threads and separate billing t
 | **Clients and sales** | Client records with contract status and health, a sales funnel, proposals with share links, and a client portal |
 | **Projects and tasks** | Projects, subprojects and milestones, task dependencies, team workload and meetings |
 | **Content** | Ideation, a content calendar, scripts and shot lists, and two-step approval by the manager and the client |
-| **Finance** | GST invoices, quotations, purchase orders, expenses, vendors, a GST ledger, and Excel and PDF export |
-| **People** | Attendance, leave, overtime, payroll with payslips, work reports and performance reports |
+| **Finance** | GST invoices, quotations, purchase orders, expenses, vendors, a GST ledger, an overview of late payments, and Excel and PDF export |
+| **People** | Attendance with corrections, leave, holidays, overtime, payroll with payslips, work reports and performance reports |
 | **AI (optional)** | An AI command centre that runs on Ollama, OpenRouter or OpenAI, content calendar drafts, and daily reports on Telegram or WhatsApp |
 | **Access control** | Roles and per-module permissions, enforced by the API |
 

@@ -20,10 +20,16 @@ The Excel export (`/api/invoices/:id/excel`) is built in Node (exceljs) and prin
 
 The client, project, task and invoice lists accept `?fields=id,name,status` and return only those top-level keys (plus `id`); without it the rows are unchanged. `GET /api/attendance` accepts the same optional paging as the other lists plus `from` / `to` (`YYYY-MM-DD`) next to `month`. To load one project's tasks or one client's projects and invoices, use the `projectId` / `clientId` filters instead of loading the whole list and filtering in the browser.
 
+## Changes made at the same moment
+
+A content post carries a `version` number. Send the one you loaded with an edit, an approval or a rejection, in the app or through a client's share link. If the post has changed since, the API answers 409 `VERSION_CONFLICT` and saves nothing: load the post again, then repeat the request. `batch-approve` takes `versions` by post id, skips the posts that changed and lists them in `changed`. If no post could be approved, it answers 409 instead; any posts that changed are then listed in the error details. Two requests check first whether the post is still in review: if it is not, a share link answers 409 `CONFLICT`, and `batch-approve` lists the post only in `skipped`. Approving or rejecting a single post in the app checks the version first. A request without a version is not checked.
+
+409 `CONFLICT` with the text "Please try again" means that the database stopped the request because another one was changing the same records. The step that clashed was undone. Load the record again, then repeat the request if the change is missing.
+
 ## Password reset
 
 There is no email flow. A user with `users.manage` calls `POST /api/users/:id/reset-password` (a Super Admin is required for Super Admin, admin-class and delegated-admin accounts; never for yourself). The response carries a random temporary password exactly once; the user is signed out everywhere and flagged `mustChangePassword`. The password is not logged or audited.
 
 ## Payroll
 
-Pay is gross, minus loss of pay, plus approved overtime. Statutory deductions (PF/ESI/PT/TDS) are not calculated, and payslips, the payroll summary (`notes` array) and the payslip API say so. The full rules are in the [decision log](decisions.md#payroll-and-gst-rules).
+Pay is gross, minus loss of pay, plus approved overtime. Statutory deductions (PF/ESI/PT/TDS) are not calculated, and payslips, the payroll summary (`notes` array) and the payslip API say so. A finalized payslip keeps the IFSC, the PAN and the last four characters of the bank account it was finalized with; later changes to the employee do not alter it. A payslip finalized before this was added shows the current details. The full rules are in the [decision log](decisions.md#payroll-and-gst-rules).

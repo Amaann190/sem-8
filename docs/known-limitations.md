@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-This page lists what Agency OS does not do, or does only partly. Every item was checked against the code at commit d421135.
+This page lists what Agency OS does not do, or does only partly. The items about attendance, leave, payroll, content, client links, uploaded files, closing forms and screen tests were written or checked again on 2026-12-29. Every other item was checked against the code at commit d421135.
 
 Each entry says what is limited, why it was left that way, and what to do about it. "Reason not recorded" means the project notes do not give one.
 
@@ -58,7 +58,67 @@ Each entry says what is limited, why it was left that way, and what to do about 
 
 - **Limit:** Leave balances are whole numbers, so an employee cannot request half a day of leave.
 - **Why:** Reason not recorded.
-- **What to do:** An employee who checks in after the half-day cutoff time is marked as a half day automatically, and payroll deducts half a day of pay. If someone works only the morning, adjust the pay outside the app, because attendance has no screen for correcting a day by hand.
+- **What to do:** An employee who checks in after the half-day cutoff time is marked as a half day automatically, and payroll deducts half a day of pay. If someone works only the morning, a person who manages attendance can correct that day to "Half day" on the Attendance page, or the employee can ask for it there. Do this before the month's payroll is finalized.
+
+### A late check-in on a day of paid leave costs half a day of pay
+
+- **Limit:** Checking in ends the leave for that day. After the half-day cutoff time a working day counts as a half day, so the leave day goes back to the balance but half a day of pay is lost. The page says so before the check-in.
+- **Why:** The normal check-in rules apply to that day too. Left for the project owners to decide.
+- **What to do:** Stay on leave if you start late. If the day should count as a full day, a person who manages attendance can correct it to "Present".
+
+### Cancelling leave also ends today's leave
+
+- **Limit:** Cancelling approved leave that is already running frees today as well, even in the evening. Unless the employee checks in, today then counts as an absence without pay. The question before cancelling says so.
+- **Why:** Today counts as a day that has not passed. Left for the project owners to decide.
+- **What to do:** To keep today as leave, choose "Cut short" with today as the last day. If today is the last day of the leave, do not cancel it.
+
+### A correction cannot turn a day back into leave
+
+- **Limit:** If a day inside approved leave was wrongly recorded as worked, a correction can mark it absent. It then becomes an absence without pay, not a day of leave.
+- **Why:** A correction can only set present, half day or absent. Left for the project owners to decide.
+- **What to do:** Correct the day to "Absent". The employee then applies for leave for that one day, and someone approves it before the month's payroll is finalized.
+
+### Changing a holiday does not adjust approved leave
+
+- **Limit:** When a holiday is added or deleted on a date inside approved leave, the leave balance and the days charged stay as they were.
+- **Why:** The project lead chose not to change balances automatically. The project owners can change this.
+- **What to do:** Read the notice on the Holidays card, which says how many approved requests include the date. If a balance is wrong and the leave has not started, cancel the leave and apply for it again.
+
+### Nobody can correct the attendance of the only attendance manager
+
+- **Limit:** Nobody can approve their own correction request or correct their own day. If only one person may manage attendance, that person's days cannot be corrected.
+- **Why:** The project owners decided that nobody decides on their own request.
+- **What to do:** Give a second person the right to manage attendance.
+
+### Attendance corrections have no date limit
+
+- **Limit:** A correction can be for any past day, however long ago, as long as payroll for that month is not finalized.
+- **Why:** Left for the project owners to decide.
+- **What to do:** Finalize each month's payroll, which locks its days.
+
+### A corrected day without a check-in time may not pay someone who has left
+
+- **Limit:** An inactive employee is part of a month's payroll only if the month has a check-in time or approved leave for them. A correction that sets only the status does not add them.
+- **Why:** Reason not recorded.
+- **What to do:** Give the check-in time in the correction. Make all corrections before you delete the account, because the days of a deleted account can no longer be corrected.
+
+### Bank details of managers need a Super Admin
+
+- **Limit:** HR and other payroll managers cannot enter the bank account, IFSC or PAN of someone with a manager-level role or admin access. They can enter their own.
+- **Why:** These accounts can be changed only by a Super Admin elsewhere in the app too. The project owners can loosen this.
+- **What to do:** Ask a Super Admin to enter them.
+
+### Older finalized payslips show the current bank details
+
+- **Limit:** Finalizing a month now saves the bank account (last four characters), IFSC and PAN with each payslip. A payslip finalized before this was added shows the employee's current details instead.
+- **Why:** The old payslips did not store these details.
+- **What to do:** Do not use the bank details on an old payslip as proof of where the money went. The amounts are the saved ones.
+
+### Some people who may approve leave are not notified
+
+- **Limit:** Someone who may approve leave only through a personal permission or an extra role can decide on leave requests but gets no notification about them, unless their main role is Super Admin, Admin, Manager or Account Manager. This includes some other manager-level roles, such as HR, when the Leaves module is not set on their account.
+- **Why:** Reason not recorded.
+- **What to do:** Ask them to check the Leaves page regularly.
 
 ### Leave and attendance dates are stored as text
 
@@ -70,7 +130,7 @@ Each entry says what is limited, why it was left that way, and what to do about 
 
 ### The app does not post to social networks
 
-- **Limit:** "Publishing" records that a person has posted the content. A quick-post page for several platforms exists in the code but is switched off. Its API request only creates scheduled entries in the calendar, without the approval steps.
+- **Limit:** "Publishing" records that a person has posted the content. A quick-post page for several platforms exists in the code but is switched off. Its API request only adds posts to the calendar, in review and not yet approved.
 - **Why:** The app has no connection to any social network and stores no access tokens for them.
 - **What to do:** Post the content on the network yourself, then record the link and proof in the app.
 
@@ -79,6 +139,30 @@ Each entry says what is limited, why it was left that way, and what to do about 
 - **Limit:** A shoot can be a record on the shoots page or a specially marked meeting. Each side checks for double-booked crew only among its own records.
 - **Why:** Merging them would need a data migration and a rework of the meetings screen.
 - **What to do:** Agree on one place for shoots, and check the other before booking crew.
+
+### Some changes to an approved post are not reviewed again
+
+- **Limit:** Changing the creative, the client or an existing caption takes the approval back. A caption that is written for the first time after approval, the title, the script, the idea text, the cover image, the platform and the post type do not. The caption of a published post can still be edited too.
+- **Why:** Left for the project owners to decide.
+- **What to do:** Fill in all of these before you send the post for review.
+
+### The two ways to mark a post as published ask for different things
+
+- **Limit:** Both ways need the approval of the manager and the client. "Done" or a status change in the post form needs a manager or the post's assigned publisher, and asks for no final file or proof. The "Publish & Live Proof" form needs the final file, the account, a link and proof, but anyone who may edit content or publish can use it.
+- **Why:** Left for the project owners to decide.
+- **What to do:** Use the "Publish & Live Proof" form. A link and proof can also be added after "Done".
+
+### A post cannot be cancelled, and publishing cannot be undone
+
+- **Limit:** No action cancels a post. A post that was marked as published by mistake cannot be moved back to an earlier stage.
+- **Why:** Left for the project owners to decide.
+- **What to do:** Before publishing, move the post back to a production stage and remove its date. For a mistake after that, a manager can delete the post and create it again.
+
+### A post can disappear from the client's calendar during rework
+
+- **Limit:** After a client asks for changes or rejects a post, it stays on the shared calendar and in the portal while it is in production. If the team moves it to the script, shoot or design stage, the client does not see it until it is back in production or in review. If a manager sends it back for revision, the client does not see it until it is in review again.
+- **Why:** Clients do not see the internal production stages. Left for the project owners to decide.
+- **What to do:** Tell the client when a larger rework starts.
 
 ## Access and privacy
 
@@ -98,7 +182,7 @@ Each entry says what is limited, why it was left that way, and what to do about 
 
 - **Limit:** Bank account numbers, IFSC codes, PAN numbers and share-link tokens are stored as plain text in the database. Passwords are hashed.
 - **Why:** Reason not recorded.
-- **What to do:** Limit who can reach the database, use a host that encrypts disks and backups, and replace a share link if it reaches the wrong person.
+- **What to do:** Limit who can reach the database, use a host that encrypts disks and backups, and replace or turn off a client link if it reaches the wrong person. The portal link and the shared calendar link are separate.
 
 ### Permissions are stored in two systems
 
@@ -120,6 +204,12 @@ Each entry says what is limited, why it was left that way, and what to do about 
 - **Why:** Changing them would need new tables and a data migration.
 - **What to do:** Do not delete rows directly in the database, because that can leave links to records that no longer exist.
 
+### Some uploaded files stay on the disk for good
+
+- **Limit:** Deleting an attachment removes its file from storage about 30 seconds later, if nothing else uses it. If the server stops before that, or the search for other uses takes longer than 10 seconds, the file stays and nothing tries again. Deleting a whole task or post, or replacing a post's creative, does not remove any file.
+- **Why:** When in doubt the app keeps the file, because losing one that is still shown is worse than keeping one that is not. No retry was built.
+- **What to do:** Nothing in daily use. Allow some spare disk space. If a file must go, check in the server log that it was removed.
+
 ### The content table is very wide
 
 - **Limit:** One table, `content_posts`, holds the script, media, approvals and publishing details of a post, including several lists stored as JSON.
@@ -140,6 +230,12 @@ Each entry says what is limited, why it was left that way, and what to do about 
 - **Why:** The differences are internal, so they were left.
 - **What to do:** Nothing for users. Developers should copy the pattern used by nearby files.
 
+### Not every form asks before it closes
+
+- **Limit:** The forms for clients, leads, projects, meetings, tasks, content posts, ideas, work reports, attendance corrections and pay details ask before typed work is lost. Other forms, such as those for expenses, vendors, leave requests and subprojects, the reason for rejecting a task, and the "Create New Project" form on the employee Projects page, close without asking. In most forms the form's own Cancel button does not ask.
+- **Why:** Reason not recorded.
+- **What to do:** Save before you close a form.
+
 ### A few numbers are formatted differently
 
 - **Limit:** Some amounts on the lead, vendor and report screens use their own formatting instead of the shared function, so digit grouping can depend on the browser's language.
@@ -148,7 +244,7 @@ Each entry says what is limited, why it was left that way, and what to do about 
 
 ### Screens have few automated tests
 
-- **Limit:** The tests cover the API, the calculations and a few components. No test opens a whole page or clicks through the app in a browser.
+- **Limit:** The tests cover the API, the calculations, some components and a few whole pages, such as attendance, leaves, content and the client's calendar. The page tests run in a simulated browser with prepared server answers. No test clicks through the app in a real browser.
 - **Why:** Reason not recorded.
 - **What to do:** Check the main screens by hand before a release.
 
@@ -168,14 +264,9 @@ Each entry says what is limited, why it was left that way, and what to do about 
 
 These points were not in the project's earlier review notes. They come from reading the code at the same commit, so no reason is recorded for any of them.
 
-### Recording a publication does not check approvals
-
-- **Limit:** A post can be marked as published once its final file is uploaded and proof is given, even if it was never approved. Scheduling a post does check both approvals, and a client can only review a post that the manager has approved.
-- **What to do:** Check the approval status before posting.
-
 ### Some records are deleted permanently
 
-- **Limit:** Projects, leads, unsigned proposals, content posts, meetings and shoots are removed for good. A proposal that the client has signed cannot be deleted. Clients, users, tasks and money documents are only hidden.
+- **Limit:** Projects, leads, unsigned proposals, content posts, meetings, shoots and attachments are removed for good. The file of a deleted attachment goes too, unless something else still uses it. A proposal that the client has signed cannot be deleted. Clients, users, tasks and money documents are only hidden.
 - **What to do:** Prefer a closed or cancelled status to deletion, and keep database backups.
 
 ### There are no credit notes

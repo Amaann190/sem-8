@@ -1,10 +1,11 @@
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
 import { formatDateOnly } from "@/lib/utils";
-import { formatDuration, netWorkingMs, overtimeMs, type AttendanceRow } from "@/lib/attendance-utils";
+import { formatDuration, istTime, netWorkingMs, overtimeMs, type AttendanceRow } from "@/lib/attendance-utils";
 
 function StatusBadge({ status }: { status?: string | null }) {
   if (status === "ABSENT") {
@@ -40,11 +41,16 @@ export function AttendanceHistoryTable({
   loading,
   isError,
   showEmployee,
+  onCorrect,
+  canCorrect,
 }: {
   rows: (AttendanceRow & { id: string })[];
   loading: boolean;
   isError: boolean;
   showEmployee: boolean;
+  /** Opens the correction dialog for a row; the button shows on the rows `canCorrect` accepts. */
+  onCorrect?: (row: AttendanceRow & { id: string }) => void;
+  canCorrect?: (row: AttendanceRow & { id: string }) => boolean;
 }) {
   if (loading) {
     return (
@@ -73,6 +79,7 @@ export function AttendanceHistoryTable({
           <TableHead>Overtime</TableHead>
           <TableHead>Total Working Hours</TableHead>
           <TableHead className="text-right">Status</TableHead>
+          {onCorrect && <TableHead className="text-right">Correction</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -84,8 +91,8 @@ export function AttendanceHistoryTable({
                 {r.date ? format(new Date(`${r.date}T00:00:00`), "MMM dd, yyyy") : r.checkInAt ? formatDateOnly(r.checkInAt, "MMM dd, yyyy") : "—"}
               </TableCell>
               {showEmployee && <TableCell className="font-semibold text-foreground">{r.userName || "Unknown Employee"}</TableCell>}
-              <TableCell>{r.checkInAt ? format(new Date(r.checkInAt), "HH:mm") : "—"}</TableCell>
-              <TableCell>{r.checkOutAt ? format(new Date(r.checkOutAt), "HH:mm") : "—"}</TableCell>
+              <TableCell>{r.checkInAt ? istTime(r.checkInAt) : "—"}</TableCell>
+              <TableCell>{r.checkOutAt ? istTime(r.checkOutAt) : "—"}</TableCell>
               <TableCell>
                 {(r.breakDurationMin || 0) > 0 ? (
                   <span className="text-amber-700 dark:text-amber-400 font-medium">{r.breakDurationMin} mins</span>
@@ -96,7 +103,7 @@ export function AttendanceHistoryTable({
               <TableCell>
                 {r.overtimeCheckInAt ? (
                   <span className="text-violet-600 dark:text-violet-300 font-medium">
-                    {format(new Date(r.overtimeCheckInAt), "HH:mm")} – {r.overtimeCheckOutAt ? format(new Date(r.overtimeCheckOutAt), "HH:mm") : "Working"}
+                    {istTime(r.overtimeCheckInAt)} – {r.overtimeCheckOutAt ? istTime(r.overtimeCheckOutAt) : "Working"}
                   </span>
                 ) : (
                   "—"
@@ -113,6 +120,15 @@ export function AttendanceHistoryTable({
                   )}
                 </div>
               </TableCell>
+              {onCorrect && (
+                <TableCell className="text-right">
+                  {canCorrect?.(r) && (
+                    <Button size="sm" variant="ghost" className="h-7 text-xs" aria-label={`Correct ${r.date}${showEmployee && r.userName ? ` for ${r.userName}` : ""}`} onClick={() => onCorrect(r)}>
+                      Correct
+                    </Button>
+                  )}
+                </TableCell>
+              )}
             </TableRow>
           );
         })}
