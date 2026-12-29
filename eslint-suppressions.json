@@ -227,7 +227,7 @@
   },
   "artifacts/agency-os/src/pages/employee/content.tsx": {
     "@typescript-eslint/no-unused-vars": {
-      "count": 13
+      "count": 12
     }
   },
   "artifacts/agency-os/src/pages/employee/leads.tsx": {

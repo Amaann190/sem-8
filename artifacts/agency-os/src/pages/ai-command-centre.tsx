@@ -241,7 +241,7 @@ export default function AiCommandCentrePage() {
             disabled={busy}
             className={cn(
               "px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5",
-              settings.shadowModeEnabled ? "bg-amber-500/15 border-amber-500/40 text-amber-700" : "hover:bg-accent"
+              settings.shadowModeEnabled ? "bg-warning/15 border-warning/40 text-warning" : "hover:bg-accent"
             )}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -254,8 +254,8 @@ export default function AiCommandCentrePage() {
             className={cn(
               "px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5",
               settings.killSwitchEnabled
-                ? "bg-red-600 text-white border-red-700"
-                : "hover:bg-red-500/10 text-red-600 border-red-500/30"
+                ? "bg-destructive-solid text-white border-destructive-solid"
+                : "hover:bg-destructive/10 text-destructive border-destructive/30"
             )}
           >
             <ShieldAlert className="h-3.5 w-3.5" />
@@ -396,7 +396,7 @@ export default function AiCommandCentrePage() {
                         <button
                           onClick={() => handleBatchAction(b.id, "reject")}
                           disabled={busy}
-                          className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-red-600 flex items-center gap-1"
+                          className="px-3 py-1.5 rounded-lg border text-xs font-semibold text-destructive flex items-center gap-1"
                         >
                           <XCircle className="h-3.5 w-3.5" /> Reject
                         </button>
@@ -419,8 +419,8 @@ export default function AiCommandCentrePage() {
                     const currentAssignee = ov.assigneeId !== undefined ? ov.assigneeId : it.approvedAssigneeId || it.recommendedAssigneeId || "";
                     const isSkipped = ov.status === "REJECTED";
                     return (
-                      <div key={it.id} className={cn("p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs", isSkipped && "opacity-50")}>
-                        <div>
+                      <div key={it.id} className="p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className={cn(isSkipped && "opacity-50")}>
                           <div className="font-medium">{it.title}</div>
                           <div className="text-muted-foreground">
                             {(it.matchReasons?.reasons || []).join(" • ") || "Matched from profile"}
@@ -456,7 +456,7 @@ export default function AiCommandCentrePage() {
                                 }
                                 className={cn(
                                   "px-2 py-1 rounded border text-xs",
-                                  isSkipped ? "bg-red-500/15 text-red-600 border-red-500/30" : "hover:bg-accent"
+                                  isSkipped ? "bg-destructive/15 text-destructive border-destructive/30" : "hover:bg-accent"
                                 )}
                               >
                                 {isSkipped ? "Skipped" : "Skip"}
@@ -558,10 +558,10 @@ export default function AiCommandCentrePage() {
                       className={cn(
                         "px-2 py-0.5 rounded font-semibold",
                         c.riskLevel === "HIGH"
-                          ? "bg-red-500/15 text-red-600"
+                          ? "bg-destructive/15 text-destructive"
                           : c.riskLevel === "MEDIUM"
-                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                          : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                          ? "bg-warning/15 text-warning"
+                          : "bg-success/15 text-success"
                       )}
                     >
                       {c.riskLevel}

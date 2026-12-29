@@ -2,7 +2,7 @@ import { safeHttpUrl } from "@/lib/pdf-utils";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import React, { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -143,9 +143,9 @@ export function TaskDeliverablesUploader({
     <div className="space-y-3.5 p-3.5 rounded-xl border border-border/70 bg-muted/20">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
-          <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
+          <span className="text-xs font-bold text-foreground flex items-center gap-1.5 select-none">
             <Upload className="h-3.5 w-3.5 text-primary" /> Upload Work / Deliverables
-          </Label>
+          </span>
           <Badge variant="outline" className="text-xs font-medium text-muted-foreground border-border/60">
             Optional
           </Badge>
@@ -186,12 +186,13 @@ export function TaskDeliverablesUploader({
 
       {/* Deliverable Link Input */}
       {onDeliverableLinkChange && (
-        <div className="space-y-1">
-          <Label className="text-xs font-semibold text-muted-foreground">
-            Design Link / Google Drive / Figma / Canva (Optional)
-          </Label>
+        <Field
+          className="space-y-1"
+          label="Design Link / Google Drive / Figma / Canva (Optional)"
+          labelClassName="text-xs font-semibold text-muted-foreground"
+        >
           <div className="flex items-center gap-2">
-            <Input aria-label="Design Link / Google Drive / Figma / Canva (Optional)"
+            <Input
               value={deliverableLink}
               onChange={(e) => onDeliverableLinkChange(e.target.value)}
               placeholder="https://drive.google.com/… or https://figma.com/…"
@@ -211,7 +212,7 @@ export function TaskDeliverablesUploader({
               </Button>
             )}
           </div>
-        </div>
+        </Field>
       )}
 
       {/* Uploaded Files Grid */}

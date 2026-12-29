@@ -9,7 +9,7 @@ import { useAuth } from "@/App";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -416,7 +416,7 @@ export default function IdeationPage() {
           <Button
             variant="outline"
             size="sm"
-            className="gap-1.5 text-xs text-indigo-600"
+            className="gap-1.5 text-xs text-indigo-600 dark:text-indigo-400"
             onClick={() => exportMonthlyIdeationPdf({ clientLabel, month, targets: mergedTargets, overview: ov, ideas })}
           >
             <FileText className="h-3.5 w-3.5" /> Export PDF
@@ -438,34 +438,30 @@ export default function IdeationPage() {
       {/* Filters */}
       <Card>
         <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div>
-            <Label className="text-xs text-muted-foreground">Client</Label>
+          <Field label="Client" className="space-y-1" labelClassName="text-xs text-muted-foreground">
             <Select value={clientId} onValueChange={setClientId}>
-              <SelectTrigger aria-label="Client" className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Clients</SelectItem>
                 {clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
               </SelectContent>
             </Select>
-          </div>
-          <div>
-            <Label className="text-xs text-muted-foreground">Month</Label>
-            <Input aria-label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-8 text-xs mt-1" />
-          </div>
-          <div>
-            <Label className="text-xs text-muted-foreground">Content Type</Label>
+          </Field>
+          <Field label="Month" className="space-y-1" labelClassName="text-xs text-muted-foreground">
+            <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-8 text-xs" />
+          </Field>
+          <Field label="Content Type" className="space-y-1" labelClassName="text-xs text-muted-foreground">
             <Select value={contentType} onValueChange={setContentType}>
-              <SelectTrigger aria-label="Content Type" className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Types</SelectItem>
                 {CONTENT_TYPES.map((t) => <SelectItem key={t} value={t}>{t.replace(/_/g, " ")}</SelectItem>)}
               </SelectContent>
             </Select>
-          </div>
-          <div>
-            <Label className="text-xs text-muted-foreground">Approval Status</Label>
+          </Field>
+          <Field label="Approval Status" className="space-y-1" labelClassName="text-xs text-muted-foreground">
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger aria-label="Approval Status" className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Statuses</SelectItem>
                 <SelectItem value="DRAFT">Draft</SelectItem>
@@ -477,17 +473,16 @@ export default function IdeationPage() {
                 <SelectItem value="REJECTED">Rejected</SelectItem>
               </SelectContent>
             </Select>
-          </div>
-          <div>
-            <Label className="text-xs text-muted-foreground">Assigned Ideator</Label>
+          </Field>
+          <Field label="Assigned Ideator" className="space-y-1" labelClassName="text-xs text-muted-foreground">
             <Select value={ideatorFilter} onValueChange={setIdeatorFilter}>
-              <SelectTrigger aria-label="Assigned Ideator" className="h-8 text-xs mt-1"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Ideators</SelectItem>
                 {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
               </SelectContent>
             </Select>
-          </div>
+          </Field>
         </CardContent>
       </Card>
 
@@ -603,8 +598,7 @@ export default function IdeationPage() {
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {CONTENT_TYPES.map((t) => (
-                <div key={t} className="space-y-1">
-                  <Label className="text-xs">{t.replace(/_/g, " ")}</Label>
+                <Field key={t} label={t.replace(/_/g, " ")} className="space-y-1" labelClassName="text-xs">
                   <Input aria-label={`${t.replace(/_/g, " ")} target`}
                     type="number"
                     min={0}
@@ -612,7 +606,7 @@ export default function IdeationPage() {
                     onChange={(e) => setPlanTargets((p) => ({ ...p, [t]: Number(e.target.value) || 0 }))}
                     className="h-8 text-xs"
                   />
-                </div>
+                </Field>
               ))}
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -642,105 +636,90 @@ export default function IdeationPage() {
               </div>
             )}
             <fieldset disabled={briefLocked} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <Label className="text-xs">Client *</Label>
-                <select aria-label="Client"
+              <Field id="idea-client" label="Client" required className="space-y-1" labelClassName="text-xs">
+                <select id="idea-client" aria-required="true"
                   disabled={Boolean(activeIdea)}
                   value={form.clientId}
                   onChange={(e) => setForm((p) => ({ ...p, clientId: e.target.value }))}
-                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
+                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
                 >
                   <option value="">Select client…</option>
                   {clients.map((c) => <option key={c.id} value={c.id}>{c.companyName}</option>)}
                 </select>
-              </div>
-              <div>
-                <Label className="text-xs">Content Type *</Label>
-                <select aria-label="Content Type"
+              </Field>
+              <Field id="idea-content-type" label="Content Type" required className="space-y-1" labelClassName="text-xs">
+                <select id="idea-content-type" aria-required="true"
                   value={form.contentType}
                   onChange={(e) => setForm((p) => ({ ...p, contentType: e.target.value }))}
-                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
+                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
                 >
                   {CONTENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
-              </div>
-              <div>
-                <Label className="text-xs">Proposed Date</Label>
-                <Input aria-label="Proposed Date" type="date" value={form.proposedDate} onChange={(e) => setForm((p) => ({ ...p, proposedDate: e.target.value, month: e.target.value.slice(0, 7) || p.month }))} className="h-8 text-xs mt-1" />
-              </div>
-              <div className="sm:col-span-2">
-                <Label className="text-xs">Topic / Idea Title *</Label>
-                <Input aria-label="Topic / Idea Title" value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Behind-the-scenes packaging reel" className="h-8 text-xs mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">Campaign / Pillar</Label>
-                <Input aria-label="Campaign / Pillar" value={form.campaignName} onChange={(e) => setForm((p) => ({ ...p, campaignName: e.target.value }))} placeholder="Campaign / Content pillar" className="h-8 text-xs mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">Month</Label>
-                <Input aria-label="Idea Month" type="month" value={form.month} onChange={(e) => setForm((p) => ({ ...p, month: e.target.value }))} className="h-8 text-xs mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">Complexity</Label>
-                <select aria-label="Complexity"
+              </Field>
+              <Field label="Proposed Date" className="space-y-1" labelClassName="text-xs">
+                <Input type="date" value={form.proposedDate} onChange={(e) => setForm((p) => ({ ...p, proposedDate: e.target.value, month: e.target.value.slice(0, 7) || p.month }))} className="h-8 text-xs" />
+              </Field>
+              <Field label="Topic / Idea Title" required className="sm:col-span-2 space-y-1" labelClassName="text-xs">
+                <Input value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. Behind-the-scenes packaging reel" className="h-8 text-xs" />
+              </Field>
+              <Field label="Campaign / Pillar" className="space-y-1" labelClassName="text-xs">
+                <Input value={form.campaignName} onChange={(e) => setForm((p) => ({ ...p, campaignName: e.target.value }))} placeholder="Campaign / Content pillar" className="h-8 text-xs" />
+              </Field>
+              <Field label="Month" className="space-y-1" labelClassName="text-xs">
+                <Input aria-label="Idea Month" type="month" value={form.month} onChange={(e) => setForm((p) => ({ ...p, month: e.target.value }))} className="h-8 text-xs" />
+              </Field>
+              <Field id="idea-complexity" label="Complexity" className="space-y-1" labelClassName="text-xs">
+                <select id="idea-complexity"
                   value={form.complexity}
                   onChange={(e) => setForm((p) => ({ ...p, complexity: e.target.value }))}
-                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
+                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
                 >
                   {["LOW", "MEDIUM", "HIGH"].map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-              </div>
+              </Field>
             </fieldset>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <Label className="text-xs">Main Concept *</Label>
-                <Textarea disabled={briefLocked} aria-label="Main Concept" value={form.mainConcept} onChange={(e) => setForm((p) => ({ ...p, mainConcept: e.target.value }))} className="text-xs h-16 mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">Creative Direction</Label>
-                <Textarea disabled={briefLocked} aria-label="Creative Direction" value={form.creativeDirection} onChange={(e) => setForm((p) => ({ ...p, creativeDirection: e.target.value }))} className="text-xs h-16 mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">Hook / Opening Line</Label>
-                <Input disabled={briefLocked} aria-label="Hook / Opening Line" value={form.hook} onChange={(e) => setForm((p) => ({ ...p, hook: e.target.value }))} className="h-8 text-xs mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">CTA</Label>
-                <Input disabled={briefLocked} aria-label="CTA" value={form.cta} onChange={(e) => setForm((p) => ({ ...p, cta: e.target.value }))} className="h-8 text-xs mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">Content Outline</Label>
-                <Textarea disabled={briefLocked} aria-label="Content Outline" value={form.outline} onChange={(e) => setForm((p) => ({ ...p, outline: e.target.value }))} className="text-xs h-14 mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">Caption Direction & Assets</Label>
-                <Textarea disabled={briefLocked} aria-label="Caption Direction & Assets" value={form.captionDirection} onChange={(e) => setForm((p) => ({ ...p, captionDirection: e.target.value }))} className="text-xs h-14 mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">Assigned Ideator</Label>
-                <select aria-label="Assigned Ideator"
+              <Field label="Main Concept" required className="space-y-1" labelClassName="text-xs">
+                <Textarea disabled={briefLocked} value={form.mainConcept} onChange={(e) => setForm((p) => ({ ...p, mainConcept: e.target.value }))} className="text-xs h-16" />
+              </Field>
+              <Field label="Creative Direction" className="space-y-1" labelClassName="text-xs">
+                <Textarea disabled={briefLocked} value={form.creativeDirection} onChange={(e) => setForm((p) => ({ ...p, creativeDirection: e.target.value }))} className="text-xs h-16" />
+              </Field>
+              <Field label="Hook / Opening Line" className="space-y-1" labelClassName="text-xs">
+                <Input disabled={briefLocked} value={form.hook} onChange={(e) => setForm((p) => ({ ...p, hook: e.target.value }))} className="h-8 text-xs" />
+              </Field>
+              <Field label="CTA" className="space-y-1" labelClassName="text-xs">
+                <Input disabled={briefLocked} value={form.cta} onChange={(e) => setForm((p) => ({ ...p, cta: e.target.value }))} className="h-8 text-xs" />
+              </Field>
+              <Field label="Content Outline" className="space-y-1" labelClassName="text-xs">
+                <Textarea disabled={briefLocked} value={form.outline} onChange={(e) => setForm((p) => ({ ...p, outline: e.target.value }))} className="text-xs h-14" />
+              </Field>
+              <Field label="Caption Direction & Assets" className="space-y-1" labelClassName="text-xs">
+                <Textarea disabled={briefLocked} value={form.captionDirection} onChange={(e) => setForm((p) => ({ ...p, captionDirection: e.target.value }))} className="text-xs h-14" />
+              </Field>
+              <Field id="idea-assigned-ideator" label="Assigned Ideator" className="space-y-1" labelClassName="text-xs">
+                <select id="idea-assigned-ideator"
                   disabled={Boolean(activeIdea) && !canEdit}
                   value={form.assignedIdeatorId}
                   onChange={(e) => setForm((p) => ({ ...p, assignedIdeatorId: e.target.value }))}
-                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
+                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
                 >
                   <option value="">Unassigned</option>
                   {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
-              </div>
-              <div>
-                <Label className="text-xs">Reviewer</Label>
-                <select aria-label="Reviewer"
+              </Field>
+              <Field id="idea-reviewer" label="Reviewer" className="space-y-1" labelClassName="text-xs">
+                <select id="idea-reviewer"
                   disabled={Boolean(activeIdea) && !canEdit}
                   value={form.reviewerId}
                   onChange={(e) => setForm((p) => ({ ...p, reviewerId: e.target.value }))}
-                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
+                  className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
                 >
                   <option value="">Any Authorized Reviewer</option>
                   {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
-              </div>
+              </Field>
             </div>
 
             {(activeIdea ? canEdit : canCreate) && (

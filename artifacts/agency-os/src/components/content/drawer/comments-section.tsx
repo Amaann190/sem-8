@@ -1,4 +1,3 @@
-import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -76,9 +75,9 @@ export function CommentsSection({ postId, users, canManage, draft, setField, new
 
   return (
     <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-      <Label className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+      <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
         <MessageSquare className="h-3.5 w-3.5 text-primary" /> Team & Client Comments
-      </Label>
+      </p>
       {draft.comments.length > 0 && (
         <div className="space-y-2">
           {draft.comments.map((c, idx) => (

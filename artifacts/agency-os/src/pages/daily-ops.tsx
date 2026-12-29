@@ -253,8 +253,8 @@ export default function DailyOpsPage() {
           {/* Filters */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-card p-4 rounded-xl border">
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Reporting Date (IST)</label>
-              <input aria-label="Reporting Date (IST)"
+              <label htmlFor="daily-ops-date" className="text-xs text-muted-foreground block mb-1">Reporting Date (IST)</label>
+              <input id="daily-ops-date"
                 type="date"
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
@@ -262,8 +262,8 @@ export default function DailyOpsPage() {
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Department</label>
-              <input aria-label="Department"
+              <label htmlFor="daily-ops-department" className="text-xs text-muted-foreground block mb-1">Department</label>
+              <input id="daily-ops-department"
                 type="text"
                 placeholder="Filter department..."
                 value={departmentInput}
@@ -272,8 +272,8 @@ export default function DailyOpsPage() {
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Employee</label>
-              <select aria-label="Employee"
+              <label htmlFor="daily-ops-employee" className="text-xs text-muted-foreground block mb-1">Employee</label>
+              <select id="daily-ops-employee"
                 value={employeeFilter}
                 onChange={(e) => setEmployeeFilter(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg border bg-background text-sm"
@@ -287,8 +287,8 @@ export default function DailyOpsPage() {
               </select>
             </div>
             <div>
-              <label className="text-xs text-muted-foreground block mb-1">Client</label>
-              <select aria-label="Client"
+              <label htmlFor="daily-ops-client" className="text-xs text-muted-foreground block mb-1">Client</label>
+              <select id="daily-ops-client"
                 value={clientFilter}
                 onChange={(e) => setClientFilter(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg border bg-background text-sm"

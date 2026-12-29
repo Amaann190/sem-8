@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { ProjectSubprojects } from "@/components/projects/subprojects-manager";
 import {
@@ -52,6 +52,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
   const [completionNotesText, setCompletionNotesText] = useState("");
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesInput, setNotesInput] = useState("");
+  const statusHeadingId = useId();
 
   const updateMutation = useUpdateProject({
     mutation: {
@@ -204,14 +205,14 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
           {/* Employee Status Controls */}
           <div className="p-4 rounded-xl bg-muted/30 border border-border space-y-3">
             <div className="flex items-center justify-between">
-              <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <p id={statusHeadingId} className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                 <Sparkles className="h-4 w-4 text-primary" /> Project Status & Workflow
-              </Label>
+              </p>
               <span className="text-xs font-bold text-primary">{progressPct}% Complete</span>
             </div>
 
             {/* Status Option Pills */}
-            <div className="grid grid-cols-3 gap-2">
+            <div role="group" aria-labelledby={statusHeadingId} className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -284,7 +285,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
                     Project is Completed
                   </span>
                   {isAdmin && (
-                    <Button size="sm" variant="outline" onClick={handleReopenProject} disabled={updateMutation.isPending} className="h-7 text-xs gap-1 border-emerald-300 hover:bg-emerald-100">
+                    <Button size="sm" variant="outline" onClick={handleReopenProject} disabled={updateMutation.isPending} className="h-7 text-xs gap-1 border-emerald-300 hover:bg-emerald-100 dark:border-emerald-700 dark:hover:bg-emerald-900/50">
                       <RotateCcw className="h-3.5 w-3.5" /> Reopen Project
                     </Button>
                   )}
@@ -340,7 +341,7 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
           {/* Description */}
           {project.description && (
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold text-muted-foreground uppercase">Project Description</Label>
+              <p className="text-xs font-bold text-muted-foreground uppercase">Project Description</p>
               <div className="p-3 rounded-xl bg-card border border-border text-xs text-foreground/90 leading-relaxed whitespace-pre-wrap">
                 {project.description}
               </div>
@@ -350,9 +351,9 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
           {/* Completion Notes Section */}
           <div className="space-y-2 border-t border-border pt-4">
             <div className="flex items-center justify-between">
-              <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                 <FileText className="h-4 w-4 text-primary" /> Completion Notes & Deliverables Summary
-              </Label>
+              </p>
               {!editingNotes && (
                 <Button
                   size="sm"
@@ -399,9 +400,9 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
 
           {/* Activity Timeline */}
           <div className="space-y-3 border-t border-border pt-4">
-            <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
               <Activity className="h-4 w-4 text-primary" /> Employee Activity Timeline
-            </Label>
+            </p>
 
             <div className="relative pl-5 space-y-4 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-border">
               {timelineEvents.map((evt, idx) => (
@@ -449,21 +450,15 @@ export function ProjectDetailModal({ project, open, onOpenChange, isAdmin = fals
           </DialogHeader>
 
           <div className="space-y-3 my-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-bold text-foreground">
-                Completion Summary / Notes <span className="text-rose-600 dark:text-rose-400">*</span>
-              </Label>
-              <Textarea aria-label="Completion Summary / Notes"
+            <Field label="Completion Summary / Notes" required hint="Summarize what was accomplished. This will be visible to managers." labelClassName="text-xs font-bold text-foreground">
+              <Textarea
                 rows={3}
                 value={completionNotesText}
                 onChange={(e) => setCompletionNotesText(e.target.value)}
                 placeholder="e.g. Completed all assigned reels. Uploaded final creatives. Delivered source files."
                 className="text-xs"
               />
-              <p className="text-xs text-muted-foreground">
-                Summarize what was accomplished. This will be visible to managers.
-              </p>
-            </div>
+            </Field>
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">

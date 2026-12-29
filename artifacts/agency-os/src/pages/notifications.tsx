@@ -1,6 +1,7 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -268,20 +269,18 @@ export default function NotificationsPage() {
                   </DialogTitle>
                 </DialogHeader>
                 <form onSubmit={handleSendAnnouncement} className="space-y-4 py-2">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold">Title *</label>
-                    <Input aria-label="Title"
+                  <Field label="Title" required labelClassName="text-xs font-semibold">
+                    <Input
                       placeholder="e.g. Q3 All-Hands Meeting & Holiday Schedule"
                       value={announcementTitle}
                       onChange={(e) => setAnnouncementTitle(e.target.value)}
                       aria-invalid={announcementTitle.length > 0 && !announcementTitle.trim()}
                       required
                     />
-                  </div>
+                  </Field>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold">Message *</label>
-                    <Textarea aria-label="Message"
+                  <Field label="Message" required labelClassName="text-xs font-semibold">
+                    <Textarea
                       placeholder="Write your announcement message for employees..."
                       value={announcementMessage}
                       onChange={(e) => setAnnouncementMessage(e.target.value)}
@@ -289,13 +288,12 @@ export default function NotificationsPage() {
                       aria-invalid={announcementMessage.length > 0 && !announcementMessage.trim()}
                       required
                     />
-                  </div>
+                  </Field>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold">Priority</label>
+                    <Field label="Priority" labelClassName="text-xs font-semibold">
                       <Select value={announcementPriority} onValueChange={setAnnouncementPriority}>
-                        <SelectTrigger aria-label="Priority" className="h-9">
+                        <SelectTrigger className="h-9">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -305,12 +303,11 @@ export default function NotificationsPage() {
                           <SelectItem value="URGENT">Urgent</SelectItem>
                         </SelectContent>
                       </Select>
-                    </div>
+                    </Field>
 
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold">Target Audience</label>
+                    <Field label="Target Audience" labelClassName="text-xs font-semibold">
                       <Select value={announcementRole} onValueChange={setAnnouncementRole}>
-                        <SelectTrigger aria-label="Target Audience" className="h-9">
+                        <SelectTrigger className="h-9">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -319,7 +316,7 @@ export default function NotificationsPage() {
                           <SelectItem value="MANAGER">Managers Only</SelectItem>
                         </SelectContent>
                       </Select>
-                    </div>
+                    </Field>
                   </div>
 
                   <DialogFooter className="pt-2">

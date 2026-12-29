@@ -1,7 +1,7 @@
 import { FileText } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { REPORT_PERIODS } from "../report-period";
 import type { ReportFormData } from "../report-types";
@@ -27,15 +27,13 @@ export function ReportDetailsCard({
       </CardHeader>
       <CardContent className="p-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="space-y-2">
-            <Label className="text-xs font-semibold">Report Title</Label>
-            <Input aria-label="Report Title" disabled={disabled} value={form.title} onChange={(e) => onField("title", e.target.value)} className="h-10 text-sm w-full" />
-          </div>
+          <Field label="Report Title" className="space-y-2" labelClassName="text-xs font-semibold">
+            <Input disabled={disabled} value={form.title} onChange={(e) => onField("title", e.target.value)} className="h-10 text-sm w-full" />
+          </Field>
 
-          <div className="space-y-2">
-            <Label className="text-xs font-semibold">Reporting Period</Label>
+          <Field label="Reporting Period" className="space-y-2" labelClassName="text-xs font-semibold">
             <Select disabled={disabled} value={form.period} onValueChange={onPeriodChange}>
-              <SelectTrigger aria-label="Reporting Period" className="h-10 text-sm w-full">
+              <SelectTrigger className="h-10 text-sm w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -46,38 +44,34 @@ export function ReportDetailsCard({
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </Field>
 
-          <div className="space-y-2">
-            <Label className="text-xs font-semibold">Clients Handled</Label>
-            <Input aria-label="Clients Handled"
+          <Field label="Clients Handled" className="space-y-2" labelClassName="text-xs font-semibold">
+            <Input
               disabled={disabled}
               placeholder="e.g. Acme Corp, Tech Solutions"
               value={form.clientHandled}
               onChange={(e) => onField("clientHandled", e.target.value)}
               className="h-10 text-sm w-full"
             />
-          </div>
+          </Field>
 
-          <div className="space-y-2">
-            <Label className="text-xs font-semibold">Start Date</Label>
-            <Input aria-label="Start Date" type="date" disabled={disabled} value={form.startDate} onChange={(e) => onField("startDate", e.target.value)} className="h-10 text-sm w-full" />
-          </div>
+          <Field label="Start Date" className="space-y-2" labelClassName="text-xs font-semibold">
+            <Input type="date" disabled={disabled} value={form.startDate} onChange={(e) => onField("startDate", e.target.value)} className="h-10 text-sm w-full" />
+          </Field>
 
-          <div className="space-y-2">
-            <Label className="text-xs font-semibold">End Date</Label>
-            <Input aria-label="End Date" type="date" disabled={disabled} value={form.endDate} onChange={(e) => onField("endDate", e.target.value)} className="h-10 text-sm w-full" />
-          </div>
+          <Field label="End Date" className="space-y-2" labelClassName="text-xs font-semibold">
+            <Input type="date" disabled={disabled} value={form.endDate} onChange={(e) => onField("endDate", e.target.value)} className="h-10 text-sm w-full" />
+          </Field>
 
-          <div className="space-y-2">
-            <Label className="text-xs font-semibold">Employee Designation</Label>
-            <Input aria-label="Employee Designation"
+          <Field label="Employee Designation" className="space-y-2" labelClassName="text-xs font-semibold">
+            <Input
               disabled={disabled}
               value={form.employeeDesignation}
               onChange={(e) => onField("employeeDesignation", e.target.value)}
               className="h-10 text-sm w-full"
             />
-          </div>
+          </Field>
         </div>
       </CardContent>
     </Card>

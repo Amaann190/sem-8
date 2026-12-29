@@ -1,5 +1,4 @@
 import { cn } from "@/lib/utils";
-import { Label } from "@/components/ui/label";
 import { Clock } from "lucide-react";
 import { formatDateSafe, getStatusConfig, isNeedsRevision, type PostDraft, type PostRecord } from "../content-constants";
 
@@ -13,9 +12,9 @@ export function ActivityTimeline({ activePost, draft, activeClientName }: Props)
   const activeClient = { companyName: activeClientName };
   return (
       <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-        <Label className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+        <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
           <Clock className="h-3.5 w-3.5 text-primary" /> Content Activity & Approval History
-        </Label>
+        </p>
         <div className="relative pl-4 space-y-3 border-l-2 border-muted ml-1 py-1">
           <div className="relative">
             <div className="absolute -left-[21px] top-0.5 h-2.5 w-2.5 rounded-full bg-blue-500 ring-4 ring-background" />

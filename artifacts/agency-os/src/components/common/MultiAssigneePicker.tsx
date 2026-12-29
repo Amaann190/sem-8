@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import { Check, ChevronDown, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
@@ -28,6 +28,9 @@ export function MultiAssigneePicker({
 }: MultiAssigneePickerProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const labelId = `${id}-label`;
+  const valueId = `${id}-value`;
 
   // Close on outside click
   useEffect(() => {
@@ -48,7 +51,7 @@ export function MultiAssigneePicker({
   return (
     <div className={cn("space-y-1.5", className)} ref={ref}>
       {label && (
-        <Label className="flex items-center gap-1.5">
+        <Label id={labelId} htmlFor={id} className="flex items-center gap-1.5">
           <Users className="h-3.5 w-3.5 text-muted-foreground" />
           {label}
         </Label>
@@ -57,6 +60,8 @@ export function MultiAssigneePicker({
       {/* Trigger */}
       <button
         type="button"
+        id={id}
+        aria-labelledby={label ? `${labelId} ${valueId}` : undefined}
         onClick={() => setOpen((o) => !o)}
         className={cn(
           "flex h-9 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background",
@@ -65,7 +70,7 @@ export function MultiAssigneePicker({
           open && "ring-2 ring-ring",
         )}
       >
-        <span className={cn("flex items-center gap-1 flex-wrap flex-1 min-w-0", selected.length === 0 && "text-muted-foreground")}>
+        <span id={valueId} className={cn("flex items-center gap-1 flex-wrap flex-1 min-w-0", selected.length === 0 && "text-muted-foreground")}>
           {selected.length === 0 ? (
             placeholder
           ) : (

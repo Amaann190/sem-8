@@ -109,7 +109,7 @@ export function PlayerPanel() {
             {pendingPin && (
               <div
                 style={{ left: `${pendingPin.x}%`, top: `${pendingPin.y}%` }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 bg-rose-500 text-white text-xs font-bold h-6 w-6 rounded-full flex items-center justify-center border-2 border-white shadow-lg animate-bounce pointer-events-none z-20"
+                className="absolute -translate-x-1/2 -translate-y-1/2 bg-rose-600 text-white text-xs font-bold h-6 w-6 rounded-full flex items-center justify-center border-2 border-white shadow-lg animate-bounce pointer-events-none z-20"
               >
                 📌
               </div>
@@ -160,7 +160,7 @@ export function PlayerPanel() {
                       key={sp}
                       type="button"
                       onClick={(e) => { e.stopPropagation(); setPlaybackSpeed(sp); }}
-                      className={cn("px-1 rounded", playbackSpeed === sp ? "bg-primary text-white" : "opacity-70 hover:opacity-100")}
+                      className={cn("px-1 rounded", playbackSpeed === sp ? "bg-primary text-primary-foreground" : "opacity-70 hover:opacity-100")}
                     >
                       {sp}x
                     </button>
@@ -215,7 +215,7 @@ export function PlayerPanel() {
         <div className="w-full max-w-sm bg-card border rounded-2xl shadow-xl overflow-hidden">
           <div className="p-3 border-b flex items-center justify-between text-xs font-semibold">
             <div className="flex items-center gap-2">
-              <div className="h-6 w-6 rounded-full bg-primary/20 flex items-center justify-center text-xs font-bold text-primary">
+              <div className="h-6 w-6 rounded-full bg-primary/15 flex items-center justify-center text-xs font-bold text-primary">
                 {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "AO"}
               </div>
               <span>{activePost.clientName || "AGENCYOS"}</span>
@@ -275,7 +275,7 @@ export function PlayerPanel() {
           {/* Mockup Header */}
           <div className="p-3 border-b flex items-center justify-between text-xs bg-muted/20">
             <div className="flex items-center gap-2">
-              <div className="h-7 w-7 rounded-full bg-primary/20 flex items-center justify-center text-xs font-bold text-primary">
+              <div className="h-7 w-7 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary">
                 {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "AO"}
               </div>
               <div>
@@ -298,7 +298,7 @@ export function PlayerPanel() {
             }}
             className="relative aspect-[9/13] bg-slate-950 flex flex-col items-center justify-center p-6 text-center text-white border-y border-border/40 group transition-colors"
           >
-            <div className="h-14 w-14 rounded-full bg-primary/20 border border-primary/40 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <div className="h-14 w-14 rounded-full bg-primary/15 border border-primary/40 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
               <Upload className="h-6 w-6 text-primary" />
             </div>
             <h4 className="font-bold text-sm text-slate-100">Upload Creative Asset</h4>
@@ -330,7 +330,7 @@ export function PlayerPanel() {
                   variant="outline"
                   onClick={actions.saveExternalLink}
                   disabled={!externalAssetUrl.trim() || !creative.ok}
-                  className="h-7 px-2 text-xs bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+                  className="h-7 px-2 text-xs bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 hover:text-slate-100"
                 >
                   Save
                 </Button>

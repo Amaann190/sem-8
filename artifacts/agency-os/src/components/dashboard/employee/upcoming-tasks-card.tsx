@@ -62,11 +62,11 @@ export function UpcomingTasksCard({
                         size="sm"
                         variant="outline"
                         disabled={isActing}
-                        className="h-6 text-xs px-2 gap-1 border-blue-500/40 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/20 font-semibold"
+                        className="h-6 text-xs px-2 gap-1 border-info/40 text-info hover:bg-info/10 hover:text-info dark:hover:bg-info/15 font-semibold"
                         onClick={act("IN_PROGRESS")}
                         title="Start working on this task"
                       >
-                        <Play className="h-2.5 w-2.5 fill-current text-blue-600" /> Start
+                        <Play className="h-2.5 w-2.5 fill-current" /> Start
                       </Button>
                     )}
                     {task.status === "IN_PROGRESS" && (

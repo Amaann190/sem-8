@@ -1,7 +1,7 @@
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -133,8 +133,20 @@ export function ContentShareDialog({
           </DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold">Client calendar</Label>
+        <Field
+          label="Client calendar"
+          labelClassName="text-xs font-semibold"
+          hint={
+            <>
+              Each secure link is limited to one client’s calendar.
+              {!clientsLoading && clients.length === 0 && (
+                <span className="mt-1.5 block">
+                  No clients are available to share. Enable Clients access or add existing client content first.
+                </span>
+              )}
+            </>
+          }
+        >
           <Select
             value={clientId || "__none__"}
             onValueChange={(value: string) => {
@@ -142,7 +154,7 @@ export function ContentShareDialog({
               setShareFormLabel("");
             }}
           >
-            <SelectTrigger aria-label="Client calendar" disabled={clientsLoading || clients.length === 0}>
+            <SelectTrigger disabled={clientsLoading || clients.length === 0}>
               <SelectValue placeholder={clientsLoading ? "Loading clients…" : "Choose a client"} />
             </SelectTrigger>
             <SelectContent>
@@ -152,15 +164,7 @@ export function ContentShareDialog({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
-            Each secure link is limited to one client’s calendar.
-          </p>
-          {!clientsLoading && clients.length === 0 && (
-            <p className="text-xs text-muted-foreground">
-              No clients are available to share. Enable Clients access or add existing client content first.
-            </p>
-          )}
-        </div>
+        </Field>
 
         {/* New Share Form */}
         <div className="bg-slate-50 dark:bg-slate-900/80 border border-border rounded-xl p-3.5 sm:p-4 space-y-3.5 w-full min-w-0 overflow-hidden">
@@ -173,24 +177,22 @@ export function ContentShareDialog({
               : "Each client has one link at a time."}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
-            <div className="space-y-1.5 min-w-0 w-full">
-              <Label className="text-xs font-semibold">Link Label</Label>
-              <Input aria-label="Link Label"
+            <Field label="Link Label" labelClassName="text-xs font-semibold" className="min-w-0 w-full">
+              <Input
                 className="text-xs w-full"
                 placeholder={`${clientName || "Client"} Content Calendar`}
                 value={shareFormLabel}
                 onChange={(e) => setShareFormLabel(e.target.value)}
               />
-            </div>
-            <div className="space-y-1.5 min-w-0 w-full">
-              <Label className="text-xs font-semibold">Expiration Date (Optional)</Label>
-              <Input aria-label="Expiration Date (Optional)"
+            </Field>
+            <Field label="Expiration Date (Optional)" labelClassName="text-xs font-semibold" className="min-w-0 w-full">
+              <Input
                 className="text-xs w-full"
                 type="date"
                 value={shareFormExpiry}
                 onChange={(e) => setShareFormExpiry(e.target.value)}
               />
-            </div>
+            </Field>
           </div>
           <Button
             onClick={handleGenerateShare}
@@ -281,7 +283,7 @@ export function ContentShareDialog({
                         variant="ghost"
                         onClick={() => handleToggleRevokeShare(share.id, isRevoked)}
                         disabled={shareActions.setRevoked.isPending}
-                        className={cn("h-8 px-2.5 text-xs gap-1.5 flex-1 sm:flex-none", isRevoked ? "text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" : "text-amber-700 dark:text-amber-400 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30")}
+                        className={cn("h-8 px-2.5 text-xs gap-1.5 flex-1 sm:flex-none", isRevoked ? "text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30" : "text-amber-700 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30")}
                       >
                         <Power className="h-3.5 w-3.5 shrink-0" />
                         {isRevoked ? "Enable" : "Revoke"}
@@ -302,7 +304,7 @@ export function ContentShareDialog({
                         variant="ghost"
                         disabled={shareActions.remove.isPending}
                         onClick={async () => { if (await confirmAction({ title: "Delete this share link?", description: "Anyone using the link will lose access.", confirmLabel: "Delete link" })) handleDeleteShare(share.id); }}
-                        className="h-8 px-2 text-xs text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                        className="h-8 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 dark:hover:bg-destructive/25"
                         title="Delete Share Link"
                       >
                         <Trash2 className="h-3.5 w-3.5 shrink-0" />

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useRoute } from "wouter";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, Sparkles, ShieldCheck, PenTool } from "lucide-react";
@@ -322,10 +323,11 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
             </div>
           ) : (
             <div className="space-y-4 pt-2">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 text-muted-foreground">
-                  <PenTool className="h-3.5 w-3.5" /> Sign Proposal Digitally
-                </label>
+              <Field
+                label={<><PenTool className="h-3.5 w-3.5" /> Sign Proposal Digitally</>}
+                labelClassName="text-xs font-bold uppercase tracking-wider gap-1.5 text-muted-foreground"
+                hint="By clicking Accept, you agree to AGENCY OS terms of engagement and authorize generation of onboarding quotation/invoice."
+              >
                 <Input
                   aria-label="Your legal full name"
                   placeholder="Type your legal full name (e.g. John Doe, CEO)"
@@ -333,10 +335,7 @@ export default function ProposalSharePage({ params: propParams }: { params?: { t
                   onChange={(e) => setSignerName(e.target.value)}
                   className="font-serif italic text-base border-primary/40 focus-visible:ring-primary"
                 />
-                <p className="text-xs text-muted-foreground">
-                  By clicking Accept, you agree to AGENCY OS terms of engagement and authorize generation of onboarding quotation/invoice.
-                </p>
-              </div>
+              </Field>
 
               <Button
                 size="lg"

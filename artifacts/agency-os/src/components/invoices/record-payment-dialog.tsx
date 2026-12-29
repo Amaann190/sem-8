@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useConfirm } from "@/components/common/confirm-dialog";
@@ -165,7 +165,7 @@ export function RecordPaymentDialog({
                       {p.referenceNumber ? ` · ${p.referenceNumber}` : ""}
                     </span>
                   </span>
-                  {canReverse && <Button type="button" size="sm" variant="ghost" className="h-7 text-xs text-rose-700 dark:text-rose-400" disabled={busy} onClick={() => reverse(p)}>
+                  {canReverse && <Button type="button" size="sm" variant="danger-ghost" className="h-7 text-xs" disabled={busy} onClick={() => reverse(p)}>
                     Reverse
                   </Button>}
                 </li>
@@ -176,32 +176,27 @@ export function RecordPaymentDialog({
           {canEdit && data && remaining > 0 && (
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>Amount received *</Label>
-                  <Input aria-label="Amount received" type="number" min="0" step="0.01" value={amountValue} onChange={(e) => setAmount(e.target.value)} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>TDS deducted</Label>
-                  <Input aria-label="TDS deducted" type="number" min="0" step="0.01" placeholder="0" value={tds} onChange={(e) => setTds(e.target.value)} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Payment date *</Label>
-                  <Input aria-label="Payment date" type="date" max={todayIST()} value={date} onChange={(e) => setDate(e.target.value)} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Method</Label>
+                <Field label="Amount received" required>
+                  <Input type="number" min="0" step="0.01" value={amountValue} onChange={(e) => setAmount(e.target.value)} />
+                </Field>
+                <Field label="TDS deducted">
+                  <Input type="number" min="0" step="0.01" placeholder="0" value={tds} onChange={(e) => setTds(e.target.value)} />
+                </Field>
+                <Field label="Payment date" required>
+                  <Input type="date" max={todayIST()} value={date} onChange={(e) => setDate(e.target.value)} />
+                </Field>
+                <Field label="Payment method">
                   <Select value={method} onValueChange={setMethod}>
-                    <SelectTrigger aria-label="Payment method"><SelectValue /></SelectTrigger>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {Object.entries(METHODS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                </div>
+                </Field>
               </div>
-              <div className="space-y-1.5">
-                <Label>Transaction ID / reference</Label>
-                <Input aria-label="Transaction ID or reference" value={reference} onChange={(e) => setReference(e.target.value)} />
-              </div>
+              <Field label="Transaction ID / reference">
+                <Input value={reference} onChange={(e) => setReference(e.target.value)} />
+              </Field>
               <Button type="button" className="w-full" disabled={busy} onClick={record}>{busy ? "Saving..." : "Record payment"}</Button>
             </div>
           )}
@@ -209,15 +204,13 @@ export function RecordPaymentDialog({
           {canEdit && <details className="rounded-lg border border-border px-3 py-2">
             <summary className="cursor-pointer text-sm font-medium">Payment delay and notes</summary>
             <div className="space-y-3 pt-3">
-              <div className="space-y-1.5">
-                <Label>Payment delay (days past due date)</Label>
-                <Input aria-label="Payment delay (days past due date)" type="number" min="0" value={delayedDays}
+              <Field label="Payment delay (days past due date)">
+                <Input type="number" min="0" value={delayedDays}
                   onChange={(e) => setDelayedDays(Math.max(0, parseInt(e.target.value, 10) || 0))} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Payment notes</Label>
-                <Textarea aria-label="Payment notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
-              </div>
+              </Field>
+              <Field label="Payment notes">
+                <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </Field>
               <Button type="button" variant="outline" size="sm" disabled={busy || !data} onClick={saveDelay}>Save delay details</Button>
             </div>
           </details>}

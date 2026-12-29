@@ -1,9 +1,10 @@
+import { useId } from "react";
 import { History, Layers, MessageSquare } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import type { ProjectEntry, ReportAuditLog, ReportVersion } from "../report-types";
 
@@ -110,15 +111,14 @@ export function ReopenRequestDialog({
           <DialogDescription className="text-xs">Approved reports require manager authorization to reopen for editing.</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3 py-2">
-          <Label className="text-xs font-semibold">Reason for Reopening</Label>
-          <Textarea aria-label="Reason for Reopening"
+        <Field label="Reason for Reopening" className="space-y-3 py-2" labelClassName="text-xs font-semibold">
+          <Textarea
             value={reason}
             onChange={(e) => onReasonChange(e.target.value)}
             placeholder="Explain why adjustments or additional entries are needed..."
             className="text-xs min-h-[80px]"
           />
-        </div>
+        </Field>
 
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
@@ -154,6 +154,7 @@ export function RequestChangesDialog({
   submitting: boolean;
   onSubmit: () => void;
 }) {
+  const commentsHeadingId = useId();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -165,29 +166,27 @@ export function RequestChangesDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold">Overall Feedback / Manager Remarks</Label>
-            <Textarea aria-label="Overall Feedback / Manager Remarks"
+          <Field label="Overall Feedback / Manager Remarks" labelClassName="text-xs font-semibold">
+            <Textarea
               value={feedback}
               onChange={(e) => onFeedbackChange(e.target.value)}
               placeholder="e.g. Please update completion percentage for Project Acme and clarify self assessment..."
               className="text-xs min-h-[80px]"
             />
-          </div>
+          </Field>
 
           {projects.length > 0 && (
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold">Project Specific Comments (Optional)</Label>
+            <div role="group" aria-labelledby={commentsHeadingId} className="space-y-2">
+              <p id={commentsHeadingId} className="text-xs font-semibold">Project Specific Comments (Optional)</p>
               {projects.map((p) => (
-                <div key={p.id} className="space-y-1 p-2 border rounded bg-muted/20">
-                  <span className="text-xs font-medium">{p.projectName || "Unnamed Project"}</span>
-                  <Input aria-label="Project Specific Comments (Optional)"
+                <Field key={p.id} label={p.projectName || "Unnamed Project"} labelClassName="text-xs font-medium" className="space-y-1 p-2 border rounded bg-muted/20">
+                  <Input
                     placeholder="Comment specifically on this project..."
                     value={projectComments[p.id] || ""}
                     onChange={(e) => onProjectCommentChange(p.id, e.target.value)}
                     className="h-8 text-xs"
                   />
-                </div>
+                </Field>
               ))}
             </div>
           )}

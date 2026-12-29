@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import {
   UploadCloud, Globe, CheckCircle2, AlertTriangle, ShieldCheck, History, MessageSquare, ExternalLink,
@@ -345,19 +345,16 @@ export function DeliveryLifecyclePanel({
           </CardHeader>
           <CardContent className="space-y-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div>
-                <Label className="text-xs">File Name *</Label>
-                <Input aria-label="File Name" value={uploadForm.finalFileName} onChange={(e) => setUploadForm((p) => ({ ...p, finalFileName: e.target.value }))} className="h-8 text-xs mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">File Type / Version *</Label>
-                <Input aria-label="File Type / Version" value={uploadForm.finalFileVersion} onChange={(e) => setUploadForm((p) => ({ ...p, finalFileVersion: e.target.value }))} placeholder="V4-FINAL" className="h-8 text-xs mt-1" />
-              </div>
+              <Field label="File Name" required className="space-y-1" labelClassName="text-xs">
+                <Input value={uploadForm.finalFileName} onChange={(e) => setUploadForm((p) => ({ ...p, finalFileName: e.target.value }))} className="h-8 text-xs" />
+              </Field>
+              <Field label="File Type / Version" required className="space-y-1" labelClassName="text-xs">
+                <Input value={uploadForm.finalFileVersion} onChange={(e) => setUploadForm((p) => ({ ...p, finalFileVersion: e.target.value }))} placeholder="V4-FINAL" className="h-8 text-xs" />
+              </Field>
             </div>
-            <div>
-              <Label className="text-xs">Link to the Final File *</Label>
-              <Input aria-label="Link to the Final File" placeholder="https://drive.google.com/…" value={uploadForm.finalStorageLocation} onChange={(e) => setUploadForm((p) => ({ ...p, finalStorageLocation: e.target.value }))} className="h-8 text-xs mt-1" />
-            </div>
+            <Field label="Link to the Final File" required className="space-y-1" labelClassName="text-xs">
+              <Input placeholder="https://drive.google.com/…" value={uploadForm.finalStorageLocation} onChange={(e) => setUploadForm((p) => ({ ...p, finalStorageLocation: e.target.value }))} className="h-8 text-xs" />
+            </Field>
             <Button size="sm" variant="outline" className="w-full h-8 text-xs" disabled={busy || !uploadGate.ok} onClick={recordFinalUpload}>
               Mark Final Asset Uploaded
             </Button>
@@ -373,23 +370,19 @@ export function DeliveryLifecyclePanel({
           </CardHeader>
           <CardContent className="space-y-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div>
-                <Label className="text-xs">Platform *</Label>
-                <Input aria-label="Platform" value={pubForm.publishedPlatform} onChange={(e) => setPubForm((p) => ({ ...p, publishedPlatform: e.target.value }))} className="h-8 text-xs mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs">Client Account *</Label>
-                <Input aria-label="Client Account" value={pubForm.publishedAccount} onChange={(e) => setPubForm((p) => ({ ...p, publishedAccount: e.target.value }))} placeholder="@clienthandle" className="h-8 text-xs mt-1" />
-              </div>
+              <Field label="Platform" required className="space-y-1" labelClassName="text-xs">
+                <Input value={pubForm.publishedPlatform} onChange={(e) => setPubForm((p) => ({ ...p, publishedPlatform: e.target.value }))} className="h-8 text-xs" />
+              </Field>
+              <Field label="Client Account" required className="space-y-1" labelClassName="text-xs">
+                <Input value={pubForm.publishedAccount} onChange={(e) => setPubForm((p) => ({ ...p, publishedAccount: e.target.value }))} placeholder="@clienthandle" className="h-8 text-xs" />
+              </Field>
             </div>
-            <div>
-              <Label className="text-xs">Live Published URL *</Label>
-              <Input aria-label="Live Published URL" value={pubForm.publishedUrl} onChange={(e) => setPubForm((p) => ({ ...p, publishedUrl: e.target.value }))} placeholder="https://instagram.com/p/..." className="h-8 text-xs mt-1" />
-            </div>
-            <div>
-              <Label className="text-xs">Proof Screenshot URL *</Label>
-              <Input aria-label="Proof Screenshot URL" value={pubForm.publicationProofUrl} onChange={(e) => setPubForm((p) => ({ ...p, publicationProofUrl: e.target.value }))} placeholder="https://..." className="h-8 text-xs mt-1" />
-            </div>
+            <Field label="Live Published URL" required className="space-y-1" labelClassName="text-xs">
+              <Input value={pubForm.publishedUrl} onChange={(e) => setPubForm((p) => ({ ...p, publishedUrl: e.target.value }))} placeholder="https://instagram.com/p/..." className="h-8 text-xs" />
+            </Field>
+            <Field label="Proof Screenshot URL" required className="space-y-1" labelClassName="text-xs">
+              <Input value={pubForm.publicationProofUrl} onChange={(e) => setPubForm((p) => ({ ...p, publicationProofUrl: e.target.value }))} placeholder="https://..." className="h-8 text-xs" />
+            </Field>
             <div className="flex gap-2">
               <Button size="sm" className="flex-1 h-8 text-xs" disabled={busy || !publishingGate.ok} onClick={submitPublication}>
                 {isLive ? "Update Live URL & Proof" : "Submit Live URL"}

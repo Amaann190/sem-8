@@ -18,7 +18,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { TiptapEditor } from "@/components/ui/tiptap";
 import { WriteWithAI } from "@/components/common/WriteWithAI";
 import { useForm, Controller } from "react-hook-form";
@@ -288,34 +288,29 @@ export default function ProposalsPage() {
                 if (typeof fields.notes === "string" && fields.notes) setValue("notes", fields.notes, { shouldDirty: true });
               }}
             />
-            <div className="space-y-1.5">
-              <Label>Title</Label>
-              <Input aria-label="Title"
+            <Field label="Title" error={errors.title?.message}>
+              <Input
                 {...register("title", { validate: (v) => v.trim().length > 0 || "Title is required" })}
                 placeholder="Social Media Management Proposal"
                 data-testid="proposal-title"
-                aria-invalid={!!errors.title}
               />
-              {errors.title && <p className="text-xs text-destructive">{errors.title.message}</p>}
-            </div>
+            </Field>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Client</Label>
+              <Field label="Client">
                 <Controller control={control} name="clientId" render={({ field }) => (
                   <Select value={field.value ?? ""} onValueChange={(v) => field.onChange(v ?? "")}>
-                    <SelectTrigger aria-label="Client"><SelectValue placeholder="Select client" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder="Select client" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="">No client</SelectItem>
                       {(clients ?? []).map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 )} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Template</Label>
+              </Field>
+              <Field label="Template">
                 <Controller control={control} name="template" render={({ field }) => (
                   <Select value={field.value ?? "social"} onValueChange={field.onChange}>
-                    <SelectTrigger aria-label="Template"><SelectValue /></SelectTrigger>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {Object.entries(TEMPLATE_CONFIG).map(([k, v]) => (
                         <SelectItem key={k} value={k}>{v}</SelectItem>
@@ -323,26 +318,26 @@ export default function ProposalsPage() {
                     </SelectContent>
                   </Select>
                 )} />
-              </div>
+              </Field>
             </div>
-            <div className="space-y-1.5">
-              <Label>Status</Label>
+            <Field label="Status">
               <Controller control={control} name="status" render={({ field }) => (
                 <Select value={field.value ?? "DRAFT"} onValueChange={field.onChange}>
-                  <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(STATUS_CONFIG).map(([k, v]) => <SelectItem key={k} value={k}>{v.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               )} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Content (Live Document View)</Label>
+            </Field>
+            <div role="group" aria-labelledby="proposal-content-label" className="space-y-1.5">
+              <p id="proposal-content-label" className="text-sm leading-none font-medium select-none">Content (Live Document View)</p>
               <Controller
                 control={control}
                 name="notes"
                 render={({ field }) => (
                   <TiptapEditor
+                    aria-labelledby="proposal-content-label"
                     value={field.value ?? ""}
                     onChange={field.onChange}
                     placeholder="Write the proposal content here... This acts as a live document."

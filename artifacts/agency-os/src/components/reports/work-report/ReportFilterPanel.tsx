@@ -1,4 +1,5 @@
 import { Archive, AlertTriangle, CheckCircle2, Clock, FileText, Search, UserCheck } from "lucide-react";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -30,8 +31,8 @@ export function ReportFilterPanel({
   const tabs: TabDef[] = [
     { value: "all", label: "All Reports", icon: FileText, iconTone: "" },
     { value: "my", label: "My Reports", icon: UserCheck, iconTone: "" },
-    { value: "pending", label: "Pending Review", icon: Clock, iconTone: "text-blue-600 dark:text-blue-400", pill: { count: pendingCount, className: "bg-blue-500" } },
-    { value: "changes", label: "Needs Changes", icon: AlertTriangle, iconTone: "text-amber-700 dark:text-amber-400", pill: { count: needsChangesCount, className: "bg-amber-500" } },
+    { value: "pending", label: "Pending Review", icon: Clock, iconTone: "text-blue-600 dark:text-blue-400", pill: { count: pendingCount, className: "bg-blue-600" } },
+    { value: "changes", label: "Needs Changes", icon: AlertTriangle, iconTone: "text-amber-700 dark:text-amber-400", pill: { count: needsChangesCount, className: "bg-amber-700" } },
     { value: "approved", label: "Approved", icon: CheckCircle2, iconTone: "text-emerald-700 dark:text-emerald-400" },
     { value: "archived", label: "Archived", icon: Archive, iconTone: "text-slate-600 dark:text-slate-400" },
   ];
@@ -76,18 +77,17 @@ export function ReportFilterPanel({
         </TabsList>
       </div>
 
-      <div className="pt-3 border-t border-border/60 space-y-1.5">
-        <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block px-1">Search Reports</label>
+      <Field label="Search Reports" labelClassName="text-xs font-bold uppercase tracking-wider text-muted-foreground block px-1" className="pt-3 border-t border-border/60">
         <div className="relative w-full">
           <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-          <Input aria-label="Search Reports"
+          <Input
             placeholder="Search reports or staff..."
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             className="pl-8 h-8 text-xs bg-background"
           />
         </div>
-      </div>
+      </Field>
     </div>
   );
 }

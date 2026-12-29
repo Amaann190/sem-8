@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import type { ReviewTask } from "./dashboard-types";
 
@@ -46,19 +46,20 @@ export function RevisionRemarksDialog({
               Assignee: <strong className="text-primary">{task?.assigneeName || "Team Member"}</strong>
             </p>
           </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold">Feedback / Rejection Remarks{requireReason ? " (required):" : " (Optional):"}</Label>
-            <Textarea aria-label="Feedback / Rejection Remarks"
+          <Field
+            label={`Feedback / Rejection Remarks${requireReason ? " (required):" : " (Optional):"}`}
+            labelClassName="text-xs font-semibold"
+            hint={<>The task will be moved back to <strong>In Progress</strong> and the assignee will be notified of your remarks.</>}
+          >
+            <Textarea
+              aria-required={requireReason || undefined}
               rows={3}
               placeholder="e.g. Please change logo position, adjust brand color, and export in 1080x1080 resolution…"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               className="text-xs"
             />
-            <p className="text-xs text-muted-foreground">
-              The task will be moved back to <strong>In Progress</strong> and the assignee will be notified of your remarks.
-            </p>
-          </div>
+          </Field>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" size="sm" onClick={onCancel}>
               Cancel

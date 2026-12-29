@@ -4,7 +4,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
@@ -249,9 +249,9 @@ export function PublicCalendarDialogs({
                   {/* Reject Button */}
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="danger-ghost"
                     onClick={() => setShowRejectModal(true)}
-                    className="text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 gap-1.5 text-xs flex-1 sm:flex-initial"
+                    className="gap-1.5 text-xs flex-1 sm:flex-initial"
                   >
                     <XCircle className="h-4 w-4" />
                     Reject
@@ -275,67 +275,62 @@ export function PublicCalendarDialogs({
           </DialogHeader>
 
           <form onSubmit={handleRequestChanges} className="space-y-4 mt-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Subject *</Label>
-              <Input aria-label="Subject"
+            <Field label="Subject" required labelClassName="text-xs font-semibold">
+              <Input
                 placeholder="e.g. Update image, change caption wording..."
                 value={changeForm.subject}
                 onChange={(e) => setChangeForm((f) => ({ ...f, subject: e.target.value }))}
                 required
               />
-            </div>
+            </Field>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Category</Label>
+              <Field label="Category" labelClassName="text-xs font-semibold">
                 <Select
                   value={changeForm.category}
                   onValueChange={(val: string) => setChangeForm((f) => ({ ...f, category: val }))}
                 >
-                  <SelectTrigger aria-label="Category"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {categoryOptions.map((cat) => (
                       <SelectItem key={cat} value={cat}>{cat}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Priority</Label>
+              <Field label="Priority" labelClassName="text-xs font-semibold">
                 <Select
                   value={changeForm.priority}
                   onValueChange={(val: string) => setChangeForm((f) => ({ ...f, priority: val }))}
                 >
-                  <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="NORMAL">Normal</SelectItem>
                     <SelectItem value="HIGH">High</SelectItem>
                     <SelectItem value="URGENT">Urgent</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Detailed Description *</Label>
-              <Textarea aria-label="Detailed Description"
+            <Field label="Detailed Description" required labelClassName="text-xs font-semibold">
+              <Textarea
                 placeholder="Please describe exactly what you would like changed (e.g. Use our updated logo, replace first image, move post to Friday)..."
                 rows={4}
                 value={changeForm.description}
                 onChange={(e) => setChangeForm((f) => ({ ...f, description: e.target.value }))}
                 required
               />
-            </div>
+            </Field>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Reference Image / Document Link (Optional)</Label>
-              <Input aria-label="Reference Image / Document Link (Optional)"
+            <Field label="Reference Image / Document Link (Optional)" labelClassName="text-xs font-semibold">
+              <Input
                 placeholder="https://drive.google.com/..."
                 value={changeForm.attachmentUrl}
                 onChange={(e) => setChangeForm((f) => ({ ...f, attachmentUrl: e.target.value }))}
               />
-            </div>
+            </Field>
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="ghost" onClick={() => setShowChangeModal(false)}>
@@ -354,23 +349,22 @@ export function PublicCalendarDialogs({
       <Dialog open={showRejectModal} onOpenChange={setShowRejectModal}>
         <DialogContent className="max-w-md w-[92vw] sm:w-full max-h-[85dvh] overflow-y-auto p-4 sm:p-6 overflow-x-hidden min-w-0">
           <DialogHeader>
-            <DialogTitle className="text-base sm:text-lg font-bold flex items-center gap-2 text-red-600">
+            <DialogTitle className="text-base sm:text-lg font-bold flex items-center gap-2 text-destructive">
               <XCircle className="h-5 w-5 shrink-0" />
               Reject Content Item
             </DialogTitle>
           </DialogHeader>
 
           <form onSubmit={handleReject} className="space-y-4 mt-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Reason for Rejection *</Label>
-              <Textarea aria-label="Reason for Rejection"
+            <Field label="Reason for Rejection" required labelClassName="text-xs font-semibold">
+              <Textarea
                 placeholder="Please explain why this content item is being rejected..."
                 rows={4}
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 required
               />
-            </div>
+            </Field>
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="ghost" onClick={() => setShowRejectModal(false)}>
@@ -395,24 +389,22 @@ export function PublicCalendarDialogs({
           </DialogHeader>
 
           <form onSubmit={handleSubmitIdea} className="space-y-4 mt-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Idea Title *</Label>
-              <Input aria-label="Idea Title"
+            <Field label="Idea Title" required labelClassName="text-xs font-semibold">
+              <Input
                 placeholder="e.g., Independence Day offer, Customer spotlight, Behind the scenes Reel..."
                 value={ideaForm.title}
                 onChange={(e) => setIdeaForm((f) => ({ ...f, title: e.target.value }))}
                 required
               />
-            </div>
+            </Field>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Target Platform</Label>
+              <Field label="Target Platform" labelClassName="text-xs font-semibold">
                 <Select
                   value={ideaForm.platform}
                   onValueChange={(val: string) => setIdeaForm((f) => ({ ...f, platform: val }))}
                 >
-                  <SelectTrigger aria-label="Target Platform"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="INSTAGRAM">Instagram</SelectItem>
                     <SelectItem value="FACEBOOK">Facebook</SelectItem>
@@ -422,15 +414,14 @@ export function PublicCalendarDialogs({
                     <SelectItem value="TWITTER">X (Twitter)</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Content Type</Label>
+              <Field label="Content Type" labelClassName="text-xs font-semibold">
                 <Select
                   value={ideaForm.contentType}
                   onValueChange={(val: string) => setIdeaForm((f) => ({ ...f, contentType: val }))}
                 >
-                  <SelectTrigger aria-label="Content Type"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="POST">Post / Photo</SelectItem>
                     <SelectItem value="REEL">Reel / Short Video</SelectItem>
@@ -438,18 +429,17 @@ export function PublicCalendarDialogs({
                     <SelectItem value="STORY">Story</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Description / Concept Details</Label>
-              <Textarea aria-label="Description / Concept Details"
+            <Field label="Description / Concept Details" labelClassName="text-xs font-semibold">
+              <Textarea
                 placeholder="Describe your vision, campaign goal, key messages, or product features to highlight..."
                 rows={4}
                 value={ideaForm.description}
                 onChange={(e) => setIdeaForm((f) => ({ ...f, description: e.target.value }))}
               />
-            </div>
+            </Field>
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="ghost" onClick={() => setShowIdeaModal(false)}>

@@ -19,8 +19,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -407,10 +407,10 @@ export default function LeavesPage() {
                               <div className="flex justify-end gap-1.5">
                                 <Button aria-label="Approve leave request"
                                   size="sm"
-                                  variant="ghost"
+                                  variant="success"
                                   onClick={() => handleApprove(l.id)}
                                   disabled={reviewBusy}
-                                  className="h-8 text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50"
+                                  className="h-8"
                                   title={reviewingId === l.id ? "Working..." : "Approve"}
                                   data-testid={`approve-leave-${l.id}`}
                                 >
@@ -418,10 +418,10 @@ export default function LeavesPage() {
                                 </Button>
                                 <Button aria-label="Reject leave request"
                                   size="sm"
-                                  variant="ghost"
+                                  variant="danger-ghost"
                                   onClick={() => handleReject(l.id)}
                                   disabled={reviewBusy}
-                                  className="h-8 text-rose-700 dark:text-rose-400 hover:text-rose-700 hover:bg-rose-50"
+                                  className="h-8"
                                   title={reviewingId === l.id ? "Working..." : "Reject"}
                                   data-testid={`reject-leave-${l.id}`}
                                 >
@@ -448,14 +448,13 @@ export default function LeavesPage() {
             <DialogTitle>Request Leave</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 mt-2">
-            <div className="space-y-1.5">
-              <Label>Leave Type</Label>
+            <Field label="Leave Type">
               <Controller
                 control={control}
                 name="type"
                 render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger aria-label="Leave Type" data-testid="leave-type-select"><SelectValue /></SelectTrigger>
+                    <SelectTrigger data-testid="leave-type-select"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="CASUAL">Casual Leave</SelectItem>
                       <SelectItem value="SICK">Sick Leave</SelectItem>
@@ -465,38 +464,31 @@ export default function LeavesPage() {
                   </Select>
                 )}
               />
-            </div>
+            </Field>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Start Date</Label>
-                <Input aria-label="Start Date"
+              <Field label="Start Date" error={errors.startDate?.message}>
+                <Input
                   {...register("startDate", { required: "Required", deps: ["endDate"] })}
                   type="date"
-                  aria-invalid={!!errors.startDate}
                   data-testid="leave-start-date"
                 />
-                {errors.startDate && <p className="text-xs text-destructive">{errors.startDate.message}</p>}
-              </div>
-              <div className="space-y-1.5">
-                <Label>End Date</Label>
-                <Input aria-label="End Date"
+              </Field>
+              <Field label="End Date" error={errors.endDate?.message}>
+                <Input
                   {...register("endDate", { required: "Required", validate: validateEnd })}
                   type="date"
-                  aria-invalid={!!errors.endDate}
                   data-testid="leave-end-date"
                 />
-                {errors.endDate && <p className="text-xs text-destructive">{errors.endDate.message}</p>}
-              </div>
+              </Field>
             </div>
-            <div className="space-y-1.5">
-              <Label>Reason</Label>
-              <Textarea aria-label="Reason"
+            <Field label="Reason">
+              <Textarea
                 {...register("reason")}
                 placeholder="Reason for leave request..."
                 rows={3}
                 data-testid="leave-reason"
               />
-            </div>
+            </Field>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={createMutation.isPending} data-testid="submit-leave-btn">

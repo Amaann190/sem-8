@@ -1,4 +1,3 @@
-import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -63,9 +62,9 @@ export function ExtrasSection({ draft, setField, canManage, post }: Props) {
     {/* Custom Properties */}
     <div className="bg-card border border-border rounded-xl p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <Label className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+        <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
           <Settings2 className="h-3.5 w-3.5 text-primary" /> Custom Properties
-        </Label>
+        </p>
         {canManage && <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={addCustomProp}>
           <Plus className="h-3 w-3" /> Add Property
         </Button>}

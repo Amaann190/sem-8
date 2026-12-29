@@ -5,7 +5,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -54,15 +54,13 @@ export function EditRequestDialog({ open, onOpenChange, task, canViewProjects, p
           }}
           className="space-y-4 mt-2"
         >
-          <div className="space-y-1.5">
-            <Label>Task Title</Label>
-            <Input aria-label="Task Title" name="title" defaultValue={task?.title || ""} required />
-          </div>
+          <Field label="Task Title">
+            <Input name="title" defaultValue={task?.title || ""} required />
+          </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Priority</Label>
+            <Field label="Priority">
               <Select name="priority" defaultValue={initialPriority} onValueChange={(priority: string) => setPicked((p) => ({ ...p, priority }))}>
-                <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="LOW">Low</SelectItem>
                   <SelectItem value="MEDIUM">Medium</SelectItem>
@@ -70,28 +68,25 @@ export function EditRequestDialog({ open, onOpenChange, task, canViewProjects, p
                   <SelectItem value="URGENT">Urgent</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
             {canViewProjects && (
-              <div className="space-y-1.5">
-                <Label>Project</Label>
+              <Field label="Project">
                 <Select name="projectId" defaultValue={initialProject} onValueChange={(projectId: string) => setPicked((p) => ({ ...p, projectId }))}>
-                  <SelectTrigger aria-label="Project"><SelectValue placeholder="Select project" /></SelectTrigger>
+                  <SelectTrigger><SelectValue placeholder="Select project" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No project</SelectItem>
                     {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             )}
           </div>
-          <div className="space-y-1.5">
-            <Label>Due Date</Label>
-            <Input aria-label="Due Date" name="dueDate" type="date" defaultValue={dayInputValue(task?.dueDate)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Description / Motivation</Label>
-            <Textarea aria-label="Description / Motivation" name="description" rows={3} defaultValue={task?.description || ""} />
-          </div>
+          <Field label="Due Date">
+            <Input name="dueDate" type="date" defaultValue={dayInputValue(task?.dueDate)} />
+          </Field>
+          <Field label="Description / Motivation">
+            <Textarea name="description" rows={3} defaultValue={task?.description || ""} />
+          </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" disabled={isPending} className="font-semibold">Save Changes</Button>

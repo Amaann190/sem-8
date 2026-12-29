@@ -3,7 +3,7 @@ import { MessageSquare, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -47,10 +47,9 @@ export function ProjectRequestDialog({
         </DialogHeader>
 
         <div className="space-y-4 mt-2">
-          <div className="space-y-1.5">
-            <Label>Request Type</Label>
+          <Field label="Request Type">
             <Select value={requestType} onValueChange={(v) => setRequestType(v ?? "RESOURCE_NEEDED")}>
-              <SelectTrigger aria-label="Request Type">
+              <SelectTrigger>
                 <SelectValue placeholder="Select type" />
               </SelectTrigger>
               <SelectContent>
@@ -60,23 +59,21 @@ export function ProjectRequestDialog({
                 <SelectItem value="MODIFICATION_REQUESTED">Request Project Modification</SelectItem>
               </SelectContent>
             </Select>
-          </div>
+          </Field>
 
-          <div className="space-y-1.5">
-            <Label>Subject / Title (Optional)</Label>
-            <Input aria-label="Subject / Title (Optional)" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Need one more designer for UI components" />
-          </div>
+          <Field label="Subject / Title (Optional)">
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Need one more designer for UI components" />
+          </Field>
 
-          <div className="space-y-1.5">
-            <Label>Details / Justification <span className="text-rose-600 dark:text-rose-400">*</span></Label>
-            <Textarea aria-label="Details / Justification"
+          <Field label="Details / Justification" required>
+            <Textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Explain what resources or changes are required and why..."
               rows={4}
               aria-invalid={!description.trim()}
             />
-          </div>
+          </Field>
         </div>
 
         <DialogFooter className="mt-4">
@@ -170,8 +167,8 @@ export function ProjectRequestsAdminDialog({
                     <div className="flex items-center justify-end gap-2 pt-1 border-t border-border/40">
                       <Button
                         size="sm"
-                        variant="outline"
-                        className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-100"
+                        variant="danger-ghost"
+                        className="h-7 text-xs border-destructive/40"
                         disabled={busy}
                         onClick={async () => {
                           const note = await promptText({ title: "Reject this request?", inputLabel: "Admin note (optional)", confirmLabel: "Reject Request" });
@@ -233,9 +230,8 @@ export function RejectAssignmentDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-2 mt-2">
-          <Label className="font-semibold">Rejection Reason <span className="text-rose-600 dark:text-rose-400">*</span></Label>
-          <Textarea aria-label="Rejection Reason"
+        <Field label="Rejection Reason" required className="space-y-2 mt-2" labelClassName="font-semibold">
+          <Textarea
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Explain why you are unable to take on this project assignment..."
@@ -243,7 +239,7 @@ export function RejectAssignmentDialog({
             aria-invalid={!reason.trim()}
             className="border-rose-200 focus:border-rose-400 focus:ring-rose-400"
           />
-        </div>
+        </Field>
 
         <DialogFooter className="mt-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

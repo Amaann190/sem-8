@@ -11,7 +11,7 @@ export function DescriptionTooltip({ description, children }: { description?: st
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent className="z-50 bg-slate-900 border border-slate-800 text-slate-100 dark:bg-slate-950 dark:border-slate-850 p-3 max-w-sm whitespace-pre-wrap rounded-lg shadow-xl leading-relaxed text-xs font-normal">
-        <div className="font-semibold text-slate-600 dark:text-slate-400 mb-1 border-b border-slate-800 pb-1">Description</div>
+        <div className="font-semibold text-slate-400 mb-1 border-b border-slate-800 pb-1">Description</div>
         {description}
       </TooltipContent>
     </Tooltip>

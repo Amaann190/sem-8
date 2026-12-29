@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { Building2, Landmark, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
@@ -21,10 +21,6 @@ import { GST_STATE_CODES, isValidGstin, isValidIfsc, isValidPan, hasCompanyState
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 
 const NO_STATE = "__none__";
-
-function FieldError({ message }: { message?: string }) {
-  return message ? <p className="text-xs text-destructive mt-1">{message}</p> : null;
-}
 
 export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
   const { data, isLoading, isError, error, refetch } = useCompanySettings();
@@ -91,17 +87,20 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
   }
 
   const field = (label: string, name: keyof CompanySettings, opts: { placeholder?: string; mono?: boolean; rules?: Parameters<typeof register>[1]; span2?: boolean } = {}) => (
-    <div className={`space-y-1.5 ${opts.span2 ? "md:col-span-2" : ""}`}>
-      <Label className="text-xs font-medium">{label}</Label>
-      <Input aria-label={label}
+    <Field
+      label={label}
+      error={errors[name]?.message}
+      className={opts.span2 ? "md:col-span-2" : undefined}
+      labelClassName="text-xs font-medium"
+    >
+      <Input
         {...register(name, opts.rules)}
         disabled={!canEdit}
         placeholder={opts.placeholder}
         className={`h-10 ${opts.mono ? "font-mono uppercase" : ""}`}
         data-testid={`company-${name}`}
       />
-      <FieldError message={errors[name]?.message as string | undefined} />
-    </div>
+    </Field>
   );
 
   return (
@@ -144,8 +143,7 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {field("Address", "address", { placeholder: "Street, area", span2: true })}
             {field("City", "city")}
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">State (decides CGST + SGST vs IGST)</Label>
+            <Field label="State (decides CGST + SGST vs IGST)" labelClassName="text-xs font-medium">
               <Select
                 value={values.stateCode && GST_STATE_CODES[values.stateCode] ? values.stateCode : NO_STATE}
                 onValueChange={(code) => {
@@ -159,7 +157,11 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
                 }}
                 disabled={!canEdit}
               >
-                <SelectTrigger aria-label="Select state" className="h-10" data-testid="company-state"><SelectValue placeholder="Select state" /></SelectTrigger>
+                <SelectTrigger
+                  aria-describedby={hasCompanyState(values) ? undefined : "company-state-warning"}
+                  className="h-10"
+                  data-testid="company-state"
+                ><SelectValue placeholder="Select state" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_STATE}>Not set</SelectItem>
                   {Object.entries(GST_STATE_CODES).map(([code, name]) => (
@@ -168,11 +170,11 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
                 </SelectContent>
               </Select>
               {!hasCompanyState(values) && (
-                <p className="text-xs font-medium text-amber-700" role="alert" data-testid="company-state-warning">
+                <p id="company-state-warning" className="text-xs font-medium text-warning" role="alert" data-testid="company-state-warning">
                   State not set: invoices cannot tell intra-state from inter-state supply, so they default to CGST + SGST. Pick your state before issuing invoices.
                 </p>
               )}
-            </div>
+            </Field>
             {field("PIN code", "pincode", {
               placeholder: "6 digits",
               rules: { validate: (v: string) => !v.trim() || /^\d{6}$/.test(v.trim()) || "PIN code must be 6 digits" },
@@ -187,11 +189,10 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
             {field("Website", "website")}
           </div>
 
-          <div className="space-y-1.5">
-            <Label className="text-xs font-medium">Logo</Label>
+          <Field label="Logo" labelClassName="text-xs font-medium">
             <div className="flex items-center gap-3 flex-wrap">
               {values.logoUrl ? <img src={values.logoUrl} alt="" className="h-12 w-12 rounded-md border border-border object-contain bg-background" /> : null}
-              <Input aria-label="Logo"
+              <Input
                 {...register("logoUrl")}
                 disabled={!canEdit}
                 placeholder="Logo URL, or upload an image"
@@ -213,7 +214,7 @@ export function CompanyDetailsForm({ canEdit }: { canEdit: boolean }) {
                 {uploading ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1.5" />} Upload
               </Button>
             </div>
-          </div>
+          </Field>
         </CardContent>
       </Card>
 

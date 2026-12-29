@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
@@ -156,38 +156,29 @@ function HolidaysManager() {
           }}
         >
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
-            <div className="space-y-1.5">
-              <Label htmlFor="holiday-name" className="text-xs font-medium">Name</Label>
+            <Field id="holiday-name" label="Name" error={errors.name} labelClassName="text-xs font-medium">
               <Input
-                id="holiday-name"
                 value={form.name}
                 maxLength={120}
                 placeholder="Diwali"
-                aria-invalid={!!errors.name}
                 onChange={(e) => { setForm({ ...form, name: e.target.value }); setErrors({ ...errors, name: undefined }); }}
               />
-              {errors.name && <p role="alert" className="text-xs text-destructive">{errors.name}</p>}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="holiday-date" className="text-xs font-medium">Date</Label>
+            </Field>
+            <Field id="holiday-date" label="Date" error={errors.date} labelClassName="text-xs font-medium">
               <Input
-                id="holiday-date"
                 type="date"
                 value={form.date}
-                aria-invalid={!!errors.date}
                 onChange={(e) => { setForm({ ...form, date: e.target.value }); setErrors({ ...errors, date: undefined }); }}
               />
-              {errors.date && <p role="alert" className="text-xs text-destructive">{errors.date}</p>}
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Type</Label>
+            </Field>
+            <Field label="Type" labelClassName="text-xs font-medium">
               <Select value={form.type} onValueChange={(type) => setForm({ ...form, type: type ?? "FESTIVAL" })}>
                 <SelectTrigger aria-label="Holiday type"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">

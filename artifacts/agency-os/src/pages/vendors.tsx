@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { SearchBar } from "@/components/common/SearchBar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -234,7 +234,7 @@ export default function VendorsPage() {
                           href={`https://instagram.com/${encodeURIComponent(v.instagramHandle.replace("@", ""))}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="link-hit flex items-center gap-1.5 text-pink-600 hover:underline font-semibold"
+                          className="link-hit flex items-center gap-1.5 text-pink-700 dark:text-pink-400 hover:underline font-semibold"
                         >
                           <Instagram className="h-3.5 w-3.5" />
                           @{v.instagramHandle.replace("@", "")}
@@ -308,20 +308,18 @@ export default function VendorsPage() {
           </DialogHeader>
 
           <div className="space-y-4 pt-2">
-            <div className="space-y-1.5">
-              <Label>Partner / Creator Full Name</Label>
-              <Input aria-label="Partner / Creator Full Name"
+            <Field label="Partner / Creator Full Name">
+              <Input
                 placeholder="e.g. Sara Tendulkar or Pixel Perfect Studio"
                 value={formData.name}
                 aria-invalid={formError === "Name is required"}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               />
-            </div>
+            </Field>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Type</Label>
-                <select aria-label="Type"
+              <Field label="Type" id="vendor-type">
+                <select id="vendor-type"
                   className="w-full h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   value={formData.vendorType}
                   onChange={(e) => setFormData({ ...formData, vendorType: e.target.value as VendorType })}
@@ -330,91 +328,83 @@ export default function VendorsPage() {
                   <option value="FREELANCER">🎨 Freelance Talent</option>
                   <option value="VENDOR">🏢 Production / Print Vendor</option>
                 </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Niche / Category</Label>
-                <Input aria-label="Niche / Category"
+              </Field>
+              <Field label="Niche / Category">
+                <Input
                   placeholder="e.g. Tech, Fashion, Food, Camera Gear"
                   value={formData.niche}
                   onChange={(e) => setFormData({ ...formData, niche: e.target.value })}
                 />
-              </div>
+              </Field>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Email</Label>
-                <Input aria-label="Email"
+              <Field label="Email">
+                <Input
                   type="email"
                   placeholder="creator@gmail.com"
                   value={formData.email}
                   aria-invalid={formError === "Enter a valid email address"}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Phone / WhatsApp</Label>
-                <Input aria-label="Phone / WhatsApp"
+              </Field>
+              <Field label="Phone / WhatsApp">
+                <Input
                   placeholder="+91 98765 43210"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                 />
-              </div>
+              </Field>
             </div>
 
             {formData.vendorType === "INFLUENCER" && (
               <div className="p-3 rounded-lg bg-pink-50/50 dark:bg-pink-950/20 border border-pink-200 dark:border-pink-900/50 space-y-3">
                 <p className="text-xs font-bold text-pink-700 dark:text-pink-300">Creator Socials & Commercials</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Instagram Handle</Label>
-                    <Input aria-label="Instagram Handle"
+                  <Field label="Instagram Handle" labelClassName="text-xs">
+                    <Input
                       placeholder="@handle"
                       value={formData.instagramHandle}
                       onChange={(e) => setFormData({ ...formData, instagramHandle: e.target.value })}
                     />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Followers Count</Label>
-                    <Input aria-label="Followers Count"
+                  </Field>
+                  <Field label="Followers Count" labelClassName="text-xs">
+                    <Input
                       type="number"
                       placeholder="e.g. 50000"
                       min={0}
                       value={formData.followerCount}
                       onChange={(e) => setFormData({ ...formData, followerCount: e.target.value })}
                     />
-                  </div>
+                  </Field>
                 </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Commercial Rate Per Reel (₹)</Label>
-                  <Input aria-label="Commercial Rate Per Reel (₹)"
+                <Field label="Commercial Rate Per Reel (₹)" labelClassName="text-xs">
+                  <Input
                     type="number"
                     placeholder="e.g. 25000"
                     min={0}
                     value={formData.commercialRatePerReel}
                     onChange={(e) => setFormData({ ...formData, commercialRatePerReel: e.target.value })}
                   />
-                </div>
+                </Field>
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>City</Label>
-                <Input aria-label="City"
+              <Field label="City">
+                <Input
                   placeholder="Mumbai"
                   value={formData.city}
                   onChange={(e) => setFormData({ ...formData, city: e.target.value })}
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label>State</Label>
-                <Input aria-label="State"
+              </Field>
+              <Field label="State">
+                <Input
                   placeholder="Maharashtra"
                   value={formData.state}
                   onChange={(e) => setFormData({ ...formData, state: e.target.value })}
                 />
-              </div>
+              </Field>
             </div>
 
             {formError && <p className="text-xs text-destructive" role="alert">{formError}</p>}

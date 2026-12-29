@@ -130,7 +130,7 @@ export function LineItemsCard({ register, control, fields, append, remove, total
                     {formatNumber(calc?.lineSubtotal ?? 0)}
                   </td>
                   {isIGST ? (
-                    <td className="py-2.5 pr-2 text-right text-xs font-mono text-blue-600 font-medium">
+                    <td className="py-2.5 pr-2 text-right text-xs font-mono text-info font-medium">
                       {formatNumber(calc?.igst ?? 0)}
                     </td>
                   ) : (
@@ -181,8 +181,8 @@ export function LineItemsCard({ register, control, fields, append, remove, total
         </Button>
 
         <div className="flex items-center gap-2">
-          <Label className="text-xs text-muted-foreground shrink-0">Discount (Optional):</Label>
-          <Input aria-label="Discount (Optional)"
+          <Label htmlFor="invoice-discount" className="text-xs text-muted-foreground shrink-0">Discount (Optional):</Label>
+          <Input id="invoice-discount"
             {...register("discount", { valueAsNumber: true })}
             type="number"
             step="any"
@@ -228,7 +228,7 @@ export function LineItemsCard({ register, control, fields, append, remove, total
           )}
 
           {isIGST ? (
-            <div className="flex justify-between items-center text-xs text-blue-600">
+            <div className="flex justify-between items-center text-xs text-info">
               <span>Integrated Tax (IGST{rateLabel(false)})</span>
               <span className="font-mono font-medium">{formatINR(totals.igst, { currency })}</span>
             </div>

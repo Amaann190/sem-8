@@ -22,7 +22,7 @@ export function GridCanvas({ displayedGridSlice }: Props) {
         <div className="w-full bg-card border rounded-2xl p-4 shadow-xl space-y-4">
           <div className="flex items-center justify-between border-b pb-3">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-full bg-primary/20 flex items-center justify-center font-bold text-primary text-sm">
+              <div className="h-10 w-10 rounded-full bg-primary/15 flex items-center justify-center font-bold text-primary text-sm">
                 {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "AO"}
               </div>
               <div>

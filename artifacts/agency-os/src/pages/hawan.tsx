@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -32,10 +32,10 @@ const PLATFORMS = [
   { id: "INSTAGRAM", label: "Instagram", icon: <Instagram className="h-4 w-4 text-pink-700 dark:text-pink-400" />, color: "bg-pink-50 border-pink-200 dark:bg-pink-950/20" },
   { id: "FACEBOOK", label: "Facebook", icon: <Facebook className="h-4 w-4 text-blue-600 dark:text-blue-400" />, color: "bg-blue-50 border-blue-200 dark:bg-blue-950/20" },
   { id: "YOUTUBE", label: "YouTube", icon: <Youtube className="h-4 w-4 text-red-600 dark:text-red-400" />, color: "bg-red-50 border-red-200 dark:bg-red-950/20" },
-  { id: "LINKEDIN", label: "LinkedIn", icon: <Linkedin className="h-4 w-4 text-blue-600" />, color: "bg-blue-50 border-blue-200 dark:bg-blue-950/20" },
+  { id: "LINKEDIN", label: "LinkedIn", icon: <Linkedin className="h-4 w-4 text-blue-600 dark:text-blue-400" />, color: "bg-blue-50 border-blue-200 dark:bg-blue-950/20" },
   { id: "TWITTER", label: "X / Twitter", icon: <Twitter className="h-4 w-4 text-slate-800 dark:text-slate-200" />, color: "bg-slate-50 border-slate-200 dark:bg-slate-900/40" },
   { id: "TIKTOK", label: "TikTok", icon: <span className="text-xs font-bold">TK</span>, color: "bg-slate-50 border-slate-200 dark:bg-slate-900/40" },
-  { id: "PINTEREST", label: "Pinterest", icon: <Globe className="h-4 w-4 text-red-600" />, color: "bg-red-50 border-red-200 dark:bg-red-950/20" },
+  { id: "PINTEREST", label: "Pinterest", icon: <Globe className="h-4 w-4 text-red-600 dark:text-red-400" />, color: "bg-red-50 border-red-200 dark:bg-red-950/20" },
 ];
 
 type SocialAccount = {
@@ -444,31 +444,29 @@ function HawanHubContent() {
                 )}
 
                 {/* Title */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Post Title (optional)</Label>
-                  <Input aria-label="Post Title (optional)"
+                <Field label="Post Title (optional)" labelClassName="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                  <Input
                     placeholder="e.g. Summer Launch Campaign"
                     value={postTitle}
                     onChange={(e) => setPostTitle(e.target.value)}
                   />
-                </div>
+                </Field>
 
                 {/* Caption */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Caption / Content</Label>
-                  <Textarea aria-label="Caption / Content"
+                <Field label="Caption / Content" labelClassName="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                  <Textarea
                     placeholder="Write your post caption here… it will be added to the Content Calendar for each selected platform."
                     className="min-h-[120px] resize-none bg-background"
                     value={postCaption}
                     onChange={(e) => setPostCaption(e.target.value)}
                   />
-                </div>
+                </Field>
 
                 {/* ── Media Upload ── */}
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                <div role="group" aria-labelledby="hawan-media" className="space-y-2">
+                  <p id="hawan-media" className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                     Media — Image or Video (optional)
-                  </Label>
+                  </p>
 
                   {uploadedMedia ? (
                     <div className="relative rounded-xl border border-border bg-muted/30 overflow-hidden">
@@ -548,14 +546,13 @@ function HawanHubContent() {
                 </div>
 
                 {/* Schedule date */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Schedule Date (optional)</Label>
-                  <Input aria-label="Schedule Date (optional)" type="date" min={getTodayDateString()} value={postDate} onChange={(e) => setPostDate(e.target.value)} className="max-w-xs" />
-                </div>
+                <Field label="Schedule Date (optional)" labelClassName="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                  <Input type="date" min={getTodayDateString()} value={postDate} onChange={(e) => setPostDate(e.target.value)} className="max-w-xs" />
+                </Field>
 
                 {/* Platform selection */}
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Post To Platforms</Label>
+                <div role="group" aria-labelledby="hawan-platforms" className="space-y-2">
+                  <p id="hawan-platforms" className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Post To Platforms</p>
                   <div className="flex flex-wrap gap-2">
                     {PLATFORMS.map((p) => {
                       const isConnected = connectedPlatformIds.has(p.id);
@@ -601,7 +598,7 @@ function HawanHubContent() {
                 <Button
                   onClick={handleIgnite}
                   disabled={isIgniting || isUploading || !postCaption.trim() || selectedPlatforms.length === 0}
-                  className="w-full gap-2 bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white border-0"
+                  className="w-full gap-2 bg-gradient-to-r from-orange-700 to-red-700 hover:from-orange-800 hover:to-red-800 text-white border-0"
                   size="lg"
                 >
                   {isIgniting
@@ -621,10 +618,9 @@ function HawanHubContent() {
             <DialogTitle>Add Social Handle</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div className="space-y-1.5">
-              <Label>Platform</Label>
+            <Field label="Platform">
               <Select value={addPlatform} onValueChange={setAddPlatform}>
-                <SelectTrigger aria-label="Platform"><SelectValue /></SelectTrigger>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {PLATFORMS.map((p) => (
                     <SelectItem key={p.id} value={p.id}>
@@ -633,19 +629,16 @@ function HawanHubContent() {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Handle / Username</Label>
-              <Input aria-label="Handle / Username" placeholder="@username or page name" value={addHandle} onChange={(e) => setAddHandle(e.target.value)} aria-invalid={addTried && addHandleMissing} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Profile URL (optional)</Label>
-              <Input aria-label="Profile URL (optional)" placeholder="https://instagram.com/yourpage" value={addProfileUrl} onChange={(e) => setAddProfileUrl(e.target.value)} aria-invalid={addUrlInvalid || (addTried && addHandleMissing)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Page / Channel ID (optional)</Label>
-              <Input aria-label="Page / Channel ID (optional)" placeholder="Page ID for API connections" value={addPageId} onChange={(e) => setAddPageId(e.target.value)} />
-            </div>
+            </Field>
+            <Field label="Handle / Username">
+              <Input placeholder="@username or page name" value={addHandle} onChange={(e) => setAddHandle(e.target.value)} aria-invalid={addTried && addHandleMissing} />
+            </Field>
+            <Field label="Profile URL (optional)">
+              <Input placeholder="https://instagram.com/yourpage" value={addProfileUrl} onChange={(e) => setAddProfileUrl(e.target.value)} aria-invalid={addUrlInvalid || (addTried && addHandleMissing)} />
+            </Field>
+            <Field label="Page / Channel ID (optional)">
+              <Input placeholder="Page ID for API connections" value={addPageId} onChange={(e) => setAddPageId(e.target.value)} />
+            </Field>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>

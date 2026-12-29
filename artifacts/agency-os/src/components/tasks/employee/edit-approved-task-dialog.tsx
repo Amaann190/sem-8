@@ -5,7 +5,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -66,30 +66,29 @@ export function EditApprovedTaskDialog({ open, onOpenChange, task, canViewProjec
           }}
           className="space-y-4 mt-2"
         >
-          <div className="space-y-1.5">
-            <Label>Task Title (Locked)</Label>
-            <Input aria-label="Task Title (Locked)" value={task?.title || ""} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
-          </div>
+          <Field label="Task Title (Locked)">
+            <Input value={task?.title || ""} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
+          </Field>
           {task && <TaskBrief task={task} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Priority (Locked)</Label>
-              <Input aria-label="Priority (Locked)" value={task?.priority || "MEDIUM"} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Project (Locked)</Label>
-              <Input aria-label="Project (Locked)"
+            <Field label="Priority (Locked)">
+              <Input value={task?.priority || "MEDIUM"} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
+            </Field>
+            <Field label="Project (Locked)">
+              <Input
                 value={task?.projectId && !canViewProjects ? "Linked project" : task?.projectName || "No Project"}
                 disabled
                 className="bg-muted text-muted-foreground cursor-not-allowed"
               />
-            </div>
+            </Field>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Status</Label>
+            <Field
+              label="Status"
+              hint='Completed tasks require manager approval. Select "Send for Review" when finished.'
+            >
               <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="TODO">To Do</SelectItem>
                   <SelectItem value="IN_PROGRESS">In Progress</SelectItem>
@@ -97,14 +96,10 @@ export function EditApprovedTaskDialog({ open, onOpenChange, task, canViewProjec
                   <SelectItem value="IN_REVIEW">Send for Review</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground mt-1">
-                Completed tasks require manager approval. Select "Send for Review" when finished.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Due Date (Locked)</Label>
-              <Input aria-label="Due Date (Locked)" type="date" value={dayInputValue(task?.dueDate)} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
-            </div>
+            </Field>
+            <Field label="Due Date (Locked)">
+              <Input type="date" value={dayInputValue(task?.dueDate)} disabled className="bg-muted text-muted-foreground cursor-not-allowed" />
+            </Field>
           </div>
 
           {/* Work & Design Deliverables Upload Section */}
@@ -116,10 +111,9 @@ export function EditApprovedTaskDialog({ open, onOpenChange, task, canViewProjec
             onAttachmentsChange={onAttachmentsChanged}
           />
 
-          <div className="space-y-1.5">
-            <Label>Description & Progress Notes</Label>
-            <Textarea aria-label="Description & Progress Notes" name="description" rows={3} defaultValue={task?.description || ""} placeholder="Add details or progress updates..." />
-          </div>
+          <Field label="Description & Progress Notes">
+            <Textarea name="description" rows={3} defaultValue={task?.description || ""} placeholder="Add details or progress updates..." />
+          </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" disabled={isPending} className="font-semibold bg-primary hover:bg-primary/95 text-primary-foreground">

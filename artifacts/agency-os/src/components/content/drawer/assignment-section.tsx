@@ -1,4 +1,5 @@
 import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +32,15 @@ export function AssignmentSection({ draft, setField, canManage, users }: Props) 
       )}
     </div>
 
-    <div className="space-y-1.5">
+    <Field
+      hint={canManage ? (
+        "Assigning an employee automatically creates and updates a linked task on their Task Board with deadlines synced directly from this post."
+      ) : (
+        <span className="text-amber-700 dark:text-amber-400 font-medium">
+          Only managers and administrators can assign or unassign team members.
+        </span>
+      )}
+    >
       <div className="flex items-center justify-between">
         <Label className="text-xs font-semibold">Assign Task Directly To</Label>
         {!canManage && (
@@ -43,7 +52,7 @@ export function AssignmentSection({ draft, setField, canManage, users }: Props) 
         value={draft.assigneeId || "__none__"}
         onValueChange={(val: string) => setField("assigneeId", val === "__none__" ? "" : val)}
       >
-        <SelectTrigger aria-label="Assign Task Directly To" className={cn("text-xs", !canManage && "opacity-75 cursor-not-allowed bg-muted/50")}>
+        <SelectTrigger className={cn("text-xs", !canManage && "opacity-75 cursor-not-allowed bg-muted/50")}>
           <SelectValue placeholder="Select team member to assign…" />
         </SelectTrigger>
         <SelectContent>
@@ -55,27 +64,19 @@ export function AssignmentSection({ draft, setField, canManage, users }: Props) 
           ))}
         </SelectContent>
       </Select>
-      {!canManage ? (
-        <p className="text-xs text-amber-700 dark:text-amber-400 font-medium">
-          Only managers and administrators can assign or unassign team members.
-        </p>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          Assigning an employee automatically creates and updates a linked task on their Task Board with deadlines synced directly from this post.
-        </p>
-      )}
-    </div>
+    </Field>
 
-    <div className="space-y-1.5 pt-2 border-t border-border/60">
-      <div className="flex items-center justify-between">
-        <Label className="text-xs font-semibold">Publisher / Upload Authority (Who Posts Live)</Label>
-      </div>
+    <Field
+      label="Publisher / Upload Authority (Who Posts Live)"
+      labelClassName="text-xs font-semibold"
+      className="pt-2 border-t border-border/60"
+    >
       <Select
         disabled={!canManage}
         value={draft.publisherId || "__none__"}
         onValueChange={(val: string) => setField("publisherId", val === "__none__" ? "" : val)}
       >
-        <SelectTrigger aria-label="Publisher / Upload Authority (Who Posts Live)" className={cn("text-xs", !canManage && "opacity-75 cursor-not-allowed bg-muted/50")}>
+        <SelectTrigger className={cn("text-xs", !canManage && "opacity-75 cursor-not-allowed bg-muted/50")}>
           <SelectValue placeholder="Select who will upload & post live…" />
         </SelectTrigger>
         <SelectContent>
@@ -87,7 +88,7 @@ export function AssignmentSection({ draft, setField, canManage, users }: Props) 
           ))}
         </SelectContent>
       </Select>
-    </div>
+    </Field>
   </div>
   );
 }

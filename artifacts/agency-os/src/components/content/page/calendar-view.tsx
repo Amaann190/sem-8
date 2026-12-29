@@ -74,7 +74,7 @@ export function ContentCalendarView({
                         }
                       }}
                       className={cn(
-                        "text-xs font-bold px-1 py-0.5 rounded hover:bg-primary/20 hover:text-primary transition-colors cursor-pointer",
+                        "text-xs font-bold px-1 py-0.5 rounded hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer",
                         hasPosts ? "text-foreground font-extrabold" : "text-muted-foreground"
                       )}
                       title={hasPosts ? `View all ${dayPosts.length} posts for ${dateStr}` : canManage ? "Schedule new post" : ""}
@@ -103,7 +103,7 @@ export function ContentCalendarView({
                         e.stopPropagation();
                         onCreateOn(dateStr);
                       }}
-                      className="h-4 w-4 rounded flex items-center justify-center hover:bg-primary/20 text-muted-foreground hover:text-primary opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
+                      className="h-4 w-4 rounded flex items-center justify-center hover:bg-primary/15 text-muted-foreground hover:text-primary opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
                     >
                       <Plus className="h-3 w-3" />
                     </button>
@@ -179,7 +179,7 @@ export function ContentCalendarView({
                             assignedUser ? (
                               <div
                                 title={`Assigned to: ${assignedUser.name} (Click to reassign)`}
-                                className="h-4 min-w-4 px-1 rounded-full bg-primary/20 hover:bg-primary/30 text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-primary/30 relative cursor-pointer"
+                                className="h-4 min-w-4 px-1 rounded-full bg-card text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-primary/30 hover:border-primary relative cursor-pointer"
                               >
                                 <span>{assigneeInitials}</span>
                                 <select aria-label="Change assignee"
@@ -221,7 +221,7 @@ export function ContentCalendarView({
                             assignedUser ? (
                               <div
                                 title={`Assigned to: ${assignedUser.name}`}
-                                className="h-4 min-w-4 px-1 rounded-full bg-primary/20 text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-primary/30 pointer-events-none select-none"
+                                className="h-4 min-w-4 px-1 rounded-full bg-card text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-primary/30 pointer-events-none select-none"
                               >
                                 <span>{assigneeInitials}</span>
                               </div>
@@ -233,7 +233,7 @@ export function ContentCalendarView({
                           <button aria-label="Download deliverable file"
                             type="button"
                             title="Download deliverable file"
-                            className="h-4 w-4 rounded flex items-center justify-center text-primary/80 hover:text-primary hover:bg-primary/20 transition-colors shrink-0"
+                            className="h-4 w-4 rounded flex items-center justify-center text-primary/80 hover:text-primary hover:bg-primary/15 transition-colors shrink-0"
                             onClick={(e) => {
                               e.stopPropagation();
                               triggerFileDownload(pFileUrl, p.title || "content-media");

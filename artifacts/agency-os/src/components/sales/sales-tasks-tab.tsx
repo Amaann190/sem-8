@@ -51,7 +51,7 @@ function Section({
             </div>
             <div className={cn(
               "flex items-center gap-1.5 mt-2.5 text-xs font-medium",
-              bucket === "OVERDUE" ? "text-red-600" : bucket === "TODAY" ? "text-amber-700 dark:text-amber-400" : "text-blue-600",
+              bucket === "OVERDUE" ? "text-destructive" : bucket === "TODAY" ? "text-warning" : "text-info",
             )}>
               <Phone className="h-3.5 w-3.5" />
               {formatDateOnly(lead.nextCallDate)}
@@ -102,9 +102,9 @@ export function SalesTasksTab({ onEdit }: { onEdit: (lead: Lead) => void }) {
   const inBucket = (b: CallBucket) => scheduled.filter((l) => callBucket(l.nextCallDate) === b);
   return (
     <div className="space-y-6 mt-4">
-      <Section title="Overdue Calls" leads={inBucket("OVERDUE")} icon={AlertCircle} color="text-red-600" bucket="OVERDUE" onEdit={onEdit} />
-      <Section title="Call Today" leads={inBucket("TODAY")} icon={PhoneCall} color="text-amber-700 dark:text-amber-400" bucket="TODAY" onEdit={onEdit} />
-      <Section title="Upcoming" leads={inBucket("UPCOMING")} icon={Clock} color="text-blue-600" bucket="UPCOMING" onEdit={onEdit} />
+      <Section title="Overdue Calls" leads={inBucket("OVERDUE")} icon={AlertCircle} color="text-destructive" bucket="OVERDUE" onEdit={onEdit} />
+      <Section title="Call Today" leads={inBucket("TODAY")} icon={PhoneCall} color="text-warning" bucket="TODAY" onEdit={onEdit} />
+      <Section title="Upcoming" leads={inBucket("UPCOMING")} icon={Clock} color="text-info" bucket="UPCOMING" onEdit={onEdit} />
     </div>
   );
 }

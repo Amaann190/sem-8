@@ -19,7 +19,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { WriteWithAI } from "@/components/common/WriteWithAI";
 import { useForm, Controller } from "react-hook-form";
@@ -306,7 +306,7 @@ export default function ClientsPage() {
           size="sm"
           variant={contractFilter === "ACTIVE" ? "default" : "ghost"}
           onClick={() => setContractFilter("ACTIVE")}
-          className="text-xs h-7 rounded-lg text-emerald-700 dark:text-emerald-400 font-medium"
+          className={cn("text-xs h-7 rounded-lg font-medium", contractFilter !== "ACTIVE" && "text-emerald-700 dark:text-emerald-400")}
         >
           Active Contracts ({totalActive})
         </Button>
@@ -314,7 +314,7 @@ export default function ClientsPage() {
           size="sm"
           variant={contractFilter === "CONTRACT_PAUSED" ? "default" : "ghost"}
           onClick={() => setContractFilter("CONTRACT_PAUSED")}
-          className="text-xs h-7 rounded-lg text-amber-700 dark:text-amber-400 font-medium"
+          className={cn("text-xs h-7 rounded-lg font-medium", contractFilter !== "CONTRACT_PAUSED" && "text-amber-700 dark:text-amber-400")}
         >
           Paused Deals ({totalPaused})
         </Button>
@@ -330,7 +330,7 @@ export default function ClientsPage() {
           size="sm"
           variant={contractFilter === "NEEDS_REVIVAL" ? "default" : "ghost"}
           onClick={() => setContractFilter("NEEDS_REVIVAL")}
-          className="text-xs h-7 rounded-lg text-purple-700 dark:text-purple-400 font-medium"
+          className={cn("text-xs h-7 rounded-lg font-medium", contractFilter !== "NEEDS_REVIVAL" && "text-purple-700 dark:text-purple-400")}
         >
           Revival Targets ({totalRevival})
         </Button>
@@ -417,7 +417,7 @@ export default function ClientsPage() {
                       {/* Logo / Avatar */}
                       <div className={cn(
                         "h-10 w-10 rounded-xl border border-border overflow-hidden flex items-center justify-center shrink-0 text-sm font-bold",
-                        c.logoUrl ? "" : "bg-gradient-to-br from-primary/20 to-primary/5 text-primary"
+                        c.logoUrl ? "" : "bg-gradient-to-br from-primary/15 to-primary/5 text-primary"
                       )}>
                         {c.logoUrl ? (
                           <img src={c.logoUrl} alt={c.companyName} className="h-full w-full object-cover" />
@@ -440,7 +440,7 @@ export default function ClientsPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-7 text-xs gap-1 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                            className="h-7 text-xs gap-1 border-success/40 text-success hover:bg-success/10 hover:text-success dark:border-success/40 dark:hover:bg-success/25"
                             title="Revive Client Contract"
                             onClick={() => handleReviveClient(c)}
                             disabled={contractBusy}
@@ -451,7 +451,7 @@ export default function ClientsPage() {
                           <Button aria-label="Pause or Close Contract (Preserves client data for future revival)"
                             size="icon"
                             variant="ghost"
-                            className="h-7 w-7 text-amber-700 dark:text-amber-400 hover:text-amber-700"
+                            className="h-7 w-7 text-warning hover:text-warning"
                             title="Pause or Close Contract (Preserves client data for future revival)"
                             onClick={() => {
                               setCloseTargetClient(c);
@@ -468,7 +468,7 @@ export default function ClientsPage() {
                         <Button aria-label="Edit client" size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(c)} data-testid={`edit-client-${c.id}`}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
-                        <Button aria-label="Delete client" size="icon" variant="ghost" className="h-7 w-7 text-destructive hover:text-destructive" onClick={async () => { if (await confirmAction({ title: `Delete ${c.companyName}?`, description: "This deletes the client and can affect its linked projects, invoices and content. This cannot be undone from the app.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: c.id }); }} data-testid={`delete-client-${c.id}`}>
+                        <Button aria-label="Delete client" size="icon" variant="danger-ghost" className="h-7 w-7" onClick={async () => { if (await confirmAction({ title: `Delete ${c.companyName}?`, description: "This deletes the client and can affect its linked projects, invoices and content. This cannot be undone from the app.", confirmLabel: "Delete" })) deleteMutation.mutate({ id: c.id }); }} data-testid={`delete-client-${c.id}`}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
@@ -568,30 +568,25 @@ export default function ClientsPage() {
             />
             
             {/* Client Name */}
-            <div className="space-y-1.5">
-              <Label>Client Name *</Label>
-              <Input aria-label="Client Name"
+            <Field label="Client Name" error={errors.companyName?.message} required>
+              <Input
                 {...register("companyName", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })}
                 placeholder="Acme Corp"
-                aria-invalid={!!errors.companyName}
               />
-              {errors.companyName && <p className="text-xs text-destructive">{errors.companyName.message}</p>}
-            </div>
+            </Field>
 
             {/* Contact Person & Billing Category */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Contact Person</Label>
-                <Input aria-label="Contact Person" {...register("contactPerson")} placeholder="John Doe" />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Billing Category</Label>
+              <Field label="Contact Person">
+                <Input {...register("contactPerson")} placeholder="John Doe" />
+              </Field>
+              <Field label="Billing Category">
                 <Controller
                   control={control}
                   name="category"
                   render={({ field }) => (
                     <Select value={field.value ?? "RETAINER"} onValueChange={field.onChange}>
-                      <SelectTrigger aria-label="Billing Category"><SelectValue /></SelectTrigger>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="RETAINER">Retainer</SelectItem>
                         <SelectItem value="ONE_TIME">One-Time</SelectItem>
@@ -603,59 +598,51 @@ export default function ClientsPage() {
                     </Select>
                   )}
                 />
-              </div>
+              </Field>
             </div>
 
             {/* Email & Phone */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Email</Label>
-                <Input aria-label="Email" {...register("email")} type="email" placeholder="contact@client.com" aria-invalid={!!errors.email} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Phone</Label>
-                <Input aria-label="Phone" type="tel" inputMode="tel" {...register("phone", { validate: (v) => isValidPhone(v ?? "") || PHONE_ERROR })} placeholder="+91 98765 43210" aria-invalid={!!errors.phone} />
-                {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
-              </div>
+              <Field label="Email" error={errors.email?.message}>
+                <Input {...register("email")} type="email" placeholder="contact@client.com" />
+              </Field>
+              <Field label="Phone" error={errors.phone?.message}>
+                <Input type="tel" inputMode="tel" {...register("phone", { validate: (v) => isValidPhone(v ?? "") || PHONE_ERROR })} placeholder="+91 98765 43210" />
+              </Field>
             </div>
 
             {/* Service & Platforms */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Service</Label>
-                <Input aria-label="Service" {...register("serviceType")} placeholder="e.g. Social Media Management, Website Dev" />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Platforms</Label>
-                <Input aria-label="Platforms" {...register("platforms")} placeholder="e.g. Instagram, Facebook, LinkedIn" />
-              </div>
+              <Field label="Service">
+                <Input {...register("serviceType")} placeholder="e.g. Social Media Management, Website Dev" />
+              </Field>
+              <Field label="Platforms">
+                <Input {...register("platforms")} placeholder="e.g. Instagram, Facebook, LinkedIn" />
+              </Field>
             </div>
 
             {/* Target Audience */}
-            <div className="space-y-1.5">
-              <Label>Target Audience</Label>
-              <Input aria-label="Target Audience" {...register("targetAudience")} placeholder="e.g. Gen Z, B2B Professionals" />
-            </div>
+            <Field label="Target Audience">
+              <Input {...register("targetAudience")} placeholder="e.g. Gen Z, B2B Professionals" />
+            </Field>
 
             {/* Notes & Directives */}
-            <div className="space-y-1.5 pt-2 border-t border-border">
-              <Label className="font-semibold text-foreground">Notes & Directives</Label>
-              <Textarea aria-label="Notes & Directives"
+            <Field label="Notes & Directives" className="pt-2 border-t border-border" labelClassName="font-semibold text-foreground">
+              <Textarea
                 {...register("notes")}
                 placeholder="Client instructions, brand guidelines, important reminders, internal comments, meeting notes..."
                 rows={3}
               />
-            </div>
+            </Field>
 
             {isAdmin && (
-              <div className="space-y-1.5 pt-2">
-                <Label>Assigned Employee / Account Manager</Label>
+              <Field label="Assigned Employee / Account Manager" className="pt-2">
                 <Controller
                   control={control}
                   name="assignedTo"
                   render={({ field }) => (
                     <Select value={field.value ?? ""} onValueChange={field.onChange}>
-                      <SelectTrigger aria-label="Assigned Employee / Account Manager"><SelectValue placeholder="Unassigned (All Admins)" /></SelectTrigger>
+                      <SelectTrigger><SelectValue placeholder="Unassigned (All Admins)" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="UNASSIGNED">Unassigned (All Admins)</SelectItem>
                         {(users ?? []).map((u) => (
@@ -667,7 +654,7 @@ export default function ClientsPage() {
                     </Select>
                   )}
                 />
-              </div>
+              </Field>
             )}
 
             <DialogFooter className="pt-2">
@@ -700,21 +687,19 @@ export default function ClientsPage() {
               </p>
             </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Action *</Label>
+            <Field label="Action" required labelClassName="text-xs font-medium">
               <Select value={closeAction} onValueChange={(v) => setCloseAction(v === "CLOSE" ? "CLOSE" : "PAUSE")}>
-                <SelectTrigger aria-label="Action" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="PAUSE">Pause Contract (Temporary Hold / Seasonal Break)</SelectItem>
                   <SelectItem value="CLOSE">Close Deal / Conclude Contract Term</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Reason *</Label>
+            <Field label="Reason" required labelClassName="text-xs font-medium">
               <Select value={closeReason} onValueChange={(v) => setCloseReason(v ?? "Other")}>
-                <SelectTrigger aria-label="Reason" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Budget Freeze">Client Budget Freeze</SelectItem>
                   <SelectItem value="Seasonal Break">Seasonal Break / Festive Off-season</SelectItem>
@@ -725,31 +710,30 @@ export default function ClientsPage() {
                   <SelectItem value="Other">Other Reason</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Target Revival Date (Optional)</Label>
-              <Input aria-label="Target Revival Date (Optional)"
+            <Field
+              label="Target Revival Date (Optional)"
+              labelClassName="text-xs font-medium"
+              hint="Set when you expect to follow up or revive this client (e.g. in 2-3 months)."
+            >
+              <Input
                 type="date"
                 className="w-full"
                 value={targetRevivalDate}
                 onChange={e => setTargetRevivalDate(e.target.value)}
               />
-              <p className="text-xs text-muted-foreground">
-                Set when you expect to follow up or revive this client (e.g. in 2-3 months).
-              </p>
-            </div>
+            </Field>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">Internal Handover / Accounting Notes</Label>
-              <Textarea aria-label="Internal Handover / Accounting Notes"
+            <Field label="Internal Handover / Accounting Notes" labelClassName="text-xs font-medium">
+              <Textarea
                 rows={3}
                 className="w-full resize-none text-xs"
                 placeholder="e.g. Retainer paused for Q3. Promised to reconnect for Diwali campaign in October."
                 value={contractNotes}
                 onChange={e => setContractNotes(e.target.value)}
               />
-            </div>
+            </Field>
           </div>
 
           <DialogFooter className="pt-3 border-t border-border/40 shrink-0">

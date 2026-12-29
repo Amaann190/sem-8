@@ -36,7 +36,7 @@ export function LiveBoard({ rows, loading }: { rows: (AttendanceRow & { id: stri
                       ☕ On Break
                     </Badge>
                   ) : isOvertime ? (
-                    <Badge variant="outline" className="text-xs px-1.5 py-0 border-violet-300 text-violet-600 dark:text-violet-400 bg-violet-950/20 font-bold dark:border-violet-600 dark:text-violet-300">
+                    <Badge variant="outline" className="text-xs px-1.5 py-0 border-violet-300 text-violet-700 bg-violet-50 font-bold dark:border-violet-600 dark:bg-violet-950/20 dark:text-violet-300">
                       🟣 Overtime
                     </Badge>
                   ) : r.isLate ? (

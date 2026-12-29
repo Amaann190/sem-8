@@ -5,7 +5,7 @@ import { useAuth, useTheme } from "@/App";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -114,36 +114,33 @@ export default function EmployeeProfilePage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleChangePassword} className="space-y-4 max-w-md">
-            <div>
-              <Label className="text-xs font-semibold">Current Password</Label>
-              <Input aria-label="Current Password"
+            <Field label="Current Password" className="space-y-1" labelClassName="text-xs font-semibold">
+              <Input
                 type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="••••••••"
-                className="mt-1 text-xs"
+                className="text-xs"
               />
-            </div>
-            <div>
-              <Label className="text-xs font-semibold">New Password</Label>
-              <Input aria-label="New Password"
+            </Field>
+            <Field label="New Password" className="space-y-1" labelClassName="text-xs font-semibold">
+              <Input
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="••••••••"
-                className="mt-1 text-xs"
+                className="text-xs"
               />
-            </div>
-            <div>
-              <Label className="text-xs font-semibold">Confirm New Password</Label>
-              <Input aria-label="Confirm New Password"
+            </Field>
+            <Field label="Confirm New Password" className="space-y-1" labelClassName="text-xs font-semibold">
+              <Input
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
-                className="mt-1 text-xs"
+                className="text-xs"
               />
-            </div>
+            </Field>
             <Button type="submit" size="sm" disabled={loading} className="mt-2">
               Update Password
             </Button>

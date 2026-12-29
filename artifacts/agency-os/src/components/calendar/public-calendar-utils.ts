@@ -46,22 +46,22 @@ export const APPROVAL_TONES: Record<string, { legend: string; dot: string; tile:
   APPROVED: {
     legend: "text-emerald-700 dark:text-emerald-400",
     dot: "bg-emerald-500",
-    tile: "bg-emerald-50/80 hover:bg-emerald-100/90 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800",
+    tile: "bg-emerald-50/80 hover:bg-emerald-100/90 border-emerald-200 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/60 dark:border-emerald-800",
   },
   PENDING: {
-    legend: "text-blue-600",
+    legend: "text-info",
     dot: "bg-blue-500",
-    tile: "bg-blue-50/80 hover:bg-blue-100/90 border-blue-200 dark:bg-blue-950/40 dark:border-blue-800",
+    tile: "bg-blue-50/80 hover:bg-blue-100/90 border-blue-200 dark:bg-blue-950/40 dark:hover:bg-blue-950/60 dark:border-blue-800",
   },
   NEEDS_CHANGES: {
     legend: "text-amber-700 dark:text-amber-400",
     dot: "bg-amber-500",
-    tile: "bg-amber-50/80 hover:bg-amber-100/90 border-amber-200 dark:bg-amber-950/40 dark:border-amber-800",
+    tile: "bg-amber-50/80 hover:bg-amber-100/90 border-amber-200 dark:bg-amber-950/40 dark:hover:bg-amber-950/60 dark:border-amber-800",
   },
   REJECTED: {
-    legend: "text-red-600",
+    legend: "text-destructive",
     dot: "bg-red-500",
-    tile: "bg-red-50/80 hover:bg-red-100/90 border-red-200 dark:bg-red-950/40 dark:border-red-800",
+    tile: "bg-red-50/80 hover:bg-red-100/90 border-red-200 dark:bg-red-950/40 dark:hover:bg-red-950/60 dark:border-red-800",
   },
 };
 

@@ -128,7 +128,7 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       onClick={() => onDelete(m)}
-                      className="text-rose-700 dark:text-rose-400 focus:text-rose-600"
+                      variant="destructive"
                     >
                       <Trash2 className="h-4 w-4 mr-2" /> Delete {isShoot ? "Shoot" : "Meeting"}
                     </DropdownMenuItem>
@@ -192,7 +192,7 @@ export function MeetingCard({ m, canManage, statusPending, onView, onEdit, onDel
                     href={safeHttpUrl(m.meetingLink) ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-blue-600 hover:underline flex items-center gap-1 font-semibold truncate"
+                    className="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-semibold truncate"
                   >
                     Join Video Call <ExternalLink className="h-3 w-3 shrink-0" />
                   </a>

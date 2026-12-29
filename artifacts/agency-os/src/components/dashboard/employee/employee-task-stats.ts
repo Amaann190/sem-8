@@ -68,6 +68,6 @@ export const DUE_TONE_CLASS: Record<DueLabel["tone"], string> = {
   none: "text-muted-foreground",
   overdue: "text-rose-600 dark:text-rose-400 font-bold",
   today: "text-amber-700 dark:text-amber-400 font-bold",
-  tomorrow: "text-amber-400",
+  tomorrow: "text-warning",
   later: "text-muted-foreground",
 };

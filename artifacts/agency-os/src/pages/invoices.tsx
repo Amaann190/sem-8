@@ -233,7 +233,7 @@ export default function InvoicesPage() {
         <div className="flex items-center gap-2">
           {canCreate && <><Button
             variant="outline"
-            className="gap-2 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50"
+            className="gap-2 border-success/30 text-success hover:text-success hover:bg-success/10 dark:hover:bg-success/15"
             disabled={generatingRetainers}
             onClick={generateRetainers}
           >

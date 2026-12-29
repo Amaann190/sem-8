@@ -12,7 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field as FormField } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { WriteWithAI } from "@/components/common/WriteWithAI";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -41,10 +41,9 @@ function SectionCard({ icon, title, children }: { icon: React.ReactNode; title: 
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1">
-      <Label className="text-xs text-muted-foreground">{label}</Label>
+    <FormField label={label} className="space-y-1" labelClassName="text-xs text-muted-foreground">
       {children}
-    </div>
+    </FormField>
   );
 }
 
@@ -254,7 +253,7 @@ export function QuotationEditor({
                 name="currency"
                 render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger aria-label="Currency" className="text-sm"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="text-sm"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {CURRENCIES.map((c) => (
 
@@ -268,7 +267,7 @@ export function QuotationEditor({
             </Field>
 
             <Field label="Valid Until">
-              <Input aria-label="Valid until" {...register("validUntil")} type="date" className="text-sm" />
+              <Input {...register("validUntil")} type="date" className="text-sm" />
             </Field>
           </div>
         </SectionCard>
@@ -297,7 +296,7 @@ export function QuotationEditor({
                       }
                     }}
                   >
-                    <SelectTrigger aria-label="Choose a client" className="text-sm"><SelectValue placeholder="Choose a client" /></SelectTrigger>
+                    <SelectTrigger className="text-sm"><SelectValue placeholder="Choose a client" /></SelectTrigger>
                     <SelectContent>
                       {(clients ?? []).map((c) => (
                         <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>
@@ -309,30 +308,30 @@ export function QuotationEditor({
             </Field>
 
             <Field label="Client Phone">
-              <Input aria-label="Phone" {...register("clientPhone")} placeholder="+91 98765 43210" className="text-sm" />
+              <Input {...register("clientPhone")} placeholder="+91 98765 43210" className="text-sm" />
             </Field>
 
             <Field label="Client Email">
-              <Input aria-label="Email" {...register("clientEmail")} type="email" placeholder="client@company.com" className="text-sm" />
+              <Input {...register("clientEmail")} type="email" placeholder="client@company.com" className="text-sm" />
             </Field>
 
             <Field label="Client GSTIN">
-              <Input aria-label="GSTIN" {...register("clientGstin")} placeholder="15-character GSTIN" className="text-sm" />
+              <Input {...register("clientGstin")} placeholder="15-character GSTIN" className="text-sm" />
             </Field>
 
             <Field label="Address">
-              <Input aria-label="Street Address" {...register("clientAddress")} placeholder="Street Address" className="text-sm" />
+              <Input {...register("clientAddress")} placeholder="Street Address" className="text-sm" />
             </Field>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 col-span-1 sm:col-span-3">
               <Field label="City">
-                <Input aria-label="City" {...register("clientCity")} placeholder="City" className="text-sm" />
+                <Input {...register("clientCity")} placeholder="City" className="text-sm" />
               </Field>
               <Field label="State">
-                <Input aria-label="State" {...register("clientState")} placeholder="State" className="text-sm" />
+                <Input {...register("clientState")} placeholder="State" className="text-sm" />
               </Field>
               <Field label="PIN Code">
-                <Input aria-label="PIN Code" {...register("clientPostalCode")} placeholder="PIN Code" className="text-sm" />
+                <Input {...register("clientPostalCode")} placeholder="PIN Code" className="text-sm" />
               </Field>
             </div>
           </div>
@@ -532,7 +531,7 @@ export function QuotationEditor({
         <SectionCard icon={<StickyNote className="h-4 w-4" />} title="Notes & Terms">
           <div className="space-y-4">
             <Field label="Notes">
-              <Textarea aria-label="Notes"
+              <Textarea
                 {...register("notes")}
                 placeholder="Any additional notes for the client…"
                 rows={3}
@@ -540,7 +539,7 @@ export function QuotationEditor({
               />
             </Field>
             <Field label="Terms & Conditions">
-              <Textarea aria-label="Terms and conditions"
+              <Textarea
                 {...register("termsAndConditions")}
                 placeholder="Payment terms, delivery details, validity period…"
                 rows={4}
@@ -552,7 +551,7 @@ export function QuotationEditor({
 
         <SectionCard icon={<PenLine className="h-4 w-4" />} title="Signature">
           <Field label="Authorised Signatory Name">
-            <Input aria-label="Designation" {...register("signatureText")} placeholder="e.g. Director" className="text-sm max-w-xs" />
+            <Input {...register("signatureText")} placeholder="e.g. Director" className="text-sm max-w-xs" />
           </Field>
         </SectionCard>
 

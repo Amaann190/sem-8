@@ -99,7 +99,7 @@ const PLATFORM_ICON: Record<string, React.ReactNode> = {
   INSTAGRAM: <Instagram className="h-4 w-4 text-pink-700 dark:text-pink-400" />,
   YOUTUBE:   <Youtube className="h-4 w-4 text-red-600 dark:text-red-400" />,
   FACEBOOK:  <Facebook className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
-  LINKEDIN:  <Linkedin className="h-4 w-4 text-blue-600" />,
+  LINKEDIN:  <Linkedin className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
 };
 
 // ─── Invoice status ──────────────────────────────────────────────────────────

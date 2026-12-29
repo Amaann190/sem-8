@@ -214,11 +214,11 @@ export function CorrectionsPanel({ currentUserId, canDecide, linkedId = null }: 
                             {r.preview?.blocked ? (
                               <p className="max-w-56 whitespace-normal break-words text-left text-xs text-muted-foreground">Cannot be approved now. {r.preview.blocked}</p>
                             ) : (
-                              <Button size="sm" variant="outline" className="h-7 gap-1 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50" disabled={busy} onClick={() => void ask(r, "approve")}>
+                              <Button size="sm" variant="success" className="h-7 gap-1 text-xs border-success/40" disabled={busy} onClick={() => void ask(r, "approve")}>
                                 <Check className="h-3.5 w-3.5" /> Approve
                               </Button>
                             )}
-                            <Button size="sm" variant="outline" className="h-7 gap-1 text-xs border-rose-300 text-rose-700 hover:bg-rose-50" disabled={busy} onClick={() => void ask(r, "reject")}>
+                            <Button size="sm" variant="danger-ghost" className="h-7 gap-1 text-xs border-destructive/40" disabled={busy} onClick={() => void ask(r, "reject")}>
                               <X className="h-3.5 w-3.5" /> Reject
                             </Button>
                           </div>

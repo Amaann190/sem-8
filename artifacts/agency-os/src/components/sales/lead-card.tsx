@@ -95,7 +95,7 @@ export function SortableLeadCard({
       {bucket && (
         <div className={cn(
           "flex items-center gap-1 mt-1 text-xs font-medium rounded px-1 py-0.5",
-          callIsOverdue ? "text-red-700 bg-red-50 dark:bg-red-500/15 dark:text-red-300" : callIsToday ? "text-amber-800 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-300" : "text-blue-600 bg-blue-50/60",
+          callIsOverdue ? "text-red-700 bg-red-50 dark:bg-red-500/15 dark:text-red-300" : callIsToday ? "text-amber-800 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-300" : "text-info bg-info/10 dark:bg-info/15",
         )}>
           <Phone className="h-3 w-3" />
           <span>Call: {formatDateOnly(lead.nextCallDate)}</span>

@@ -3,6 +3,7 @@ import { Plus, RefreshCw, Trash2, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -96,20 +97,18 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="text-xs font-bold text-muted-foreground block mb-1">Client</label>
+            <Field label="Client" labelClassName="text-xs font-bold text-muted-foreground">
               <Select value={fastTrackClient} onValueChange={setFastTrackClient}>
-                <SelectTrigger aria-label="Client" className="text-xs"><SelectValue placeholder="Select Client" /></SelectTrigger>
+                <SelectTrigger className="text-xs"><SelectValue placeholder="Select Client" /></SelectTrigger>
                 <SelectContent>
                   {clients.map(c => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
 
-            <div>
-              <label className="text-xs font-bold text-muted-foreground block mb-1">Platform</label>
+            <Field label="Platform" labelClassName="text-xs font-bold text-muted-foreground">
               <Select value={fastTrackPlatform} onValueChange={setFastTrackPlatform}>
-                <SelectTrigger aria-label="Platform" className="text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="INSTAGRAM">Instagram</SelectItem>
                   <SelectItem value="YOUTUBE">YouTube</SelectItem>
@@ -117,12 +116,11 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
                   <SelectItem value="FACEBOOK">Facebook</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
 
-            <div>
-              <label className="text-xs font-bold text-muted-foreground block mb-1">Format</label>
+            <Field label="Format" labelClassName="text-xs font-bold text-muted-foreground">
               <Select value={fastTrackFormat} onValueChange={setFastTrackFormat}>
-                <SelectTrigger aria-label="Format" className="text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="REEL">Reel / Short</SelectItem>
                   <SelectItem value="CAROUSEL">Multi-Slide Carousel</SelectItem>
@@ -130,7 +128,7 @@ export function FastTrackDialog({ open, onOpenChange }: Props) {
                   <SelectItem value="VIDEO">Long Video</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
           </div>
 
           {/* Drag & Drop Upload Items */}

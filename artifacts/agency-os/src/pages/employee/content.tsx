@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SearchBar } from "@/components/common/SearchBar";
@@ -492,7 +492,7 @@ export default function EmployeeContentPage() {
                     <span className="text-xs font-bold text-muted-foreground uppercase">{p.clientName}</span>
                     <h3 className="font-bold text-sm">{p.title || "Editing Task"}</h3>
                   </div>
-                  <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-600 border-purple-200">
+                  <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-200">
                     {p.status}
                   </Badge>
                 </div>
@@ -501,7 +501,7 @@ export default function EmployeeContentPage() {
                 {p.rawFootageUrl ? (
                   <div className="p-2.5 rounded-lg bg-muted/40 text-xs flex items-center justify-between">
                     <div>
-                      <strong className="text-purple-600 block mb-0.5">Raw Footage Available:</strong>
+                      <strong className="text-purple-700 dark:text-purple-300 block mb-0.5">Raw Footage Available:</strong>
                       <span className="text-muted-foreground truncate max-w-xs block">{p.rawFootageUrl}</span>
                     </div>
                     <a
@@ -554,20 +554,18 @@ export default function EmployeeContentPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="text-xs font-bold text-muted-foreground block mb-1">Client</label>
+              <Field label="Client" labelClassName="text-xs font-bold text-muted-foreground">
                 <Select value={fastTrackClient} onValueChange={setFastTrackClient}>
-                  <SelectTrigger aria-label="Client" className="text-xs"><SelectValue placeholder="Select Client" /></SelectTrigger>
+                  <SelectTrigger className="text-xs"><SelectValue placeholder="Select Client" /></SelectTrigger>
                   <SelectContent>
                     {(clients ?? []).map((c) => <SelectItem key={c.id} value={c.id}>{c.companyName}</SelectItem>)}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
 
-              <div>
-                <label className="text-xs font-bold text-muted-foreground block mb-1">Platform</label>
+              <Field label="Platform" labelClassName="text-xs font-bold text-muted-foreground">
                 <Select value={fastTrackPlatform} onValueChange={setFastTrackPlatform}>
-                  <SelectTrigger aria-label="Platform" className="text-xs"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="INSTAGRAM">Instagram</SelectItem>
                     <SelectItem value="YOUTUBE">YouTube</SelectItem>
@@ -575,19 +573,18 @@ export default function EmployeeContentPage() {
                     <SelectItem value="FACEBOOK">Facebook</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
 
-              <div>
-                <label className="text-xs font-bold text-muted-foreground block mb-1">Format</label>
+              <Field label="Format" labelClassName="text-xs font-bold text-muted-foreground">
                 <Select value={fastTrackFormat} onValueChange={setFastTrackFormat}>
-                  <SelectTrigger aria-label="Format" className="text-xs"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="REEL">Reel / Short</SelectItem>
                     <SelectItem value="CAROUSEL">Carousel</SelectItem>
                     <SelectItem value="POST">Single Image</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
 
             <div className="space-y-3">
@@ -637,34 +634,31 @@ export default function EmployeeContentPage() {
           </DialogHeader>
 
           <div className="space-y-3 py-2">
-            <div>
-              <label className="text-xs font-bold block mb-1">Raw Footage Link (Google Drive / NAS)</label>
-              <Input aria-label="Raw Footage Link (Google Drive / NAS)"
+            <Field label="Raw Footage Link (Google Drive / NAS)" labelClassName="text-xs font-bold">
+              <Input
                 placeholder="https://drive.google.com/drive/folders/..."
                 value={rawFootageUrl}
                 onChange={(e) => setRawFootageUrl(e.target.value)}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label className="text-xs font-bold block mb-1">Assign Video Editor</label>
+            <Field label="Assign Video Editor" labelClassName="text-xs font-bold">
               <Select value={selectedEditorId} onValueChange={setSelectedEditorId}>
-                <SelectTrigger aria-label="Assign Video Editor" className="text-xs"><SelectValue placeholder="Select Editor" /></SelectTrigger>
+                <SelectTrigger className="text-xs"><SelectValue placeholder="Select Editor" /></SelectTrigger>
                 <SelectContent>
                   {(users ?? []).map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
 
-            <div>
-              <label className="text-xs font-bold block mb-1">On-Set Notes & Best Takes</label>
-              <Textarea aria-label="On-Set Notes & Best Takes"
+            <Field label="On-Set Notes & Best Takes" labelClassName="text-xs font-bold">
+              <Textarea
                 placeholder="e.g. Use Take 3 for hook, lapel mic on Track 1, B-roll is in folder 2..."
                 value={videographerNotes}
                 onChange={(e) => setVideographerNotes(e.target.value)}
                 className="h-20 text-xs"
               />
-            </div>
+            </Field>
           </div>
 
           <DialogFooter>
@@ -685,29 +679,27 @@ export default function EmployeeContentPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Scissors className="h-5 w-5 text-purple-600" />
+              <Scissors className="h-5 w-5 text-purple-600 dark:text-purple-400" />
               Submit Finished Edit for PC Approval
             </DialogTitle>
           </DialogHeader>
 
           <div className="space-y-3 py-2">
-            <div>
-              <label className="text-xs font-bold block mb-1">Deliverable Video / File URL</label>
-              <Input aria-label="Deliverable Video / File URL"
+            <Field label="Deliverable Video / File URL" labelClassName="text-xs font-bold">
+              <Input
                 placeholder="https://.../final-edit-v1.mp4"
                 value={assetsLink}
                 onChange={(e) => setAssetsLink(e.target.value)}
               />
-            </div>
+            </Field>
 
-            <div>
-              <label className="text-xs font-bold block mb-1">Version Notes</label>
-              <Input aria-label="Version Notes"
+            <Field label="Version Notes" labelClassName="text-xs font-bold">
+              <Input
                 placeholder="e.g. Version 1 with animated captions and music"
                 value={versionNote}
                 onChange={(e) => setVersionNote(e.target.value)}
               />
-            </div>
+            </Field>
 
             <div className="border rounded-xl p-3 bg-muted/30 space-y-2">
               <span className="text-xs font-bold uppercase text-muted-foreground">Pre-Flight QC Checks</span>

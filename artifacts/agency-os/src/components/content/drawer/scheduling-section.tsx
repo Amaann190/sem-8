@@ -1,4 +1,5 @@
 import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,9 +27,8 @@ export function SchedulingSection({ draft, setField, canManage, mode }: Props) {
     </h3>
 
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <div className="space-y-1.5">
-        <Label className="text-xs font-semibold">Post Date</Label>
-        <Input aria-label="Post Date"
+      <Field label="Post Date" labelClassName="text-xs font-semibold">
+        <Input
           type="date"
           disabled={!canManage}
           className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}
@@ -45,8 +45,8 @@ export function SchedulingSection({ draft, setField, canManage, mode }: Props) {
             }
           }}
         />
-      </div>
-      <div className="space-y-1.5">
+      </Field>
+      <Field>
         <div className="flex items-center justify-between gap-1">
           <Label className="text-xs font-semibold">Task Due Date</Label>
           {canManage && draft.scheduledAt && (
@@ -64,17 +64,16 @@ export function SchedulingSection({ draft, setField, canManage, mode }: Props) {
             </button>
           )}
         </div>
-        <Input aria-label="Scheduled date"
+        <Input
           type="date"
           disabled={!canManage}
           className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}
           value={draft.taskDueDate?.slice(0, 10) ?? ""}
           onChange={(e) => setField("taskDueDate", e.target.value)}
         />
-      </div>
-      <div className="space-y-1.5">
-        <Label className="text-xs font-semibold">Shoot Date</Label>
-        <Input aria-label="Shoot Date"
+      </Field>
+      <Field label="Shoot Date" labelClassName="text-xs font-semibold">
+        <Input
           type="date"
           disabled={!canManage}
           className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}
@@ -82,7 +81,7 @@ export function SchedulingSection({ draft, setField, canManage, mode }: Props) {
           value={draft.shootDate?.slice(0, 10) ?? ""}
           onChange={(e) => setField("shootDate", e.target.value)}
         />
-      </div>
+      </Field>
     </div>
   </div>
   );

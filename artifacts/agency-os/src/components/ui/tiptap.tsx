@@ -11,6 +11,8 @@ interface TiptapProps {
   onChange: (value: string) => void;
   placeholder?: string;
   className?: string;
+  /** The id of the text that names the editor for screen readers. */
+  "aria-labelledby"?: string;
 }
 
 const MenuBar = ({ editor }: { editor: Editor | null }) => {
@@ -95,7 +97,7 @@ function isEmptyHtml(html: string): boolean {
   return html.replace(/<p>\s*<\/p>/g, "").trim() === "";
 }
 
-export function TiptapEditor({ value, onChange, placeholder = "Start writing...", className }: TiptapProps) {
+export function TiptapEditor({ value, onChange, placeholder = "Start writing...", className, "aria-labelledby": labelledBy }: TiptapProps) {
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -118,6 +120,9 @@ export function TiptapEditor({ value, onChange, placeholder = "Start writing..."
     },
     editorProps: {
       attributes: {
+        role: "textbox",
+        "aria-multiline": "true",
+        ...(labelledBy ? { "aria-labelledby": labelledBy } : {}),
         class: cn(
           "prose prose-sm dark:prose-invert max-w-none w-full min-h-[150px] p-3 rounded-b-md border border-input bg-transparent px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
           className

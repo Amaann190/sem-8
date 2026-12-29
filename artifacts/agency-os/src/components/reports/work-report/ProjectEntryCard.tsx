@@ -2,7 +2,7 @@ import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ProjectEntry, SystemProject } from "../report-types";
@@ -69,10 +69,9 @@ export function ProjectEntryCard({
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold">Select Project</Label>
+        <Field label="Select Project" labelClassName="text-xs font-semibold">
           <Select disabled={disabled} value={selectedProjectValue(entry, systemProjects)} onValueChange={handleProjectPick}>
-            <SelectTrigger aria-label="Select Project" className="h-10 text-sm w-full">
+            <SelectTrigger className="h-10 text-sm w-full">
               <SelectValue placeholder="Select a project..." />
             </SelectTrigger>
             <SelectContent>
@@ -86,46 +85,42 @@ export function ProjectEntryCard({
                 ))}
             </SelectContent>
           </Select>
-        </div>
+        </Field>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold">Project Name</Label>
-          <Input aria-label="Project Name"
+        <Field label="Project Name" labelClassName="text-xs font-semibold">
+          <Input
             disabled={disabled}
             value={entry.projectName}
             onChange={(e) => onUpdate(entry.id, { projectName: e.target.value })}
             placeholder="e.g. Website Redesign & SEO Campaign"
             className="h-10 text-sm w-full"
           />
-        </div>
+        </Field>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold">Client Name</Label>
-          <Input aria-label="Client Name"
+        <Field label="Client Name" labelClassName="text-xs font-semibold">
+          <Input
             disabled={disabled}
             value={entry.clientName}
             onChange={(e) => onUpdate(entry.id, { clientName: e.target.value })}
             placeholder="e.g. Acme Corp"
             className="h-10 text-sm w-full"
           />
-        </div>
+        </Field>
       </div>
 
-      <div className="space-y-1.5">
-        <Label className="text-xs font-semibold">Tasks Executed / Accomplishments</Label>
-        <Textarea aria-label="Tasks Executed / Accomplishments"
+      <Field label="Tasks Executed / Accomplishments" labelClassName="text-xs font-semibold">
+        <Textarea
           disabled={disabled}
           value={entry.taskDescription}
           onChange={(e) => onUpdate(entry.id, { taskDescription: e.target.value })}
           placeholder="Detail specific tasks executed, key deliverables finished, milestones met, or active items..."
           className="text-sm min-h-[90px] w-full leading-relaxed"
         />
-      </div>
+      </Field>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold">Completion %</Label>
-          <Input aria-label="Completion %"
+        <Field label="Completion %" labelClassName="text-xs font-semibold">
+          <Input
             type="number"
             min={0}
             max={100}
@@ -134,11 +129,10 @@ export function ProjectEntryCard({
             onChange={(e) => onUpdate(entry.id, { completionPercentage: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
             className="h-10 text-sm w-full"
           />
-        </div>
+        </Field>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold">Hours Spent</Label>
-          <Input aria-label="Hours Spent"
+        <Field label="Hours Spent" labelClassName="text-xs font-semibold">
+          <Input
             type="number"
             min={0}
             step="any"
@@ -147,12 +141,11 @@ export function ProjectEntryCard({
             onChange={(e) => onUpdate(entry.id, { hoursSpent: Math.max(0, Number(e.target.value) || 0) })}
             className="h-10 text-sm w-full"
           />
-        </div>
+        </Field>
 
-        <div className="space-y-1.5">
-          <Label className="text-xs font-semibold">Status</Label>
+        <Field label="Status" labelClassName="text-xs font-semibold">
           <Select disabled={disabled} value={entry.status || "In Progress"} onValueChange={(v) => onUpdate(entry.id, { status: v })}>
-            <SelectTrigger aria-label="Status" className="h-10 text-sm w-full">
+            <SelectTrigger className="h-10 text-sm w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -163,7 +156,7 @@ export function ProjectEntryCard({
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </Field>
       </div>
     </Card>
   );

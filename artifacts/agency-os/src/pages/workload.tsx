@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getListTasksQueryKey, useListTasks } from "@workspace/api-client-react";
 import { toast } from "sonner";
@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Users, AlertTriangle, AlertCircle, Clock, ArrowRightLeft } from "lucide-react";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { canManageTaskWorkspaceForUser } from "@/lib/permissions";
@@ -42,6 +42,8 @@ export default function WorkloadPage() {
   const qc = useQueryClient();
   // Only managers can reassign (the server answers 403 to everyone else), so only they see the form.
   const canReassign = canManageTaskWorkspaceForUser(user);
+  const taskFieldId = useId();
+  const assigneeFieldId = useId();
   const [reassignTaskId, setReassignTaskId] = useState("");
   const [newAssigneeId, setNewAssigneeId] = useState("");
   const [reason, setReason] = useState("");
@@ -127,9 +129,8 @@ export default function WorkloadPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-          <div>
-            <Label className="text-xs">Task</Label>
-            <select aria-label="Task"
+          <Field id={taskFieldId} label="Task" className="space-y-0" labelClassName="text-xs">
+            <select id={taskFieldId}
               value={reassignTaskId}
               onChange={(e) => setReassignTaskId(e.target.value)}
               className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -139,10 +140,9 @@ export default function WorkloadPage() {
                 <option key={t.id} value={t.id}>{t.title}</option>
               ))}
             </select>
-          </div>
-          <div>
-            <Label className="text-xs">New Assignee</Label>
-            <select aria-label="New Assignee"
+          </Field>
+          <Field id={assigneeFieldId} label="New Assignee" className="space-y-0" labelClassName="text-xs">
+            <select id={assigneeFieldId}
               value={newAssigneeId}
               onChange={(e) => setNewAssigneeId(e.target.value)}
               className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs mt-1"
@@ -154,16 +154,15 @@ export default function WorkloadPage() {
                 </option>
               ))}
             </select>
-          </div>
-          <div>
-            <Label className="text-xs">Reassignment Reason *</Label>
-            <Input aria-label="Reassignment Reason"
+          </Field>
+          <Field label="Reassignment Reason" required className="space-y-0" labelClassName="text-xs">
+            <Input
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="e.g. Balancing reel edit deadline"
               className="h-8 text-xs mt-1"
             />
-          </div>
+          </Field>
           <Button size="sm" className="h-8 text-xs" disabled={busy} onClick={handleReassign}>
             Reassign Task
           </Button>

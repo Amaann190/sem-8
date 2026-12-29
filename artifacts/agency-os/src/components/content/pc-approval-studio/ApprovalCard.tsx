@@ -92,7 +92,7 @@ export function ApprovalCard() {
       <div className={cn("p-2.5 rounded-lg border bg-card space-y-1.5")}>
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold flex items-center gap-1.5">
-            <span className="h-4 w-4 rounded-full bg-blue-500/10 text-blue-600 flex items-center justify-center text-xs font-bold">2</span>
+            <span className="h-4 w-4 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 flex items-center justify-center text-xs font-bold">2</span>
             Client Approval & Scheduling
           </span>
           {activePost.approvalStatus === "APPROVED" ? (
@@ -100,7 +100,7 @@ export function ApprovalCard() {
               ✓ Client Approved
             </Badge>
           ) : (
-            <Badge variant="outline" className="text-xs text-blue-600 bg-blue-500/10 border-blue-500/30 font-medium">
+            <Badge variant="outline" className="text-xs text-blue-700 dark:text-blue-300 bg-blue-500/10 border-blue-500/30 font-medium">
               {activePost.internalApprovalStatus === "APPROVED" ? "Awaiting Client" : "Manager Approval Ready"}
             </Badge>
           )}

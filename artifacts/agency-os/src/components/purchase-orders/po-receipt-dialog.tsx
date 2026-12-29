@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -99,27 +99,24 @@ export function PoReceiptDialog({
             <p><span className="text-muted-foreground">PO GST Paid:</span> <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">{formatINR(po?.taxAmount)}</span></p>
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Vendor Receipt / Invoice Number *</Label>
-            <Input aria-label="Vendor Receipt / Invoice Number"
+          <Field label="Vendor Receipt / Invoice Number" required>
+            <Input
               placeholder="e.g. BILL-9824 or REC-2026-01"
               value={receiptNumber}
               onChange={(e) => setReceiptNumber(e.target.value)}
               aria-invalid={numberMissing && receiptNumber !== ""}
               required
             />
-          </div>
+          </Field>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Receipt Date</Label>
-              <Input aria-label="Receipt Date" type="date" value={receiptDate} max={todayIST()} onChange={(e) => setReceiptDate(e.target.value)} />
-            </div>
+            <Field label="Receipt Date">
+              <Input type="date" value={receiptDate} max={todayIST()} onChange={(e) => setReceiptDate(e.target.value)} />
+            </Field>
 
-            <div className="space-y-1.5">
-              <Label>Payment Mode</Label>
+            <Field label="Payment Mode">
               <Select value={paymentMode} onValueChange={setPaymentMode}>
-                <SelectTrigger aria-label="Payment Mode"><SelectValue /></SelectTrigger>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="BANK_TRANSFER">Bank Transfer / NEFT</SelectItem>
                   <SelectItem value="UPI">UPI</SelectItem>
@@ -128,24 +125,22 @@ export function PoReceiptDialog({
                   <SelectItem value="CASH">Cash</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Vendor GSTIN</Label>
-            <Input aria-label="Vendor GSTIN"
+          <Field label="Vendor GSTIN">
+            <Input
               placeholder="15-character GSTIN"
               value={vendorGstin}
               className="font-mono"
               aria-invalid={gstinInvalid}
               onChange={(e) => setVendorGstin(e.target.value)}
             />
-          </div>
+          </Field>
 
-          <div className="space-y-1.5">
-            <Label>Receipt Document / Bill URL</Label>
-            <Input aria-label="Receipt Document / Bill URL" placeholder="e.g. https://drive.google.com/... or file attachment" value={receiptUrl} onChange={(e) => setReceiptUrl(e.target.value)} />
-          </div>
+          <Field label="Receipt Document / Bill URL">
+            <Input placeholder="e.g. https://drive.google.com/... or file attachment" value={receiptUrl} onChange={(e) => setReceiptUrl(e.target.value)} />
+          </Field>
 
           <div className="pt-2">
             <label className="flex items-center gap-2 text-sm cursor-pointer">

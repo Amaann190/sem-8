@@ -44,7 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchBar } from "@/components/common/SearchBar";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { useAssignableUsers } from "@/hooks/use-assignable-users";
 import { ProjectDetailModal } from "@/components/projects/project-detail-modal";
 import {
@@ -614,27 +614,23 @@ export default function EmployeeProjectsPage() {
           </DialogHeader>
 
           <form onSubmit={handleCreateSubmit} className="space-y-4 my-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">
-                Project Name <span className="text-rose-600 dark:text-rose-400">*</span>
-              </Label>
-              <Input aria-label="Project Name"
+            <Field label="Project Name" required labelClassName="text-xs font-semibold">
+              <Input
                 placeholder="e.g. Website Redesign & Brand Launch"
                 value={newProjectData.name}
                 onChange={(e) => setNewProjectData({ ...newProjectData, name: e.target.value })}
                 required
                 className="text-xs"
               />
-            </div>
+            </Field>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Client (Optional)</Label>
+              <Field label="Client (Optional)" labelClassName="text-xs font-semibold">
                 <Select
                   value={newProjectData.clientId}
                   onValueChange={(val) => setNewProjectData({ ...newProjectData, clientId: val })}
                 >
-                  <SelectTrigger aria-label="Client (Optional)" className="text-xs">
+                  <SelectTrigger className="text-xs">
                     <SelectValue placeholder="Select client" />
                   </SelectTrigger>
                   <SelectContent>
@@ -646,15 +642,14 @@ export default function EmployeeProjectsPage() {
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Primary Assignee</Label>
+              <Field label="Primary Assignee" labelClassName="text-xs font-semibold">
                 <Select
                   value={newProjectData.assignedTo}
                   onValueChange={(val) => setNewProjectData({ ...newProjectData, assignedTo: val })}
                 >
-                  <SelectTrigger aria-label="Primary Assignee" className="text-xs">
+                  <SelectTrigger className="text-xs">
                     <SelectValue placeholder="Assign team member" />
                   </SelectTrigger>
                   <SelectContent>
@@ -673,17 +668,16 @@ export default function EmployeeProjectsPage() {
                       ))}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Priority</Label>
+              <Field label="Priority" labelClassName="text-xs font-semibold">
                 <Select
                   value={newProjectData.priority}
                   onValueChange={(val) => setNewProjectData({ ...newProjectData, priority: val })}
                 >
-                  <SelectTrigger aria-label="Priority" className="text-xs">
+                  <SelectTrigger className="text-xs">
                     <SelectValue placeholder="Select priority" />
                   </SelectTrigger>
                   <SelectContent>
@@ -693,15 +687,14 @@ export default function EmployeeProjectsPage() {
                     <SelectItem value="URGENT">Urgent</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Initial Status</Label>
+              <Field label="Initial Status" labelClassName="text-xs font-semibold">
                 <Select
                   value={newProjectData.status}
                   onValueChange={(val) => setNewProjectData({ ...newProjectData, status: val })}
                 >
-                  <SelectTrigger aria-label="Initial Status" className="text-xs">
+                  <SelectTrigger className="text-xs">
                     <SelectValue placeholder="Select status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -711,52 +704,48 @@ export default function EmployeeProjectsPage() {
                     <SelectItem value="ON_HOLD">On Hold</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Start Date</Label>
-                <Input aria-label="Start Date"
+              <Field label="Start Date" labelClassName="text-xs font-semibold">
+                <Input
                   type="date"
                   value={newProjectData.startDate}
                   onChange={(e) => setNewProjectData({ ...newProjectData, startDate: e.target.value })}
                   className="text-xs"
                 />
-              </div>
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Due Date</Label>
-                <Input aria-label="Due Date"
+              <Field label="Due Date" labelClassName="text-xs font-semibold">
+                <Input
                   type="date"
                   value={newProjectData.dueDate}
                   onChange={(e) => setNewProjectData({ ...newProjectData, dueDate: e.target.value })}
                   className="text-xs"
                 />
-              </div>
+              </Field>
             </div>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Project Scope & Description</Label>
-              <Textarea aria-label="Project Scope & Description"
+            <Field label="Project Scope & Description" labelClassName="text-xs font-semibold">
+              <Textarea
                 rows={3}
                 placeholder="High-level objectives, deliverables, and scope overview..."
                 value={newProjectData.description}
                 onChange={(e) => setNewProjectData({ ...newProjectData, description: e.target.value })}
                 className="text-xs"
               />
-            </div>
+            </Field>
 
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Instructions for Assignee (Optional)</Label>
-              <Textarea aria-label="Instructions for Assignee (Optional)"
+            <Field label="Instructions for Assignee (Optional)" labelClassName="text-xs font-semibold">
+              <Textarea
                 rows={2}
                 placeholder="Specific guidance, link to assets, initial action items..."
                 value={newProjectData.assignmentDescription}
                 onChange={(e) => setNewProjectData({ ...newProjectData, assignmentDescription: e.target.value })}
                 className="text-xs"
               />
-            </div>
+            </Field>
 
             <DialogFooter className="gap-2 sm:gap-0 pt-2 border-t border-border/60">
               <Button
@@ -793,21 +782,15 @@ export default function EmployeeProjectsPage() {
           </DialogHeader>
 
           <div className="space-y-3 my-3">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-bold text-foreground">
-                Completion Summary / Notes <span className="text-rose-600 dark:text-rose-400">*</span>
-              </Label>
-              <Textarea aria-label="Completion Summary / Notes"
+            <Field label="Completion Summary / Notes" required hint="Summarize what was completed. This will be sent to the admin/manager." labelClassName="text-xs font-bold text-foreground">
+              <Textarea
                 rows={3}
                 value={completionNotesText}
                 onChange={(e) => setCompletionNotesText(e.target.value)}
                 placeholder="e.g. Completed all assigned reels. Uploaded final creatives. Delivered source files."
                 className="text-xs"
               />
-              <p className="text-xs text-muted-foreground">
-                Summarize what was completed. This will be sent to the admin/manager.
-              </p>
-            </div>
+            </Field>
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">

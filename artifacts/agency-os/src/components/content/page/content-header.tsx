@@ -76,7 +76,7 @@ export function ContentHeader({
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 text-xs border-purple-500/30 text-purple-600 hover:bg-purple-500/10"
+              className="h-8 gap-1.5 text-xs border-purple-500/30 text-purple-600 dark:text-purple-400 hover:bg-purple-500/10"
               onClick={onAutoAssign}
               disabled={autoAssigning}
               title="Auto-assign unassigned posts: Graphics -> designer 1, Videos -> Editor 1/2/3 (or Shoot Editor 1/2 if not on shoot), due 3 days prior"
@@ -144,7 +144,7 @@ export function ContentHeader({
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 text-xs border-purple-500/30 text-purple-600 hover:bg-purple-500/10"
+              className="h-8 gap-1.5 text-xs border-purple-500/30 text-purple-600 dark:text-purple-400 hover:bg-purple-500/10"
               onClick={onAutoAssign}
               disabled={autoAssigning}
               title="Auto-assign unassigned posts: Graphics -> designer 1, Videos -> Editor 1/2/3 (or Shoot Editor 1/2 if not on shoot), due 3 days prior"

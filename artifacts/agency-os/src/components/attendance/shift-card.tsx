@@ -260,7 +260,7 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
                       Completed
                     </Badge>
                   ) : (
-                    <Badge variant="secondary" className="bg-violet-500 text-white dark:bg-violet-600 text-xs animate-pulse">
+                    <Badge variant="secondary" className="bg-violet-600 text-white text-xs animate-pulse">
                       🟣 Overtime
                     </Badge>
                   )}
@@ -306,7 +306,7 @@ export function ShiftCard({ userName, systemRole }: { userName?: string; systemR
                 variant="outline"
                 onClick={() => overtimeCheckOutMutation.mutate()}
                 disabled={overtimeCheckOutMutation.isPending}
-                className="w-full btn-micro-anim border-violet-500 text-violet-600 dark:text-violet-400 hover:bg-violet-950/20 dark:border-violet-600 dark:text-violet-300 dark:hover:bg-violet-900/20"
+                className="w-full btn-micro-anim border-violet-500 text-violet-700 hover:bg-violet-50 dark:border-violet-600 dark:text-violet-300 dark:hover:bg-violet-900/20"
                 data-testid="overtime-check-out-btn"
               >
                 {overtimeCheckOutMutation.isPending ? "Ending Overtime..." : "Overtime Check Out"}

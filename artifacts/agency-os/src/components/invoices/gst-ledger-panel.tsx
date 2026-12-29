@@ -59,11 +59,11 @@ export function GstLedgerPanel() {
       <CardContent className="p-5 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-white/10 flex-wrap gap-3">
           <div className="flex items-center gap-2">
-            <Landmark className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+            <Landmark className="h-5 w-5 text-indigo-400" />
             <span className="font-semibold text-sm tracking-wide uppercase text-indigo-200">GST Ledger: Output, ITC and Net</span>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap text-slate-900">
+          <div className="flex items-center gap-2 flex-wrap text-foreground">
             <Select value={mode} onValueChange={(v) => setMode((v as "month" | "quarter") ?? "month")}>
               <SelectTrigger className="h-8 w-28 text-xs bg-background" aria-label="Period type"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -137,7 +137,7 @@ export function GstLedgerPanel() {
             </div>
 
             <div className="rounded-lg bg-white/95 text-slate-900 overflow-hidden">
-              <Table className="text-xs">
+              <Table className="text-xs [&_th]:text-inherit [&_tr]:hover:bg-slate-100 dark:[&_tr]:hover:bg-slate-100">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Head</TableHead>

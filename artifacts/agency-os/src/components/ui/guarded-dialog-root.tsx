@@ -77,7 +77,7 @@ export function GuardedDialogRoot({
           <AlertDialogFooter>
             <AlertDialogCancel>Keep editing</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive-solid text-white hover:bg-destructive-solid/90"
               onClick={() => {
                 returnTo.current = null
                 // Closing this way reports back through onOpenChange, with a reason that is not asked about again.

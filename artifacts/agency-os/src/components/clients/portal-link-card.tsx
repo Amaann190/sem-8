@@ -101,7 +101,7 @@ export function PortalLinkCard({ client }: { client: Client }) {
             {portalToken ? "Renew link" : "Create link"}
           </Button>
           {portalToken && (
-            <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive hover:text-destructive" onClick={turnOff} disabled={busy}>
+            <Button size="sm" variant="danger-ghost" className="h-7 text-xs" onClick={turnOff} disabled={busy}>
               Turn off link
             </Button>
           )}

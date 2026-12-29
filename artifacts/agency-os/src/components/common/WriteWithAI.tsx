@@ -124,7 +124,7 @@ export function WriteWithAI({ context, onFill }: WriteWithAIProps) {
         </div>
         <div className="text-left flex-1">
           <p className="text-sm font-semibold text-violet-700 dark:text-violet-300">Write with AI</p>
-          <p className="text-xs text-violet-600 dark:text-violet-500 mt-0.5">
+          <p className="text-xs text-violet-600 dark:text-violet-400 mt-0.5">
             Describe your {config.label.toLowerCase()} in plain language — AI will fill the form for you
           </p>
         </div>

@@ -67,7 +67,7 @@ export function TasksSummaryCard({ stats, onClick }: { stats: EmployeeTaskStats;
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <CheckSquare className="h-4 w-4 text-indigo-600 dark:text-indigo-400" /> My Tasks
         </div>
-        <div className="grid grid-cols-5 gap-1 text-center text-xs">
+        <div className="grid grid-cols-3 gap-x-1 gap-y-2 text-center text-xs">
           <div>
             <p className="text-xl font-bold text-foreground font-heading">{stats.approvedTasks}</p>
             <p className="text-xs text-muted-foreground">Approved</p>

@@ -5,7 +5,7 @@ import { Layers, Plus, RefreshCw } from "lucide-react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
@@ -68,15 +68,14 @@ export function QuickAddSubprojectDialog({ open, onOpenChange, project, onCreate
           <p className="text-xs text-muted-foreground">
             Add a new module/subproject under <strong>{project?.name || "the project"}</strong>.
           </p>
-          <div className="space-y-1.5">
-            <Label className="text-xs font-semibold">Subproject Name *</Label>
-            <Input aria-label="Subproject Name"
+          <Field label="Subproject Name" labelClassName="text-xs font-semibold" required>
+            <Input
               placeholder="e.g. Video Editing, Color Grading, Sprint 1"
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoFocus
             />
-          </div>
+          </Field>
         </div>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>

@@ -92,7 +92,7 @@ export function AdminApprovalQueue({ tasks, busy, onModify, onReject, onApprove,
                   size="sm"
                   variant="outline"
                   onClick={() => onModify(task)}
-                  className="text-xs h-8 px-2.5 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/20"
+                  className="text-xs h-8 px-2.5 hover:bg-info/10 hover:text-info dark:hover:bg-info/15"
                 >
                   Modify & Approve
                 </Button>

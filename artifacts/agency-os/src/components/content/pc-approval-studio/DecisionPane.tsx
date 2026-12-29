@@ -1,4 +1,5 @@
 import { Camera, Check, FileText, Scissors } from "lucide-react";
+import { Field } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -118,7 +119,7 @@ export function DecisionPane() {
               variant="outline"
               onClick={() => actions.routeRevision("EDITOR")}
               disabled={isSubmitting || !revision?.ok}
-              className="h-7 text-xs px-1 border-rose-300 hover:bg-rose-50 text-rose-700 dark:text-rose-300 font-medium"
+              className="h-7 text-xs px-1 border-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-medium"
             >
               <Scissors className="h-3 w-3 mr-1" /> Editor
             </Button>
@@ -127,7 +128,7 @@ export function DecisionPane() {
               variant="outline"
               onClick={() => actions.routeRevision("VIDEOGRAPHER")}
               disabled={isSubmitting || !revision?.ok}
-              className="h-7 text-xs px-1 border-orange-300 hover:bg-orange-50 text-orange-700 dark:text-orange-300 font-medium"
+              className="h-7 text-xs px-1 border-orange-300 hover:bg-orange-50 dark:hover:bg-orange-950/40 text-orange-700 dark:text-orange-300 font-medium"
             >
               <Camera className="h-3 w-3 mr-1" /> Reshoot
             </Button>
@@ -136,7 +137,7 @@ export function DecisionPane() {
               variant="outline"
               onClick={() => actions.routeRevision("STRATEGIST")}
               disabled={isSubmitting || !revision?.ok}
-              className="h-7 text-xs px-1 border-blue-300 hover:bg-blue-50 text-blue-700 dark:text-blue-300 font-medium"
+              className="h-7 text-xs px-1 border-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-medium"
             >
               <FileText className="h-3 w-3 mr-1" /> Script Fix
             </Button>
@@ -149,47 +150,44 @@ export function DecisionPane() {
       <div className="border rounded-xl p-3 bg-background/50 space-y-2.5">
         <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Role Assignments</span>
         <div className="space-y-2 text-xs">
-          <div>
-            <span className="text-xs text-muted-foreground block mb-0.5">Strategist / Scriptwriter:</span>
+          <Field label="Strategist / Scriptwriter:" className="space-y-1" labelClassName="text-xs font-normal text-muted-foreground">
             <Select
               value={activePost.ideationAssignedTo || "UNASSIGNED"}
               onValueChange={(v: string) => actions.assignRole("ideationAssignedTo", v)}
             >
-              <SelectTrigger aria-label="Assign Strategist" className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Strategist" /></SelectTrigger>
+              <SelectTrigger className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Strategist" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
                 {users.map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
               </SelectContent>
             </Select>
-          </div>
+          </Field>
 
-          <div>
-            <span className="text-xs text-muted-foreground block mb-0.5">Videographer (Shoot):</span>
+          <Field label="Videographer (Shoot):" className="space-y-1" labelClassName="text-xs font-normal text-muted-foreground">
             <Select
               value={activePost.videographerId || "UNASSIGNED"}
               onValueChange={(v: string) => actions.assignRole("videographerId", v)}
             >
-              <SelectTrigger aria-label="Assign Videographer" className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Videographer" /></SelectTrigger>
+              <SelectTrigger className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Videographer" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
                 {users.map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
               </SelectContent>
             </Select>
-          </div>
+          </Field>
 
-          <div>
-            <span className="text-xs text-muted-foreground block mb-0.5">Video Editor / Designer:</span>
+          <Field label="Video Editor / Designer:" className="space-y-1" labelClassName="text-xs font-normal text-muted-foreground">
             <Select
               value={activePost.editorId || "UNASSIGNED"}
               onValueChange={(v: string) => actions.assignRole("editorId", v)}
             >
-              <SelectTrigger aria-label="Assign Editor" className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Editor" /></SelectTrigger>
+              <SelectTrigger className="h-7 text-xs bg-card"><SelectValue placeholder="Assign Editor" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="UNASSIGNED">Unassigned</SelectItem>
                 {users.map(u => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
               </SelectContent>
             </Select>
-          </div>
+          </Field>
         </div>
       </div>
 

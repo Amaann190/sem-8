@@ -8,6 +8,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { Field } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -95,27 +96,24 @@ export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, 
                 if (fields.dueDate) setValue("dueDate", String(fields.dueDate), { shouldDirty: true });
               }}
             />
-            <div className="space-y-1.5">
-              <Label>Title *</Label>
-              <Input aria-label="Title" {...register("title", { required: "Required" })} placeholder="Task title" />
-            </div>
+            <Field label="Title" required>
+              <Input {...register("title", { required: "Required" })} placeholder="Task title" />
+            </Field>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Status</Label>
+              <Field label="Status">
                 <Controller control={control} name="status" render={({ field }) => (
                   <Select value={field.value ?? defaultStatus} onValueChange={field.onChange}>
-                    <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {COLUMNS.map((c) => <SelectItem key={c.key} value={c.key}>{c.label}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 )} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Priority</Label>
+              </Field>
+              <Field label="Priority">
                 <Controller control={control} name="priority" render={({ field }) => (
                   <Select value={field.value ?? "MEDIUM"} onValueChange={field.onChange}>
-                    <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="LOW">Low</SelectItem>
                       <SelectItem value="MEDIUM">Medium</SelectItem>
@@ -124,13 +122,12 @@ export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, 
                     </SelectContent>
                   </Select>
                 )} />
-              </div>
+              </Field>
             </div>
 
             {/* Project & Subproject Selectors */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Project</Label>
+              <Field label="Project">
                 <Controller control={control} name="projectId" render={({ field }) => (
                   <Select
                     value={field.value || "none"}
@@ -139,16 +136,16 @@ export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, 
                       setValue("subprojectId", "", { shouldDirty: true });
                     }}
                   >
-                    <SelectTrigger aria-label="Project"><SelectValue placeholder="Select project" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder="Select project" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">No project</SelectItem>
                       {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 )} />
-              </div>
+              </Field>
 
-              <div className="space-y-1.5">
+              <Field>
                 <div className="flex items-center justify-between">
                   <Label>Subproject (Module)</Label>
                   {watchProjectId && (
@@ -167,7 +164,7 @@ export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, 
                     onValueChange={(val: string) => field.onChange(val === "none" ? "" : val)}
                     disabled={!watchProjectId}
                   >
-                    <SelectTrigger aria-label="Subproject">
+                    <SelectTrigger>
                       <SelectValue placeholder={watchProjectId ? "Select subproject" : "Select project first"} />
                     </SelectTrigger>
                     <SelectContent>
@@ -178,21 +175,20 @@ export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, 
                     </SelectContent>
                   </Select>
                 )} />
-              </div>
+              </Field>
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Primary Assignee</Label>
+            <Field label="Primary Assignee">
               <Controller control={control} name="assigneeId" render={({ field }) => (
                 <Select value={field.value || "unassigned"} onValueChange={(val: string) => field.onChange(val === "unassigned" ? "" : val)}>
-                  <SelectTrigger aria-label="Primary Assignee"><SelectValue placeholder="Assign to" /></SelectTrigger>
+                  <SelectTrigger><SelectValue placeholder="Assign to" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="unassigned">Unassigned</SelectItem>
                     {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               )} />
-            </div>
+            </Field>
 
             <div className="relative">
               <MultiAssigneePicker
@@ -204,39 +200,31 @@ export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, 
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Start Date</Label>
-                <Input aria-label="Start Date" {...register("startDate")} type="date" />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Due Date</Label>
-                <Input aria-label="Due Date" {...register("dueDate")} type="date" />
-              </div>
+              <Field label="Start Date">
+                <Input {...register("startDate")} type="date" />
+              </Field>
+              <Field label="Due Date">
+                <Input {...register("dueDate")} type="date" />
+              </Field>
             </div>
-            <div className="space-y-1.5">
-              <Label>Description</Label>
-              <Textarea aria-label="Description" {...register("description")} rows={2} placeholder="Task details..." />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Objective</Label>
-              <Textarea aria-label="Objective" {...register("objective")} rows={2} placeholder="Core goal or objective..." />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Requirements</Label>
-              <Textarea aria-label="Requirements" {...register("requirements")} rows={2} placeholder="Key requirements..." />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Deliverables</Label>
-              <Textarea aria-label="Deliverables" {...register("deliverables")} rows={2} placeholder="Expected deliverables..." />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Notes</Label>
-              <Textarea aria-label="Notes" {...register("notes")} rows={2} placeholder="Additional notes..." />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Assignment Note <span className="text-muted-foreground text-xs">(visible to assignee)</span></Label>
-              <Textarea aria-label="Assignment Note (visible to assignee)" {...register("assignmentNote")} rows={2} placeholder="Reminder or instruction for the assignee…" />
-            </div>
+            <Field label="Description">
+              <Textarea {...register("description")} rows={2} placeholder="Task details..." />
+            </Field>
+            <Field label="Objective">
+              <Textarea {...register("objective")} rows={2} placeholder="Core goal or objective..." />
+            </Field>
+            <Field label="Requirements">
+              <Textarea {...register("requirements")} rows={2} placeholder="Key requirements..." />
+            </Field>
+            <Field label="Deliverables">
+              <Textarea {...register("deliverables")} rows={2} placeholder="Expected deliverables..." />
+            </Field>
+            <Field label="Notes">
+              <Textarea {...register("notes")} rows={2} placeholder="Additional notes..." />
+            </Field>
+            <Field label={<>Assignment Note <span className="text-muted-foreground text-xs">(visible to assignee)</span></>}>
+              <Textarea {...register("assignmentNote")} rows={2} placeholder="Reminder or instruction for the assignee…" />
+            </Field>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
               <Button type="submit" disabled={isPending} className="font-semibold">Create Task</Button>

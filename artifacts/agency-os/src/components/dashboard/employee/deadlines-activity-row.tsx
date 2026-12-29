@@ -41,10 +41,10 @@ export function DeadlinesActivityRow({ deadlines, activity }: { deadlines: Deadl
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className={cn("text-xs font-bold", item.overdue ? "text-rose-600 dark:text-rose-400 animate-pulse" : "text-foreground")}>
+                    <p className={cn("text-xs font-bold", item.overdue ? "text-destructive" : "text-foreground")}>
                       {item.date ? format(new Date(item.date), "dd MMM") : "—"}
                     </p>
-                    {item.overdue && <p className="text-xs text-rose-400">Overdue</p>}
+                    {item.overdue && <p className="text-xs text-destructive">Overdue</p>}
                   </div>
                 </div>
               ))}

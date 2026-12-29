@@ -42,6 +42,11 @@
   --color-destructive: hsl(var(--destructive));
   --color-destructive-foreground: hsl(var(--destructive-foreground));
   --color-destructive-border: var(--destructive-border);
+  --color-destructive-solid: hsl(var(--destructive-solid));
+
+  --color-success: hsl(var(--success));
+  --color-warning: hsl(var(--warning));
+  --color-info: hsl(var(--info));
 
   --color-chart-1: hsl(var(--chart-1));
   --color-chart-2: hsl(var(--chart-2));
@@ -118,9 +123,16 @@
   --accent: 262 15% 93%;
   --accent-foreground: 262 20% 25%;
 
-  /* darkened so destructive text and white-on-destructive both pass 4.5:1 */
-  --destructive: 4 78% 44%;
+  /* Colours for text and for a light tint behind that text (bg-destructive/10 and so on). Each passes 4.5:1 on the
+     card and on its own tint: up to /20 in light mode, up to /25 in dark mode. For white text on red use
+     --destructive-solid: white on --destructive fails in dark mode (2.33:1).
+     tests/unit/theme-contrast.test.ts checks these numbers. */
+  --destructive: 4 78% 40%;
   --destructive-foreground: 0 0% 100%;
+  --destructive-solid: 4 78% 44%;
+  --success: 161 94% 21%;
+  --warning: 26 90% 31%;
+  --info: 221 75% 45%;
 
   --input: 262 10% 91%;
   --ring: 262 72% 54%;
@@ -214,13 +226,17 @@
   --secondary-foreground: 262 10% 88%;
 
   --muted: 262 18% 16%;
-  --muted-foreground: 262 10% 58%;
+  --muted-foreground: 262 10% 62%;
 
   --accent: 262 18% 18%;
   --accent-foreground: 262 10% 88%;
 
-  --destructive: 4 82% 62%;
+  --destructive: 4 82% 74%;
   --destructive-foreground: 0 0% 100%;
+  --destructive-solid: 4 78% 44%;
+  --success: 158 64% 55%;
+  --warning: 43 96% 60%;
+  --info: 213 94% 70%;
 
   --input: 262 15% 22%;
   --ring: 262 72% 65%;

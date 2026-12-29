@@ -128,7 +128,7 @@ export function MeetingDetailsDialog({
                       href={safeHttpUrl(shootDetails.referenceLink) ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-block text-blue-600 hover:underline break-all"
+                      className="inline-block text-blue-600 dark:text-blue-400 hover:underline break-all"
                     >
                       Open reference
                     </a>
@@ -152,7 +152,7 @@ export function MeetingDetailsDialog({
               {meeting.meetingLink && (
                 <div className="flex items-center justify-between p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Video className="h-4 w-4 text-blue-600 shrink-0" />
+                    <Video className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
                     <span className="font-medium truncate text-blue-700 dark:text-blue-300">
                       {meeting.meetingLink}
                     </span>

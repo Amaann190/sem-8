@@ -1,4 +1,5 @@
 import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,39 +32,43 @@ export function AssetsSection({ draft, setField, canManage, post }: Props) {
     </h3>
 
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <Label className="text-xs font-semibold flex items-center gap-1.5">
-          <Link2 className="h-3.5 w-3.5" /> Media File / Assets Link
-        </Label>
-        {gate.ok && <label className="cursor-pointer text-xs font-medium text-primary hover:underline flex items-center gap-1">
-          <UploadCloud className="h-3.5 w-3.5" />
-          {upload.isPending ? "Uploading…" : "Upload File"}
-          <input
-            type="file"
-            className="hidden"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              // Allow picking the same file again after a failed upload.
-              e.target.value = "";
-              if (!file || upload.isPending) return;
-              try {
-                const { url } = await upload.mutateAsync(file);
-                setField("assetsLink", url);
-                toast.success("File uploaded successfully");
-              } catch (err) {
-                toast.error(errorMessage(err, "Failed to upload file"));
-              }
-            }}
-          />
-        </label>}
-      </div>
+      <Field
+        className="space-y-2"
+        hint={!gate.ok
+          ? gate.reason
+          : post && editWithdrawsApproval(post)
+          ? "Changing the file, the caption or the client withdraws the approval and sends this post back to review."
+          : undefined}
+      >
+        <div className="flex items-center justify-between">
+          <Label className="text-xs font-semibold flex items-center gap-1.5">
+            <Link2 className="h-3.5 w-3.5" /> Media File / Assets Link
+          </Label>
+          {gate.ok && <label className="cursor-pointer text-xs font-medium text-primary hover:underline flex items-center gap-1">
+            <UploadCloud className="h-3.5 w-3.5" />
+            {upload.isPending ? "Uploading…" : "Upload File"}
+            <input
+              type="file"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                // Allow picking the same file again after a failed upload.
+                e.target.value = "";
+                if (!file || upload.isPending) return;
+                try {
+                  const { url } = await upload.mutateAsync(file);
+                  setField("assetsLink", url);
+                  toast.success("File uploaded successfully");
+                } catch (err) {
+                  toast.error(errorMessage(err, "Failed to upload file"));
+                }
+              }}
+            />
+          </label>}
+        </div>
 
-      <Input aria-label="Asset link" placeholder="https://drive.google.com/… or /api/uploads/…" value={draft.assetsLink} onChange={(e) => setField("assetsLink", e.target.value)} disabled={!gate.ok} />
-      {!gate.ok ? (
-        <p className="text-xs text-muted-foreground">{gate.reason}</p>
-      ) : post && editWithdrawsApproval(post) ? (
-        <p className="text-xs text-muted-foreground">Changing the file, the caption or the client withdraws the approval and sends this post back to review.</p>
-      ) : null}
+        <Input aria-label="Asset link" placeholder="https://drive.google.com/… or /api/uploads/…" value={draft.assetsLink} onChange={(e) => setField("assetsLink", e.target.value)} disabled={!gate.ok} />
+      </Field>
 
       {draft.assetsLink ? (
         <div className="flex items-center justify-between bg-muted/60 p-2.5 rounded-lg border border-border">
@@ -87,9 +92,8 @@ export function AssetsSection({ draft, setField, canManage, post }: Props) {
       )}
     </div>
 
-    <div className="space-y-1.5">
-      <Label className="text-xs font-semibold">Caption / Copy Notes</Label>
-      <Textarea aria-label="Caption / Copy Notes"
+    <Field label="Caption / Copy Notes" labelClassName="text-xs font-semibold">
+      <Textarea
         placeholder="Write your caption or content copy here…"
         rows={4}
         value={draft.caption}
@@ -97,7 +101,7 @@ export function AssetsSection({ draft, setField, canManage, post }: Props) {
         disabled={!canManage}
         className={cn(!canManage && "bg-muted/50 cursor-not-allowed")}
       />
-    </div>
+    </Field>
   </div>
   );
 }

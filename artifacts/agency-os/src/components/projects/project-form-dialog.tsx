@@ -3,7 +3,7 @@ import { useForm, Controller } from "react-hook-form";
 import type { ClientOption, Project, AssignableUser } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -107,26 +107,22 @@ export function ProjectFormDialog({
           <DialogTitle>{project ? "Edit Project" : "New Project"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit(submit)} className="space-y-4 mt-2">
-          <div className="space-y-1.5">
-            <Label>Project Name</Label>
-            <Input aria-label="Project Name"
+          <Field label="Project Name" error={errors.name?.message}>
+            <Input
               {...register("name", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })}
               placeholder="Website Redesign"
               data-testid="project-name"
-              aria-invalid={!!errors.name}
             />
-            {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
-          </div>
+          </Field>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Client</Label>
+            <Field label="Client">
               <Controller
                 control={control}
                 name="clientId"
                 render={({ field }) => (
                   <Select value={field.value || "none"} onValueChange={(val) => field.onChange(val === "none" ? "" : val)}>
-                    <SelectTrigger aria-label="Client"><SelectValue placeholder="Select client" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder="Select client" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">No client</SelectItem>
                       {clients.map((c) => (
@@ -136,16 +132,15 @@ export function ProjectFormDialog({
                   </Select>
                 )}
               />
-            </div>
+            </Field>
 
-            <div className="space-y-1.5">
-              <Label>Primary Assignee</Label>
+            <Field label="Primary Assignee">
               <Controller
                 control={control}
                 name="assignedTo"
                 render={({ field }) => (
                   <Select value={field.value || "none"} onValueChange={(val) => field.onChange(val === "none" ? "" : val)}>
-                    <SelectTrigger aria-label="Primary Assignee"><SelectValue placeholder="Assign employee" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder="Assign employee" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">Unassigned</SelectItem>
                       {users.map((u) => (
@@ -155,7 +150,7 @@ export function ProjectFormDialog({
                   </Select>
                 )}
               />
-            </div>
+            </Field>
           </div>
 
           <div className="relative">
@@ -169,11 +164,10 @@ export function ProjectFormDialog({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Status</Label>
+            <Field label="Status">
               <Controller control={control} name="status" render={({ field }) => (
                 <Select value={field.value ?? "NOT_STARTED"} onValueChange={field.onChange}>
-                  <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(STATUS_CONFIG).map(([k, v]) => (
                       <SelectItem key={k} value={k}>{v.label}</SelectItem>
@@ -181,12 +175,11 @@ export function ProjectFormDialog({
                   </SelectContent>
                 </Select>
               )} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Priority</Label>
+            </Field>
+            <Field label="Priority">
               <Controller control={control} name="priority" render={({ field }) => (
                 <Select value={field.value ?? "MEDIUM"} onValueChange={field.onChange}>
-                  <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="LOW">Low</SelectItem>
                     <SelectItem value="MEDIUM">Medium</SelectItem>
@@ -195,35 +188,29 @@ export function ProjectFormDialog({
                   </SelectContent>
                 </Select>
               )} />
-            </div>
+            </Field>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Start Date</Label>
-              <Input aria-label="Start Date" {...register("startDate", { deps: ["dueDate"] })} type="date" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Due Date</Label>
-              <Input aria-label="Due Date"
+            <Field label="Start Date">
+              <Input {...register("startDate", { deps: ["dueDate"] })} type="date" />
+            </Field>
+            <Field label="Due Date" error={errors.dueDate?.message}>
+              <Input
                 {...register("dueDate", { validate: (v) => validateProjectDates(getValues("startDate"), v) ?? true })}
                 type="date"
-                aria-invalid={!!errors.dueDate}
                 data-testid="project-due-date"
               />
-              {errors.dueDate && <p className="text-xs text-destructive">{errors.dueDate.message}</p>}
-            </div>
+            </Field>
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Assignment Description / Notes for Employee</Label>
-            <Textarea aria-label="Assignment Description / Notes for Employee" {...register("assignmentDescription")} rows={2} placeholder="Scope, requirements, or special instructions for the assigned employee..." />
-          </div>
+          <Field label="Assignment Description / Notes for Employee">
+            <Textarea {...register("assignmentDescription")} rows={2} placeholder="Scope, requirements, or special instructions for the assigned employee..." />
+          </Field>
 
-          <div className="space-y-1.5">
-            <Label>General Description</Label>
-            <Textarea aria-label="General Description" {...register("description")} rows={2} placeholder="General project overview..." />
-          </div>
+          <Field label="General Description">
+            <Textarea {...register("description")} rows={2} placeholder="General project overview..." />
+          </Field>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

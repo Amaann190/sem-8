@@ -207,16 +207,16 @@ export function OvertimePanel({
                         {st === "PENDING" && !own ? (
                           <div className="flex justify-end gap-1.5">
                             <Button
-                              size="sm" variant="outline"
-                              className="h-7 gap-1 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                              size="sm" variant="success"
+                              className="h-7 gap-1 text-xs border-success/40"
                               disabled={review.isPending}
                               onClick={() => review.mutate({ id: r.id, decision: "approve" })}
                             >
                               <Check className="h-3.5 w-3.5" /> Approve
                             </Button>
                             <Button
-                              size="sm" variant="outline"
-                              className="h-7 gap-1 text-xs border-rose-300 text-rose-700 hover:bg-rose-50"
+                              size="sm" variant="danger-ghost"
+                              className="h-7 gap-1 text-xs border-destructive/40"
                               disabled={review.isPending}
                               onClick={() => reject(r)}
                             >

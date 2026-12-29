@@ -1,7 +1,7 @@
 import { Controller, type Control, type FieldErrors, type UseFormRegister, type UseFormSetValue } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { WriteWithAI } from "@/components/common/WriteWithAI";
 import { Phone } from "lucide-react";
@@ -45,94 +45,78 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
         />
       )}
 
-      <div className="space-y-1.5">
-        <Label>Lead Title</Label>
-        <Input aria-label="Lead Title"
+      <Field label="Lead Title" error={errors.title?.message}>
+        <Input
           {...register("title", { validate: (v) => v.trim().length > 0 || "Title is required" })}
           placeholder="Social Media Management"
-          aria-invalid={!!errors.title}
         />
-        {errors.title && <p className="text-xs text-destructive">{errors.title.message}</p>}
+      </Field>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field label="Company Name">
+          <Input {...register("companyName")} placeholder="Acme Inc" />
+        </Field>
+        <Field label="Contact Name">
+          <Input {...register("contactName")} placeholder="Jane Doe" />
+        </Field>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label>Company Name</Label>
-          <Input aria-label="Company Name" {...register("companyName")} placeholder="Acme Inc" />
-        </div>
-        <div className="space-y-1.5">
-          <Label>Contact Name</Label>
-          <Input aria-label="Contact Name" {...register("contactName")} placeholder="Jane Doe" />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label>Value (₹)</Label>
-          <Input aria-label="Value (₹)"
+        <Field label="Value (₹)" error={errors.value?.message}>
+          <Input
             {...register("value", { validate: (v) => validateLeadValue(v) ?? true })}
             type="number" min={0} step="any" placeholder="50000"
-            aria-invalid={!!errors.value}
           />
-          {errors.value && <p className="text-xs text-destructive">{errors.value.message}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label>Stage</Label>
+        </Field>
+        <Field label="Stage">
           <Controller control={control} name="stage" render={({ field }) => (
             <Select value={field.value || "LEAD"} onValueChange={(v) => field.onChange(v ?? "LEAD")} disabled={stageLocked}>
-              <SelectTrigger aria-label="Stage"><SelectValue /></SelectTrigger>
+              <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {STAGES.map((s) => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}
               </SelectContent>
             </Select>
           )} />
-        </div>
+        </Field>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label>Email</Label>
-          <Input aria-label="Email"
+        <Field label="Email" error={errors.email?.message}>
+          <Input
             {...register("email", {
               validate: (v) => !v.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) || "Enter a valid email",
             })}
-            type="email" placeholder="lead@company.com" aria-invalid={!!errors.email}
+            type="email" placeholder="lead@company.com"
           />
-          {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label>Phone Number</Label>
-          <Input aria-label="Phone Number" {...register("phone")} type="tel" placeholder="+91 98765 43210" />
-        </div>
+        </Field>
+        <Field label="Phone Number">
+          <Input {...register("phone")} type="tel" placeholder="+91 98765 43210" />
+        </Field>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label>Expected Close Date</Label>
-          <Input aria-label="Expected Close Date" {...register("expectedCloseDate")} type="date" />
-        </div>
+        <Field label="Expected Close Date">
+          <Input {...register("expectedCloseDate")} type="date" />
+        </Field>
       </div>
 
       {/* Next Call Scheduling */}
-      <div className="space-y-1.5 p-3 rounded-lg bg-blue-50/50 border border-blue-100">
-        <Label className="flex items-center gap-2 text-blue-700 font-semibold">
-          <Phone className="h-3.5 w-3.5" />
-          Schedule Next Call
-        </Label>
-        <Input aria-label="Schedule Next Call"
+      <Field
+        label={<><Phone className="h-3.5 w-3.5" /> Schedule Next Call</>}
+        labelClassName="text-info font-semibold"
+        hint="On that day, this lead will appear in the Sales Tasks tab with a reminder."
+        className="p-3 rounded-lg bg-info/5 border border-info/20"
+      >
+        <Input
           {...register("nextCallDate")}
           type="date"
-          className="border-blue-200 focus-visible:ring-blue-300"
+          className="border-info/30 focus-visible:ring-info/50"
           min={todayIST()}
         />
-        <p className="text-xs text-blue-500/80">
-          On that day, this lead will appear in the Sales Tasks tab with a reminder.
-        </p>
-      </div>
+      </Field>
 
-      <div className="space-y-1.5">
-        <Label>Description / Research Notes</Label>
-        <Textarea aria-label="Description / Research Notes"
+      <Field label="Description / Research Notes">
+        <Textarea
           {...register("description")}
           rows={6}
           placeholder={`• Company Location: Mumbai, Maharashtra
@@ -144,17 +128,16 @@ export function LeadFormFields({ register, control, setValue, errors, isEdit = f
 • Competitors: XYZ Agency`}
           className="text-xs resize-y w-full whitespace-pre-wrap font-mono sm:font-sans"
         />
-      </div>
+      </Field>
 
-      <div className="space-y-1.5">
-        <Label>Internal Notes</Label>
-        <Textarea aria-label="Internal Notes"
+      <Field label="Internal Notes">
+        <Textarea
           {...register("notes")}
           rows={3}
           placeholder="Follow-up after demo, waiting for budget approval…"
           className="text-xs resize-y"
         />
-      </div>
+      </Field>
     </div>
   );
 }

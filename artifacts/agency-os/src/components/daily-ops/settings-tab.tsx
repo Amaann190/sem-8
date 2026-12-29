@@ -75,9 +75,9 @@ export function DailyOpsSettingsTab({
           </div>
 
           <div className="pt-3 border-t space-y-2">
-            <label className="text-xs font-medium block">Test @AgencyBot Delivery (Enter your Telegram Chat ID)</label>
+            <label htmlFor="daily-ops-test-chat" className="text-xs font-medium block">Test @AgencyBot Delivery (Enter your Telegram Chat ID)</label>
             <div className="flex gap-2">
-              <input aria-label="Telegram chat ID"
+              <input id="daily-ops-test-chat" aria-label="Telegram chat ID"
                 type="text"
                 placeholder="e.g. 123456789"
                 value={testChatId}

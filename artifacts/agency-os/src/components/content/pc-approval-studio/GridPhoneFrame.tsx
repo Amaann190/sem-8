@@ -63,7 +63,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                   ? activePost.clientName.toLowerCase().replace(/[^a-z0-9]/g, "_")
                   : "client_official"}
               </span>
-              <Badge className="h-3.5 px-1 text-xs bg-blue-500 hover:bg-blue-600 text-white border-0 font-bold">
+              <Badge className="h-3.5 px-1 text-xs bg-blue-600 hover:bg-blue-700 text-white border-0 font-bold">
                 ✓
               </Badge>
               <ChevronDown className="h-3 w-3 text-neutral-400" />
@@ -239,7 +239,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                         e.stopPropagation();
                         actions.pickTileUpload(p.id);
                       }}
-                      className="text-[8px] text-primary hover:text-white font-medium flex items-center gap-0.5 hover:underline"
+                      className="text-[8px] text-violet-300 hover:text-white font-medium flex items-center gap-0.5 hover:underline"
                     >
                       <Upload className="h-2 w-2" /> Cut
                     </button>
@@ -311,7 +311,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                 {/* Hover Overlay with Instagram Engagement Simulation */}
                 <div className="absolute inset-0 bg-black/80 backdrop-blur-xs opacity-0 group-hover:opacity-100 focus-within:opacity-100 focus-visible:opacity-100 flex flex-col justify-between p-2 text-white transition-opacity z-10">
                   <div className="flex items-center justify-between text-[8px] font-bold">
-                    <span className="uppercase text-primary">{p.format || "POST"}</span>
+                    <span className="uppercase text-violet-300">{p.format || "POST"}</span>
                     
                   </div>
 
@@ -340,7 +340,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
                           e.stopPropagation();
                           actions.pickTileUpload(p.id);
                         }}
-                        className="h-5 text-[8.5px] px-1.5 py-0 gap-0.5 bg-primary/20 hover:bg-primary/30 text-primary border-primary/30"
+                        className="h-5 text-[8.5px] px-1.5 py-0 gap-0.5 bg-primary/15 hover:bg-primary/15 text-violet-300 hover:text-white border-primary/30"
                       >
                         <Upload className="h-2 w-2" /> Cut
                       </Button>
@@ -355,10 +355,10 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
           {Array.from({ length: Math.max(0, 9 - displayedGridSlice.length) }).map((_, padIdx) => (
             <div
               key={`empty-${padIdx}`}
-              className="relative aspect-square bg-neutral-900/40 border border-neutral-800/40 flex flex-col items-center justify-center text-neutral-600 gap-1"
+              className="relative aspect-square bg-neutral-900/40 border border-neutral-800/40 flex flex-col items-center justify-center text-neutral-400 gap-1"
             >
               <Plus className="h-4 w-4 opacity-30" />
-              <span className="text-xs font-mono opacity-30">Slot #{displayedGridSlice.length + padIdx + 1}</span>
+              <span className="text-xs font-mono">Slot #{displayedGridSlice.length + padIdx + 1}</span>
             </div>
           ))}
         </div>

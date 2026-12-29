@@ -7,6 +7,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { Field } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -115,13 +116,14 @@ export function TaskEditDialog({
             }}
             className="space-y-4 mt-2"
           >
-            <div className="space-y-1.5">
-              <Label>Title *</Label>
-              <Input aria-label="Title" name="title" defaultValue={task?.title || ""} required />
-            </div>
+            <Field label="Title" required>
+              <Input name="title" defaultValue={task?.title || ""} required />
+            </Field>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Status</Label>
+              <Field
+                label="Status"
+                hint={restrictDone && 'Completed tasks require manager approval. Select "Send for Review" when finished.'}
+              >
                 <Select
                   value={status}
                   onValueChange={(val: string) => {
@@ -133,7 +135,7 @@ export function TaskEditDialog({
                     }
                   }}
                 >
-                  <SelectTrigger aria-label="Project"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {COLUMNS.filter((c) => !restrictDone || c.key !== "DONE" || baseDone).map((c) => (
                       <SelectItem key={c.key} value={c.key}>
@@ -142,16 +144,10 @@ export function TaskEditDialog({
                     ))}
                   </SelectContent>
                 </Select>
-                {restrictDone && (
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Completed tasks require manager approval. Select "Send for Review" when finished.
-                  </p>
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <Label>Priority</Label>
+              </Field>
+              <Field label="Priority">
                 <Select value={priority} onValueChange={setPriority}>
-                  <SelectTrigger aria-label="Priority"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="LOW">Low</SelectItem>
                     <SelectItem value="MEDIUM">Medium</SelectItem>
@@ -159,13 +155,12 @@ export function TaskEditDialog({
                     <SelectItem value="URGENT">Urgent</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
 
             {/* Project & Subproject */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Project</Label>
+              <Field label="Project">
                 <Select
                   value={projectId}
                   onValueChange={(val: string) => {
@@ -173,15 +168,15 @@ export function TaskEditDialog({
                     setSubprojectId("none");
                   }}
                 >
-                  <SelectTrigger aria-label="Project"><SelectValue placeholder="Select project" /></SelectTrigger>
+                  <SelectTrigger><SelectValue placeholder="Select project" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No project</SelectItem>
                     {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
 
-              <div className="space-y-1.5">
+              <Field>
                 <div className="flex items-center justify-between">
                   <Label>Subproject (Module)</Label>
                   {hasProject && (
@@ -195,7 +190,7 @@ export function TaskEditDialog({
                   )}
                 </div>
                 <Select value={subprojectId} onValueChange={setSubprojectId} disabled={!hasProject}>
-                  <SelectTrigger aria-label="Subproject">
+                  <SelectTrigger>
                     <SelectValue placeholder={hasProject ? "Select subproject" : "Select project first"} />
                   </SelectTrigger>
                   <SelectContent>
@@ -205,7 +200,7 @@ export function TaskEditDialog({
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
 
             {/* Hidden fields: the selects above are not native inputs, so the form reads these. */}
@@ -216,10 +211,9 @@ export function TaskEditDialog({
             <input type="hidden" name="assigneeId" value={assigneeId} />
             <input type="hidden" name="coAssignees" value={JSON.stringify(coAssignees)} />
 
-            <div className="space-y-1.5">
-              <Label>Primary Assignee</Label>
+            <Field label="Primary Assignee">
               <Select value={assigneeId} onValueChange={setAssigneeId}>
-                <SelectTrigger aria-label="Primary Assignee"><SelectValue placeholder="Assign to" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Assign to" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="unassigned">Unassigned</SelectItem>
                   {/* a deactivated current assignee stays visible so the select is not blank */}
@@ -229,7 +223,7 @@ export function TaskEditDialog({
                   {users.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
 
             <div className="relative">
               <MultiAssigneePicker
@@ -241,27 +235,22 @@ export function TaskEditDialog({
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Start Date</Label>
-                <Input aria-label="Start Date" name="startDate" type="date" defaultValue={dayInputValue(task?.startDate)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Due Date</Label>
-                <Input aria-label="Due Date" name="dueDate" type="date" defaultValue={dayInputValue(task?.dueDate)} />
-              </div>
+              <Field label="Start Date">
+                <Input name="startDate" type="date" defaultValue={dayInputValue(task?.startDate)} />
+              </Field>
+              <Field label="Due Date">
+                <Input name="dueDate" type="date" defaultValue={dayInputValue(task?.dueDate)} />
+              </Field>
             </div>
-            <div className="space-y-1.5">
-              <Label>Description</Label>
-              <Textarea aria-label="Description" name="description" rows={2} defaultValue={task?.description || ""} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Objective</Label>
-              <Textarea aria-label="Objective" name="objective" rows={2} defaultValue={task?.objective || ""} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Requirements</Label>
-              <Textarea aria-label="Requirements" name="requirements" rows={2} defaultValue={task?.requirements || ""} />
-            </div>
+            <Field label="Description">
+              <Textarea name="description" rows={2} defaultValue={task?.description || ""} />
+            </Field>
+            <Field label="Objective">
+              <Textarea name="objective" rows={2} defaultValue={task?.objective || ""} />
+            </Field>
+            <Field label="Requirements">
+              <Textarea name="requirements" rows={2} defaultValue={task?.requirements || ""} />
+            </Field>
 
             {/* Work & Design Deliverables Upload Section */}
             <TaskDeliverablesUploader
@@ -272,24 +261,21 @@ export function TaskEditDialog({
               onAttachmentsChange={onAttachmentsChanged}
             />
 
-            <div className="space-y-1.5">
-              <Label>Deliverables (Notes or External Link)</Label>
-              <Textarea aria-label="Deliverables (Notes or External Link)"
+            <Field label="Deliverables (Notes or External Link)">
+              <Textarea
                 name="deliverables"
                 rows={2}
                 value={deliverables}
                 onChange={(e) => setDeliverables(e.target.value)}
                 placeholder="Link or details of expected deliverables..."
               />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Notes</Label>
-              <Textarea aria-label="Notes" name="notes" rows={2} defaultValue={task?.notes || ""} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Assignment Note <span className="text-muted-foreground text-xs">(reminder for assignee)</span></Label>
-              <Textarea aria-label="Assignment Note (reminder for assignee)" name="assignmentNote" rows={2} defaultValue={task?.assignmentNote || ""} placeholder="Instruction or reminder for the assignee…" />
-            </div>
+            </Field>
+            <Field label="Notes">
+              <Textarea name="notes" rows={2} defaultValue={task?.notes || ""} />
+            </Field>
+            <Field label={<>Assignment Note <span className="text-muted-foreground text-xs">(reminder for assignee)</span></>}>
+              <Textarea name="assignmentNote" rows={2} defaultValue={task?.assignmentNote || ""} placeholder="Instruction or reminder for the assignee…" />
+            </Field>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
               <Button type="submit" disabled={isPending} className="font-semibold">{text.submit}</Button>

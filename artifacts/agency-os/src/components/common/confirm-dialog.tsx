@@ -9,6 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
@@ -103,22 +104,21 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             ) : null}
           </AlertDialogHeader>
           {shown?.withInput ? (
-            <div className="space-y-1.5">
-              {shown.inputLabel ? <label className="text-sm font-medium">{shown.inputLabel}</label> : null}
-              <Textarea aria-label={shown.inputLabel || "Details"}
+            <Field label={shown.inputLabel}>
+              <Textarea aria-label={shown.inputLabel ? undefined : "Details"}
                 autoFocus
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder={shown.inputPlaceholder}
                 rows={3}
               />
-            </div>
+            </Field>
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel>{shown?.cancelLabel ?? "Cancel"}</AlertDialogCancel>
             <AlertDialogAction
               disabled={blocked}
-              className={cn(destructive && "bg-destructive text-white hover:bg-destructive/90")}
+              className={cn(destructive && "bg-destructive-solid text-white hover:bg-destructive-solid/90")}
               onClick={(e) => {
                 e.preventDefault();
                 if (!blocked) settle(true);

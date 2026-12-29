@@ -136,7 +136,7 @@ export function AdminTeamMemberCard({ member, today, expanded, onToggle, onEditT
                       <Badge variant="outline" className="text-xs px-1 py-0">{t.status}</Badge>
                       <Badge variant="secondary" className="text-xs px-1 py-0">{t.priority}</Badge>
                       {dueToday && (
-                        <span className="text-xs text-amber-800 font-bold bg-amber-100 dark:bg-amber-950/40 px-1 rounded">
+                        <span className="text-xs text-warning font-bold bg-warning/10 dark:bg-warning/15 px-1 rounded">
                           Due Today
                         </span>
                       )}

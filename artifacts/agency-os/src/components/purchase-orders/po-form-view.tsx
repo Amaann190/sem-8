@@ -5,7 +5,7 @@ import type { Client, PurchaseOrder, PurchaseOrderInput } from "@workspace/api-c
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { WriteWithAI } from "@/components/common/WriteWithAI";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -143,15 +143,13 @@ export function PoFormView({
           }}
         />
         <Card><CardContent className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="space-y-1.5">
-            <Label>PO Number</Label>
-            <Input aria-label="PO Number" {...register("number")} placeholder="Auto-generated" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Status</Label>
+          <Field label="PO Number">
+            <Input {...register("number")} placeholder="Auto-generated" />
+          </Field>
+          <Field label="Status" hint="Received is set by logging the vendor receipt.">
             <Controller control={control} name="status" render={({ field }) => (
               <Select value={field.value ?? "DRAFT"} onValueChange={field.onChange}>
-                <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {statusOptions(editStatus).map((k) => (
                     <SelectItem key={k} value={k} disabled={k !== field.value && (k === "RECEIVED" || k === "PARTIALLY_RECEIVED")}>{STATUS_CONFIG[k]?.label ?? k}</SelectItem>
@@ -159,23 +157,19 @@ export function PoFormView({
                 </SelectContent>
               </Select>
             )} />
-            <p className="text-xs text-muted-foreground">Received is set by logging the vendor receipt.</p>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Order Date</Label>
-            <Input aria-label="Order Date" {...register("orderDate")} type="date" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Delivery Date</Label>
-            <Input aria-label="Delivery Date" {...register("deliveryDate")} type="date" />
-          </div>
+          </Field>
+          <Field label="Order Date">
+            <Input {...register("orderDate")} type="date" />
+          </Field>
+          <Field label="Delivery Date">
+            <Input {...register("deliveryDate")} type="date" />
+          </Field>
         </CardContent></Card>
 
         <Card><CardContent className="p-5 space-y-4">
           <p className="text-sm font-semibold text-foreground">Vendor / Client</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>Client / Vendor</Label>
+            <Field label="Client / Vendor">
               <Select
                 value={watchedVendorId ? `v:${watchedVendorId}` : watchedClientId ? `c:${watchedClientId}` : ""}
                 onValueChange={(value: string) => {
@@ -186,7 +180,7 @@ export function PoFormView({
                   setValue("vendorGstin", (kind === "v" ? vendors.find((v) => v.id === id) : clients.find((c) => c.id === id))?.gstin ?? "");
                 }}
               >
-                <SelectTrigger aria-label="Client / Vendor"><SelectValue placeholder="Select client or vendor" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Select client or vendor" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">No client or vendor</SelectItem>
                   {vendors.map((v) => (
@@ -197,22 +191,19 @@ export function PoFormView({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
             <div className="space-y-1.5">
-              <Label>Company GSTIN (from Settings &gt; Company)</Label>
+              <p className="text-sm leading-none font-medium">Company GSTIN (from Settings &gt; Company)</p>
               <div className="h-9 rounded-md border border-input bg-muted/40 px-3 flex items-center text-sm font-mono">
                 {company.gstin || <span className="text-destructive font-sans text-xs font-semibold">{COMPANY_GSTIN_WARNING}</span>}
               </div>
             </div>
-            <div className="space-y-1.5">
-              <Label>Vendor GSTIN</Label>
-              <Input aria-label="Vendor GSTIN" {...register("vendorGstin")} placeholder="Vendor GSTIN" className="font-mono" aria-invalid={gstinInvalid} />
-              {gstinInvalid && <p className="text-xs text-destructive">Enter a valid 15-character GSTIN, or leave it empty.</p>}
-            </div>
-            <div className="space-y-1.5">
-              <Label>Billing Address</Label>
-              <Input aria-label="Billing Address" {...register("billingAddress")} placeholder="Billing address" />
-            </div>
+            <Field label="Vendor GSTIN" error={gstinInvalid ? "Enter a valid 15-character GSTIN, or leave it empty." : undefined}>
+              <Input {...register("vendorGstin")} placeholder="Vendor GSTIN" className="font-mono" />
+            </Field>
+            <Field label="Billing Address">
+              <Input {...register("billingAddress")} placeholder="Billing address" />
+            </Field>
           </div>
         </CardContent></Card>
 
@@ -264,14 +255,12 @@ export function PoFormView({
         </CardContent></Card>
 
         <Card><CardContent className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <Label>Notes</Label>
-            <Textarea aria-label="Notes" {...register("notes")} rows={3} placeholder="Additional notes..." />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Terms & Conditions</Label>
-            <Textarea aria-label="Terms & Conditions" {...register("termsAndConditions")} rows={3} placeholder="Terms and conditions..." />
-          </div>
+          <Field label="Notes">
+            <Textarea {...register("notes")} rows={3} placeholder="Additional notes..." />
+          </Field>
+          <Field label="Terms & Conditions">
+            <Textarea {...register("termsAndConditions")} rows={3} placeholder="Terms and conditions..." />
+          </Field>
         </CardContent></Card>
 
         <div className="flex gap-3 justify-end pb-6">

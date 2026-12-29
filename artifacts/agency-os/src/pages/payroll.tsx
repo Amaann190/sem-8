@@ -275,8 +275,8 @@ export default function PayrollPage() {
                   <TableCell className="text-center">{days(emp.halfDays)}</TableCell>
                   <TableCell className="text-center">{days(emp.paidLeaveDays)}</TableCell>
                   <TableCell className="text-center">{days(emp.unpaidLeaveDays)}</TableCell>
-                  <TableCell className="text-center font-semibold text-red-600">{days(emp.lopDays)}</TableCell>
-                  <TableCell className="text-right text-red-600 font-medium">
+                  <TableCell className="text-center font-semibold text-destructive">{days(emp.lopDays)}</TableCell>
+                  <TableCell className="text-right text-destructive font-medium">
                     {num(emp.lopAmount) > 0 ? `-${formatINR(num(emp.lopAmount))}` : formatINR(0)}
                   </TableCell>
                   <TableCell className="text-right">
@@ -296,7 +296,7 @@ export default function PayrollPage() {
                     {emp.bankAccountNo && emp.bankAccountNo !== "Not provided" ? (
                       <div>
                         <span>A/C: {emp.bankAccountNo}</span>
-                        <span className="block text-xs opacity-75">IFSC: {emp.bankIfsc || "-"}</span>
+                        <span className="block text-xs">IFSC: {emp.bankIfsc || "-"}</span>
                       </div>
                     ) : (
                       <span className="italic opacity-60">Not configured</span>
@@ -338,7 +338,7 @@ export default function PayrollPage() {
                 <TableCell>Total</TableCell>
                 <TableCell className="text-right">{formatINR(sum((e) => num(e.monthlySalary ?? e.baseSalary)))}</TableCell>
                 <TableCell colSpan={6} />
-                <TableCell className="text-right text-red-600">-{formatINR(sum((e) => num(e.lopAmount)))}</TableCell>
+                <TableCell className="text-right text-destructive">-{formatINR(sum((e) => num(e.lopAmount)))}</TableCell>
                 <TableCell className="text-right">{hrs(sum((e) => num(e.overtimeHours)))}</TableCell>
                 <TableCell className="text-right text-emerald-700 dark:text-emerald-400">+{formatINR(sum((e) => num(e.overtimePay)))}</TableCell>
                 <TableCell className="text-right">{formatINR(sum((e) => num(e.gross)))}</TableCell>
@@ -475,7 +475,7 @@ export default function PayrollPage() {
                 {monthIsValid ? monthLabel(selectedMonth) : "-"} ({summary?.workingDaysInMonth ?? "-"} working of {totalDaysInMonth} days)
               </p>
             </div>
-            <div className="h-10 w-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-600">
+            <div className="h-10 w-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-600 dark:text-blue-400">
               <Calendar className="h-5 w-5" />
             </div>
           </CardContent>

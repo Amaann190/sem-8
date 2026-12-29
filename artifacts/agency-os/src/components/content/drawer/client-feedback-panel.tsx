@@ -113,7 +113,7 @@ export function ClientFeedbackPanel({
           {canManage && <Button
             size="sm"
             variant="outline"
-            className="border-red-300 text-red-700 hover:bg-red-100 dark:border-red-800 dark:text-red-300 font-semibold text-xs gap-1.5 shrink-0"
+            className="border-red-300 text-red-700 hover:bg-red-100 dark:hover:bg-red-950/40 dark:border-red-800 dark:text-red-300 font-semibold text-xs gap-1.5 shrink-0"
             onClick={() => {
               setField("needsRevision", true);
               setField("status", "SCRIPTING");
@@ -159,7 +159,7 @@ export function ClientFeedbackPanel({
             </div>
           </div>
 
-          <Badge variant="outline" className="text-xs border-amber-400 text-amber-900 dark:text-amber-200 bg-amber-100/50 shrink-0 font-medium">
+          <Badge variant="outline" className="text-xs border-amber-400 text-amber-900 dark:text-amber-200 bg-amber-100/50 dark:bg-amber-900/40 shrink-0 font-medium">
             {revision?.category || "Revision"}
           </Badge>
         </div>
@@ -232,7 +232,7 @@ export function ClientFeedbackPanel({
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <Badge variant="outline" className="border-blue-300 text-blue-700 dark:text-blue-300 bg-blue-100/50 shrink-0 text-xs">
+        <Badge variant="outline" className="border-blue-300 text-blue-700 dark:text-blue-300 bg-blue-100/50 dark:bg-blue-900/40 shrink-0 text-xs">
           {getStatusConfig(draft.status).label.toUpperCase()}
         </Badge>
         {canManage && activePost.status === "IN_REVIEW" && (

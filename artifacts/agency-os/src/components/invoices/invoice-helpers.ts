@@ -7,7 +7,7 @@ export const STATUS_CONFIG: Record<string, { label: string; variant: "default" |
   DRAFT: { label: "Draft", variant: "secondary", className: "" },
   SENT: { label: "Sent", variant: "outline", className: "border-blue-300 text-blue-700 dark:border-blue-700 dark:text-blue-300" },
   VIEWED: { label: "Viewed", variant: "outline", className: "border-indigo-300 text-indigo-700 dark:border-indigo-700 dark:text-indigo-300" },
-  PAID: { label: "Paid", variant: "default", className: "bg-emerald-600 border-emerald-600" },
+  PAID: { label: "Paid", variant: "default", className: "bg-emerald-700 border-emerald-700 text-white" },
   OVERDUE: { label: "Overdue", variant: "destructive", className: "" },
   CANCELLED: { label: "Cancelled", variant: "outline", className: "border-rose-300 bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300" },
 };

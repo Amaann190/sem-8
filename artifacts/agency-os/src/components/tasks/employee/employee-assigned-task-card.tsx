@@ -159,11 +159,11 @@ export function EmployeeAssignedTaskCard({ task, today, busy, onStatusChange, on
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                className="h-8 text-xs gap-1 border-blue-500/40 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/20 font-semibold"
+                className="h-8 text-xs gap-1 border-info/40 text-info hover:bg-info/10 hover:text-info dark:hover:bg-info/15 font-semibold"
                 onClick={() => onStatusChange(task.id, "IN_PROGRESS")}
                 title="Start working on this task"
               >
-                <Play className="h-3 w-3 fill-current text-blue-600" /> Start
+                <Play className="h-3 w-3 fill-current" /> Start
               </Button>
             )}
             {task.status === "IN_PROGRESS" && (

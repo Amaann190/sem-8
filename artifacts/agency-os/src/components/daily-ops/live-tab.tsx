@@ -13,10 +13,10 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             {[
               { label: "Completed Today", value: agency.completedToday ?? 0, tone: "text-emerald-700 dark:text-emerald-400" },
-              { label: "In Progress", value: agency.inProgress ?? 0, tone: "text-blue-600" },
-              { label: "Overdue at Cutoff", value: agency.overdueAtCutoff ?? 0, tone: "text-red-600" },
+              { label: "In Progress", value: agency.inProgress ?? 0, tone: "text-info" },
+              { label: "Overdue at Cutoff", value: agency.overdueAtCutoff ?? 0, tone: "text-destructive" },
               { label: "Blocked", value: agency.blocked ?? 0, tone: "text-amber-700 dark:text-amber-400" },
-              { label: "Missing Owner", value: agency.missingOwner ?? 0, tone: "text-purple-600" },
+              { label: "Missing Owner", value: agency.missingOwner ?? 0, tone: "text-purple-600 dark:text-purple-400" },
             ].map((k) => (
               <div key={k.label} className="bg-card p-4 rounded-xl border">
                 <div className="text-xs text-muted-foreground">{k.label}</div>
@@ -63,7 +63,7 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
                       <td className="p-3 text-right font-semibold text-emerald-700 dark:text-emerald-400">{e.completedByEmployeeToday}</td>
                       <td className="p-3 text-right">{e.inProgress}</td>
                       <td className="p-3 text-right">{e.pending}</td>
-                      <td className="p-3 text-right text-red-600 font-medium">{e.overdue}</td>
+                      <td className="p-3 text-right text-destructive font-medium">{e.overdue}</td>
                       <td className="p-3 text-right text-amber-700 dark:text-amber-400 font-medium">{e.blocked}</td>
                       <td className="p-3 text-right">{e.awaitingApproval}</td>
                     </tr>
@@ -76,7 +76,7 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
           {/* Overdue & Missing Owner drilldown */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-card rounded-xl border p-4 space-y-2">
-              <h3 className="font-semibold text-sm flex items-center gap-1.5 text-red-600">
+              <h3 className="font-semibold text-sm flex items-center gap-1.5 text-destructive">
                 <Clock className="h-4 w-4" /> Overdue Tasks at Cutoff
               </h3>
               {(agency.overdueTaskItems || []).length === 0 ? (
@@ -95,7 +95,7 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
               )}
             </div>
             <div className="bg-card rounded-xl border p-4 space-y-2">
-              <h3 className="font-semibold text-sm flex items-center gap-1.5 text-purple-600">
+              <h3 className="font-semibold text-sm flex items-center gap-1.5 text-purple-600 dark:text-purple-400">
                 <ShieldAlert className="h-4 w-4" /> Missing Task Owners
               </h3>
               {(agency.unassignedTaskItems || []).length === 0 ? (
@@ -140,7 +140,7 @@ export function DailyOpsLiveTab({ liveData, loading }: { liveData?: LiveData | n
                       <td className="p-3 text-right">{c.activeProjects}</td>
                       <td className="p-3 text-right text-emerald-700 dark:text-emerald-400 font-semibold">{c.completedToday}</td>
                       <td className="p-3 text-right">{c.remainingTasks}</td>
-                      <td className="p-3 text-right text-red-600">{c.overdueDeliverables}</td>
+                      <td className="p-3 text-right text-destructive">{c.overdueDeliverables}</td>
                       <td className="p-3 text-right">{c.pendingApprovals}</td>
                       <td className="p-3 text-right">
                         {c.contentPublished}/{c.contentTotal}

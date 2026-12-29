@@ -81,7 +81,7 @@ export function PipelineAndHealthSection({ stats, navigate }: { stats: AdminStat
             <div className="flex flex-col items-center justify-center h-56 text-muted-foreground">
               <FolderOpen className="h-10 w-10 mb-2 opacity-30 text-primary" />
               <p className="text-sm font-medium">No active projects</p>
-              <p className="text-xs opacity-75 mt-0.5">Create a project to monitor delivery health</p>
+              <p className="text-xs mt-0.5">Create a project to monitor delivery health</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-center">

@@ -3,7 +3,7 @@ import type { Client, ClientUpdate } from "@workspace/api-client-react";
 import { Loader2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -180,19 +180,15 @@ export function EditClientDialog({
 
   const stateCode = stateCodeFromName(form.state);
   const textField = (key: keyof FormState, label: string, placeholder = "", type = "text") => (
-    <div className="space-y-1.5">
-      <Label htmlFor={`edit-${key}`}>{label}</Label>
+    <Field id={`edit-${key}`} label={label} error={errors[key]}>
       <Input
-        id={`edit-${key}`}
         type={type}
         value={form[key]}
         onChange={(e) => set(key, e.target.value)}
         placeholder={placeholder}
-        aria-invalid={!!errors[key]}
         {...(type === "number" ? { min: 0 } : {})}
       />
-      {errors[key] && <p className="text-xs text-destructive">{errors[key]}</p>}
-    </div>
+    </Field>
   );
 
   return (
@@ -204,95 +200,74 @@ export function EditClientDialog({
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-company-name">Company Name *</Label>
+          <Field id="edit-company-name" label="Company Name" error={errors.companyName} required>
             <Input
-              id="edit-company-name"
               value={form.companyName}
               onChange={(e) => set("companyName", e.target.value)}
               placeholder="Company name"
-              aria-invalid={!!errors.companyName}
             />
-            {errors.companyName && <p className="text-xs text-destructive">{errors.companyName}</p>}
-          </div>
+          </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-contact-person">Contact Person</Label>
-              <Input id="edit-contact-person" value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} placeholder="Contact name" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-category">Billing Category</Label>
+            <Field id="edit-contact-person" label="Contact Person">
+              <Input value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} placeholder="Contact name" />
+            </Field>
+            <Field id="edit-category" label="Billing Category">
               <Select value={form.category} onValueChange={(v) => set("category", v ?? "RETAINER")}>
-                <SelectTrigger id="edit-category"><SelectValue /></SelectTrigger>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {CLIENT_CATEGORY_OPTIONS.map((o) => (
                     <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </Field>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-email">Email</Label>
+            <Field id="edit-email" label="Email" error={errors.email}>
               <Input
-                id="edit-email"
                 type="email"
                 value={form.email}
                 onChange={(e) => set("email", e.target.value)}
                 placeholder="email@example.com"
-                aria-invalid={!!errors.email}
               />
-              {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-phone">Phone</Label>
-              <Input id="edit-phone" type="tel" inputMode="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+91..." aria-invalid={!!errors.phone} />
-              {errors.phone && <p className="text-xs text-destructive">{errors.phone}</p>}
-            </div>
+            </Field>
+            <Field id="edit-phone" label="Phone" error={errors.phone}>
+              <Input type="tel" inputMode="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+91..." />
+            </Field>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-service">Service</Label>
-              <Input id="edit-service" value={form.serviceType} onChange={(e) => set("serviceType", e.target.value)} placeholder="e.g. Social Media Management" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-platforms">Platforms</Label>
-              <Input id="edit-platforms" value={form.platforms} onChange={(e) => set("platforms", e.target.value)} placeholder="e.g. Instagram, Facebook" />
-            </div>
+            <Field id="edit-service" label="Service">
+              <Input value={form.serviceType} onChange={(e) => set("serviceType", e.target.value)} placeholder="e.g. Social Media Management" />
+            </Field>
+            <Field id="edit-platforms" label="Platforms">
+              <Input value={form.platforms} onChange={(e) => set("platforms", e.target.value)} placeholder="e.g. Instagram, Facebook" />
+            </Field>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-target-audience">Target Audience</Label>
-            <Input id="edit-target-audience" value={form.targetAudience} onChange={(e) => set("targetAudience", e.target.value)} placeholder="e.g. Gen Z, B2B Professionals" />
-          </div>
+          <Field id="edit-target-audience" label="Target Audience">
+            <Input value={form.targetAudience} onChange={(e) => set("targetAudience", e.target.value)} placeholder="e.g. Gen Z, B2B Professionals" />
+          </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-health">Health Status</Label>
+            <Field id="edit-health" label="Health Status">
               <Select value={form.health} onValueChange={(v) => set("health", v ?? "GREEN")}>
-                <SelectTrigger id="edit-health"><SelectValue /></SelectTrigger>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="GREEN">Healthy</SelectItem>
                   <SelectItem value="YELLOW">At Risk</SelectItem>
                   <SelectItem value="RED">Critical</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-website">Website URL</Label>
+            </Field>
+            <Field id="edit-website" label="Website URL" error={errors.websiteUrl}>
               <Input
-                id="edit-website"
                 value={form.websiteUrl}
                 onChange={(e) => set("websiteUrl", e.target.value)}
                 placeholder="https://..."
-                aria-invalid={!!errors.websiteUrl}
               />
-              {errors.websiteUrl && <p className="text-xs text-destructive">{errors.websiteUrl}</p>}
-            </div>
+            </Field>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="edit-social">Social Handles</Label>
-            <Input id="edit-social" value={form.socialHandles} onChange={(e) => set("socialHandles", e.target.value)} placeholder="@handle" />
-          </div>
+          <Field id="edit-social" label="Social Handles">
+            <Input value={form.socialHandles} onChange={(e) => set("socialHandles", e.target.value)} placeholder="@handle" />
+          </Field>
           <div className="space-y-3 pt-2 border-t border-border">
             <p className="text-sm font-semibold">Billing Details</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -302,13 +277,12 @@ export function EditClientDialog({
             {textField("billingAddress", "Billing Address", "Street, area")}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {textField("city", "City")}
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-state">State</Label>
+              <Field id="edit-state" label="State">
                 <Select
                   value={stateCode || NO_STATE}
                   onValueChange={(code) => set("state", code && code !== NO_STATE ? GST_STATE_CODES[code] : "")}
                 >
-                  <SelectTrigger id="edit-state"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value={NO_STATE}>Not set</SelectItem>
                     {Object.entries(GST_STATE_CODES).map(([code, name]) => (
@@ -316,7 +290,7 @@ export function EditClientDialog({
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
               {textField("postalCode", "PIN Code", "6 digits")}
               {textField("monthlyRetainer", "Monthly Retainer (₹)", "0", "number")}
             </div>
@@ -329,16 +303,14 @@ export function EditClientDialog({
               ))}
             </div>
           </div>
-          <div className="space-y-1.5 pt-2 border-t border-border">
-            <Label htmlFor="edit-notes" className="font-semibold text-foreground">Notes & Directives</Label>
+          <Field id="edit-notes" label="Notes & Directives" className="pt-2 border-t border-border" labelClassName="font-semibold text-foreground">
             <Textarea
-              id="edit-notes"
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
               placeholder="Client instructions, brand guidelines, important reminders, internal comments..."
               rows={3}
             />
-          </div>
+          </Field>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

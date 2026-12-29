@@ -113,7 +113,7 @@ export function DailyOpsHistoryTab({
                         <span>
                           {l.recipientName} ({l.channel} • {l.messageType})
                         </span>
-                        <span className={l.status === "SENT" ? "text-emerald-700 dark:text-emerald-400 font-semibold" : "text-red-600 font-semibold"}>
+                        <span className={l.status === "SENT" ? "text-emerald-700 dark:text-emerald-400 font-semibold" : "text-destructive font-semibold"}>
                           {l.status} (Attempts: {l.attemptCount}) {l.errorMessage ? `— ${l.errorMessage}` : ""}
                         </span>
                       </div>

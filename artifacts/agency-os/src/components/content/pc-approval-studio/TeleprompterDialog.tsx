@@ -95,7 +95,7 @@ export function TeleprompterDialog({ open, onOpenChange }: Props) {
               <div key={sc.id || idx} className="mb-10">
                 <div className="text-sm font-mono text-slate-400 mb-2">Scene {sc.sceneNo} ({sc.timecode})</div>
                 <div className="text-white mb-2">"{sc.spokenAudio}"</div>
-                <div className="text-primary text-lg">[{sc.onScreenText}]</div>
+                <div className="text-violet-300 text-lg">[{sc.onScreenText}]</div>
               </div>
             ))
           ) : (

@@ -6,8 +6,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePromptText } from "@/components/common/confirm-dialog";
@@ -186,11 +186,9 @@ function CutShortForm({ leave, busy, onCancel, onSubmit }: { leave: ApprovedLeav
         <DialogTitle>Cut leave short</DialogTitle>
         <DialogDescription>{leave.userName ?? "This employee"} is on leave from {day(leave.startDate)} to {day(leave.endDate)}.</DialogDescription>
       </DialogHeader>
-      <div className="space-y-1.5">
-        <Label htmlFor="cut-last-day">New last day of leave</Label>
-        <Input id="cut-last-day" type="date" min={min} max={max} value={lastDay} onChange={(e) => setLastDay(e.target.value)} aria-invalid={lastDay !== "" && !valid} />
-        <p className="text-xs text-muted-foreground">From {day(min)} to {day(max)}.</p>
-      </div>
+      <Field id="cut-last-day" label="New last day of leave" hint={`From ${day(min)} to ${day(max)}.`}>
+        <Input type="date" min={min} max={max} value={lastDay} onChange={(e) => setLastDay(e.target.value)} aria-invalid={lastDay !== "" && !valid} />
+      </Field>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Back</Button>
         <Button type="submit" disabled={busy || !valid}>Continue</Button>

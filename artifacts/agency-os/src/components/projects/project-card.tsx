@@ -159,7 +159,7 @@ export function ProjectCard({
               {p.startDate && <span>{formatDateOnly(p.startDate, "dd MMM")}</span>}
               {p.startDate && p.dueDate && <span>—</span>}
               {p.dueDate && <span>{formatDateOnly(p.dueDate, "dd MMM yyyy")}</span>}
-              {isOverdue && <span className="ml-auto bg-rose-100 text-rose-700 dark:bg-rose-950/40 px-1.5 py-0.5 rounded text-xs font-semibold">Overdue</span>}
+              {isOverdue && <span className="ml-auto bg-destructive/10 text-destructive dark:bg-destructive/20 px-1.5 py-0.5 rounded text-xs font-semibold">Overdue</span>}
             </div>
           )}
         </div>

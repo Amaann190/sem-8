@@ -5,8 +5,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { resultText, type CorrectionResult } from "@/components/attendance/correction-text";
@@ -182,45 +182,41 @@ function CorrectionForm({
       }}
     >
       {direct && !target.userId && (
-        <div className="space-y-1.5">
-          <Label>Employee</Label>
+        <Field
+          label="Employee"
+          error={employeesFailed ? "Could not load the list of employees. Close this window, reload the page and try again." : undefined}
+          hint={!employeesFailed && employees.length === 0 ? "There is nobody to choose yet." : undefined}
+        >
           <Select value={form.userId} onValueChange={(v) => set({ userId: v ?? "" })}>
-            <SelectTrigger aria-label="Employee"><SelectValue placeholder="Choose an employee" /></SelectTrigger>
+            <SelectTrigger aria-invalid={false}><SelectValue placeholder="Choose an employee" /></SelectTrigger>
             <SelectContent>
               {employees.map((u) => <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>)}
             </SelectContent>
           </Select>
-          {employeesFailed
-            ? <p role="alert" className="text-xs text-destructive">Could not load the list of employees. Close this window, reload the page and try again.</p>
-            : employees.length === 0 && <p className="text-xs text-muted-foreground">There is nobody to choose yet.</p>}
-        </div>
+        </Field>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="correction-date">Day</Label>
-          <Input id="correction-date" type="date" max={todayIST()} value={form.date} onChange={(e) => set({ date: e.target.value })} />
-        </div>
-        <div className="space-y-1.5">
-          <Label>Status</Label>
+        <Field id="correction-date" label="Day">
+          <Input type="date" max={todayIST()} value={form.date} onChange={(e) => set({ date: e.target.value })} />
+        </Field>
+        <Field label="Status">
           <Select value={form.status} onValueChange={(v) => set({ status: v ?? BY_TIME })}>
-            <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+            <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
               {STATUS_ITEMS.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
+        </Field>
       </div>
       {!absent && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="correction-in">Check-in time</Label>
-              <Input id="correction-in" type="time" value={form.checkIn} onChange={(e) => set({ checkIn: e.target.value })} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="correction-out">Check-out time</Label>
-              <Input id="correction-out" type="time" value={form.checkOut} onChange={(e) => set({ checkOut: e.target.value })} />
-            </div>
+            <Field id="correction-in" label="Check-in time">
+              <Input type="time" value={form.checkIn} onChange={(e) => set({ checkIn: e.target.value })} />
+            </Field>
+            <Field id="correction-out" label="Check-out time">
+              <Input type="time" value={form.checkOut} onChange={(e) => set({ checkOut: e.target.value })} />
+            </Field>
           </div>
           <p className="text-xs text-muted-foreground">Times are India time, 24 hours. Leave a time empty to keep what is recorded. Times after the working day count as overtime and are reviewed separately.</p>
           <p className="text-xs text-muted-foreground">If the day is approved leave and is corrected to a worked day, that leave day is cancelled.</p>
@@ -232,10 +228,9 @@ function CorrectionForm({
           )}
         </>
       )}
-      <div className="space-y-1.5">
-        <Label htmlFor="correction-reason">Reason</Label>
-        <Textarea id="correction-reason" rows={3} maxLength={500} value={form.reason} onChange={(e) => set({ reason: e.target.value })} placeholder="For example: I was at a client shoot and could not check in" />
-      </div>
+      <Field id="correction-reason" label="Reason">
+        <Textarea rows={3} maxLength={500} value={form.reason} onChange={(e) => set({ reason: e.target.value })} placeholder="For example: I was at a client shoot and could not check in" />
+      </Field>
       {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>

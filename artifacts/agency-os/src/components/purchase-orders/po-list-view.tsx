@@ -159,7 +159,7 @@ export function PoListView({
                           {po.receiptDate && <span className="block text-xs text-muted-foreground">{formatDateOnly(po.receiptDate, "dd MMM yyyy")}</span>}
                         </div>
                       ) : canLogReceipt(po) ? (
-                        <Button size="sm" variant="ghost" className="link-hit h-6 text-xs text-amber-700 dark:text-amber-400 hover:text-amber-700 p-0" onClick={() => onLogReceipt(po)}>
+                        <Button size="sm" variant="ghost" className="link-hit h-6 text-xs text-warning hover:text-warning p-0" onClick={() => onLogReceipt(po)}>
                           + Log Receipt
                         </Button>
                       ) : (

@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -246,7 +247,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
           <div className="relative group shrink-0">
             <div className={cn(
               "h-16 w-16 rounded-2xl border-2 border-border overflow-hidden flex items-center justify-center text-xl font-bold",
-              client.logoUrl ? "bg-transparent" : "bg-gradient-to-br from-primary/20 to-primary/5 text-primary"
+              client.logoUrl ? "bg-transparent" : "bg-gradient-to-br from-primary/15 to-primary/5 text-primary"
             )}>
               {client.logoUrl ? (
                 <img src={client.logoUrl} alt={client.companyName} className="h-full w-full object-cover" />
@@ -539,36 +540,33 @@ export default function ClientDetailPage({ id }: { id: string }) {
             <DialogTitle>Log Activity</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-1">
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium">Type</label>
+            <Field label="Type">
               <Select value={activityType} onValueChange={(v) => setActivityType(v ?? "NOTE")}>
-                <SelectTrigger aria-label="Type" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {ACTIVITY_TYPES.map(t => (
                     <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium">Title</label>
-              <Input aria-label="Title"
+            </Field>
+            <Field label="Title">
+              <Input
                 className="w-full"
                 value={activityTitle}
                 onChange={e => setActivityTitle(e.target.value)}
                 placeholder="e.g. Follow-up call with John"
               />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium">Description (optional)</label>
-              <Textarea aria-label="Description (optional)"
+            </Field>
+            <Field label="Description (optional)">
+              <Textarea
                 className="w-full"
                 value={activityDesc}
                 onChange={e => setActivityDesc(e.target.value)}
                 placeholder="Additional details..."
                 rows={3}
               />
-            </div>
+            </Field>
           </div>
           <DialogFooter className="pt-3">
             <Button variant="outline" onClick={() => setActivityDialogOpen(false)}>Cancel</Button>

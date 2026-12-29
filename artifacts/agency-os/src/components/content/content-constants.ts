@@ -49,7 +49,7 @@ export const PLATFORM_ICON: Record<string, React.ReactNode> = {
   INSTAGRAM: React.createElement(Instagram, { className: "h-3.5 w-3.5 text-pink-600 dark:text-pink-400" }),
   YOUTUBE: React.createElement(Youtube, { className: "h-3.5 w-3.5 text-red-600 dark:text-red-400" }),
   FACEBOOK: React.createElement(Facebook, { className: "h-3.5 w-3.5 text-blue-600 dark:text-blue-400" }),
-  LINKEDIN: React.createElement(Linkedin, { className: "h-3.5 w-3.5 text-blue-600" }),
+  LINKEDIN: React.createElement(Linkedin, { className: "h-3.5 w-3.5 text-blue-600 dark:text-blue-400" }),
   TIKTOK: React.createElement("span", { className: "h-3.5 w-3.5 text-xs font-bold leading-none" }, "TK"),
   TWITTER: React.createElement("span", { className: "h-3.5 w-3.5 text-xs font-bold leading-none" }, "𝕏"),
   PINTEREST: React.createElement("span", { className: "h-3.5 w-3.5 text-xs font-bold leading-none" }, "P"),

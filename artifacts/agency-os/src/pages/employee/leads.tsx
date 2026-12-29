@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { SearchBar } from "@/components/common/SearchBar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -225,10 +225,9 @@ export default function EmployeeLeadsPage() {
               </DialogHeader>
 
               <div className="space-y-4 pt-2">
-                <div>
-                  <Label className="text-xs font-semibold">Lead Stage</Label>
+                <Field label="Lead Stage" className="space-y-0" labelClassName="text-xs font-semibold">
                   <Select value={stage} onValueChange={setStage} disabled={!!selectedLead.convertedClientId && selectedLead.stage === "WON"}>
-                    <SelectTrigger aria-label="Lead Stage" className="mt-1 text-xs">
+                    <SelectTrigger className="mt-1 text-xs">
                       <SelectValue placeholder="Select stage" />
                     </SelectTrigger>
                     <SelectContent>
@@ -239,21 +238,19 @@ export default function EmployeeLeadsPage() {
                       ))}
                     </SelectContent>
                   </Select>
-                </div>
+                </Field>
 
-                <div>
-                  <Label className="text-xs font-semibold">Next Follow-Up Date</Label>
-                  <Input aria-label="Next Follow-Up Date"
+                <Field label="Next Follow-Up Date" className="space-y-0" labelClassName="text-xs font-semibold">
+                  <Input
                     type="date"
                     value={followUpDate}
                     onChange={(e) => setFollowUpDate(e.target.value)}
                     className="mt-1 text-xs"
                   />
-                </div>
+                </Field>
 
-                <div>
-                  <Label className="text-xs font-semibold">Lead Description / Research Notes</Label>
-                  <Textarea aria-label="Lead Description / Research Notes"
+                <Field label="Lead Description / Research Notes" className="space-y-0" labelClassName="text-xs font-semibold">
+                  <Textarea
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     rows={6}
@@ -271,18 +268,17 @@ export default function EmployeeLeadsPage() {
 • Additional observations...`}
                     className="mt-1 text-xs resize-y w-full whitespace-pre-wrap font-mono sm:font-sans bg-background"
                   />
-                </div>
+                </Field>
 
-                <div>
-                  <Label className="text-xs font-semibold">Activity Notes</Label>
-                  <Textarea aria-label="Activity Notes"
+                <Field label="Activity Notes" className="space-y-0" labelClassName="text-xs font-semibold">
+                  <Textarea
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     rows={4}
                     placeholder="Log recent conversation details or client feedback..."
                     className="mt-1 text-xs"
                   />
-                </div>
+                </Field>
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-border">
                   <Button variant="ghost" size="sm" onClick={() => setSelectedLead(null)}>

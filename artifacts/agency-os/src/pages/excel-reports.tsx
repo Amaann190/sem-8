@@ -180,7 +180,7 @@ export default function ExcelReportsPage() {
     {
       name: "Invoices",
       allowed: allowed.invoices,
-      icon: <Receipt className="h-4 w-4 text-blue-600" />,
+      icon: <Receipt className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
       color: "bg-blue-50 dark:bg-blue-950/40",
       badgeClass: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
       loading: loadInv, failed: errInv, error: eInv, retry: () => void retryInv(),
@@ -201,7 +201,7 @@ export default function ExcelReportsPage() {
     {
       name: "Quotations",
       allowed: allowed.quotations,
-      icon: <FileText className="h-4 w-4 text-violet-600" />,
+      icon: <FileText className="h-4 w-4 text-violet-600 dark:text-violet-400" />,
       color: "bg-violet-50 dark:bg-violet-950/40",
       badgeClass: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
       loading: loadQt, failed: errQt, error: eQt, retry: () => void retryQt(),
@@ -256,7 +256,7 @@ export default function ExcelReportsPage() {
     {
       name: "Leads & Sales",
       allowed: allowed.leads,
-      icon: <TrendingUp className="h-4 w-4 text-pink-600" />,
+      icon: <TrendingUp className="h-4 w-4 text-pink-600 dark:text-pink-400" />,
       color: "bg-pink-50 dark:bg-pink-950/40",
       badgeClass: "bg-pink-100 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300",
       loading: loadLeads, failed: errLeads, error: eLeads, retry: () => void retryLeads(),
@@ -274,7 +274,7 @@ export default function ExcelReportsPage() {
     {
       name: "Clients",
       allowed: allowed.clients,
-      icon: <Users className="h-4 w-4 text-indigo-600" />,
+      icon: <Users className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />,
       color: "bg-indigo-50 dark:bg-indigo-950/40",
       badgeClass: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
       loading: loadClients, failed: errClients, error: eClients, retry: () => void retryClients(),

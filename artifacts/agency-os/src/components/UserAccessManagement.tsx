@@ -8,7 +8,6 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ShieldCheck, Search, Key, History, Eye, Sparkles, Building2, Users
@@ -167,7 +166,7 @@ export function UserAccessManagement() {
   return (
     <div className="space-y-6">
       <Tabs defaultValue="permissions" className="w-full">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+        <div className="flex flex-col sm:items-start xl:flex-row xl:items-center justify-between gap-4 mb-4">
           <div>
             <h2 className="text-xl font-bold font-heading flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-primary" />
@@ -177,7 +176,7 @@ export function UserAccessManagement() {
               Grant or revoke delegated administrative permissions without altering primary user roles.
             </p>
           </div>
-          <TabsList className="bg-muted p-1 rounded-lg">
+          <TabsList className="bg-muted p-1 rounded-lg xl:shrink-0">
             <TabsTrigger value="permissions" className="gap-1.5 text-xs">
               <Users className="h-3.5 w-3.5" /> Team Permissions
             </TabsTrigger>
@@ -261,15 +260,15 @@ export function UserAccessManagement() {
                         <div className="bg-background border rounded-lg p-3.5 space-y-2">
                           <div className="flex items-center justify-between">
                             <div>
-                              <Label className="text-xs font-bold flex items-center gap-1.5">
+                              <p id={`portal-mode-${u.id}`} className="text-xs font-bold flex items-center gap-1.5">
                                 <Building2 className="h-3.5 w-3.5 text-primary" />
                                 Portal Access Mode
-                              </Label>
+                              </p>
                               <p className="text-xs text-muted-foreground">
                                 Choose which portal experience this delegated employee receives.
                               </p>
                             </div>
-                            <div className="flex gap-2">
+                            <div className="flex gap-2" role="group" aria-labelledby={`portal-mode-${u.id}`}>
                               <Button
                                 type="button"
                                 size="sm"
@@ -297,10 +296,10 @@ export function UserAccessManagement() {
                         {/* Option 2: Client Access Restriction Scope */}
                         <div className="bg-background border rounded-lg p-3.5 flex items-center justify-between">
                           <div>
-                            <Label className="text-xs font-bold flex items-center gap-1.5">
+                            <p className="text-xs font-bold flex items-center gap-1.5">
                               <Eye className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                               View All Clients Permission
-                            </Label>
+                            </p>
                             <p className="text-xs text-muted-foreground">
                               {u.viewAllClients
                                 ? "User can view all company clients across all departments."
@@ -316,14 +315,14 @@ export function UserAccessManagement() {
 
                         {/* Option 3: Granular Module Access Selection */}
                         <div className="space-y-2">
-                          <Label className="text-xs font-bold flex items-center gap-1.5">
+                          <p id={`delegated-modules-${u.id}`} className="text-xs font-bold flex items-center gap-1.5">
                             <Key className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                             Delegated Administrative Modules
-                          </Label>
+                          </p>
                           <p className="text-xs text-muted-foreground">
                             Enable specific administrative capabilities for this user:
                           </p>
-                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1" role="group" aria-labelledby={`delegated-modules-${u.id}`}>
                             {modules.map((m) => {
                               const isEnabled = hasSelectedModule(u.allowedModules, m.id);
                               return (

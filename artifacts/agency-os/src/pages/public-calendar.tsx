@@ -33,11 +33,11 @@ const APPROVAL_CONFIG: Record<string, { label: string; className: string; icon: 
 const PLATFORM_ICON: Record<string, React.ReactNode> = {
   INSTAGRAM: <Instagram className="h-4 w-4 text-pink-700 dark:text-pink-400" />,
   YOUTUBE: <Youtube className="h-4 w-4 text-red-600 dark:text-red-400" />,
-  FACEBOOK: <Facebook className="h-4 w-4 text-blue-600" />,
-  LINKEDIN: <Linkedin className="h-4 w-4 text-blue-700" />,
+  FACEBOOK: <Facebook className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
+  LINKEDIN: <Linkedin className="h-4 w-4 text-blue-700 dark:text-blue-400" />,
   TIKTOK: <span className="h-4 w-4 text-xs font-black leading-none flex items-center justify-center bg-black text-white rounded">TK</span>,
   TWITTER: <span className="h-4 w-4 text-xs font-black leading-none flex items-center justify-center bg-slate-900 text-white rounded">𝕏</span>,
-  PINTEREST: <span className="h-4 w-4 text-xs font-bold leading-none text-red-600 flex items-center justify-center">P</span>,
+  PINTEREST: <span className="h-4 w-4 text-xs font-bold leading-none text-red-600 dark:text-red-400 flex items-center justify-center">P</span>,
 };
 
 const CATEGORY_OPTIONS = [
@@ -109,7 +109,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
     return (
       <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
         <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-border p-8 text-center space-y-4">
-          <div className="p-4 bg-red-50 dark:bg-red-950/50 text-red-700 rounded-full w-16 h-16 mx-auto flex items-center justify-center">
+          <div className="p-4 bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-400 rounded-full w-16 h-16 mx-auto flex items-center justify-center">
             <ShieldAlert className="h-8 w-8" />
           </div>
           <h2 className="text-xl font-bold font-heading">Link Unavailable</h2>
@@ -386,9 +386,9 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
                             )}
                           </div>
 
-                          {/* Hover Preview Tooltip Card */}
+                          {/* Hover Preview Tooltip Card: dark in both themes, so the icons in it use their dark colours */}
                           {hoveredPost?.id === post.id && (
-                            <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-64 p-3 bg-slate-900 text-white rounded-xl shadow-2xl border border-slate-700 z-50 pointer-events-none animated-fade-in space-y-2">
+                            <div className="dark absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-64 p-3 bg-slate-900 text-white rounded-xl shadow-2xl border border-slate-700 z-50 pointer-events-none animated-fade-in space-y-2">
                               <div className="flex items-center justify-between text-xs">
                                 <div className="flex items-center gap-1.5 font-bold">
                                   {platformIcon}
@@ -400,7 +400,7 @@ export default function PublicCalendarPage({ params }: { params?: { shareToken?:
                               </div>
                               <p className="font-semibold text-xs text-slate-100 line-clamp-1">{post.title || "Scheduled Post"}</p>
                               {post.caption && <p className="text-xs text-slate-300 line-clamp-2 italic">"{post.caption}"</p>}
-                              <div className="pt-1.5 border-t border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+                              <div className="pt-1.5 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
                                 <span>Status: {appConfig.label}</span>
                                 <span>Click to inspect</span>
                               </div>

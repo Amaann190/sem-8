@@ -243,7 +243,7 @@ export default function DeliveryTruthPage() {
           { label: "Published & Verified", val: kpis.publishedAndVerified ?? 0, tone: "text-emerald-700 dark:text-emerald-400" },
           { label: "Approved, Awaiting Upload", val: kpis.approvedAwaitingUpload ?? 0, tone: "text-amber-700 dark:text-amber-400" },
           { label: "Uploaded, Awaiting Publish", val: kpis.uploadedAwaitingPublish ?? 0, tone: "text-sky-700 dark:text-sky-400" },
-          { label: "Pending Reviews", val: kpis.pendingReviews ?? 0, tone: "text-violet-600" },
+          { label: "Pending Reviews", val: kpis.pendingReviews ?? 0, tone: "text-violet-600 dark:text-violet-400" },
           { label: "Overdue / Scheduled Late", val: (kpis.scheduledOverdue ?? 0) + (kpis.overdueTasks ?? 0), tone: "text-destructive" },
         ].map((k) => (
           <Card key={k.label}>

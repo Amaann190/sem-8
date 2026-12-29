@@ -137,7 +137,7 @@ export function AdminTaskCard({
           {!isCompletedTask(task.status) && (
             <Button aria-label="Mark as done"
               size="icon" variant="ghost"
-              className="h-5 w-5 text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+              className="h-5 w-5 text-success hover:text-success hover:bg-success/10 dark:hover:bg-success/25"
               title={isManager ? "Mark as Done" : "Send for review (only managers can mark tasks as Done)"}
               disabled={busy}
               onClick={() => onMarkDone(task)}
@@ -189,7 +189,7 @@ export function AdminTaskCard({
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+            className="inline-flex items-center gap-1 text-xs font-semibold px-1.5 py-0.5 rounded bg-primary/10 text-primary hover:bg-primary/15 transition-colors"
             title={task.deliverables ?? undefined}
           >
             <ExternalLink className="h-2.5 w-2.5" /> Design Link

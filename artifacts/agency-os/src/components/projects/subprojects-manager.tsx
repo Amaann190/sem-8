@@ -13,7 +13,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { useForm, Controller } from "react-hook-form";
 import { Plus, Pencil, Trash2, Layers, ChevronDown, Calendar, Eye, User, FileText, Target, CheckSquare, Package, StickyNote } from "lucide-react";
@@ -447,24 +447,22 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
               <DialogTitle>{editingSubproject ? "Edit Subproject" : "Add Subproject"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 mt-2">
-              <div className="space-y-1.5">
-                <Label>Subproject Name *</Label>
-                <Input aria-label="Subproject Name"
+              <Field label="Subproject Name" required>
+                <Input
                   {...register("name", { required: true })}
                   placeholder="e.g. Module A, Reel 1..."
                   data-testid="subproject-name-input"
                 />
-              </div>
+              </Field>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>Status</Label>
+                <Field label="Status">
                   <Controller
                     control={control}
                     name="status"
                     render={({ field }) => (
                       <Select value={field.value || "NOT_STARTED"} onValueChange={field.onChange}>
-                        <SelectTrigger aria-label="Status"><SelectValue placeholder="Status" /></SelectTrigger>
+                        <SelectTrigger><SelectValue placeholder="Status" /></SelectTrigger>
                         <SelectContent>
                           {Object.entries(STATUS_CONFIG).map(([k, v]) => (
                             <SelectItem key={k} value={k}>{v.label}</SelectItem>
@@ -473,16 +471,15 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                       </Select>
                     )}
                   />
-                </div>
+                </Field>
 
-                <div className="space-y-1.5">
-                  <Label>Priority</Label>
+                <Field label="Priority">
                   <Controller
                     control={control}
                     name="priority"
                     render={({ field }) => (
                       <Select value={field.value || "MEDIUM"} onValueChange={field.onChange}>
-                        <SelectTrigger aria-label="Priority"><SelectValue placeholder="Priority" /></SelectTrigger>
+                        <SelectTrigger><SelectValue placeholder="Priority" /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="LOW">Low</SelectItem>
                           <SelectItem value="MEDIUM">Medium</SelectItem>
@@ -492,17 +489,16 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                       </Select>
                     )}
                   />
-                </div>
+                </Field>
               </div>
 
-              <div className="space-y-1.5">
-                <Label>Assigned Employee</Label>
+              <Field label="Assigned Employee">
                 <Controller
                   control={control}
                   name="assignedTo"
                   render={({ field }) => (
                     <Select value={field.value || ""} onValueChange={field.onChange}>
-                      <SelectTrigger aria-label="Assigned Employee"><SelectValue placeholder="Select assigned employee" /></SelectTrigger>
+                      <SelectTrigger><SelectValue placeholder="Select assigned employee" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="">Unassigned</SelectItem>
                         {(users ?? []).map((u) => (
@@ -512,48 +508,39 @@ export function ProjectSubprojects({ projectId, isAdmin }: { projectId: string; 
                     </Select>
                   )}
                 />
-              </div>
+              </Field>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>Start Date</Label>
-                  <Input aria-label="Start Date" type="date" {...register("startDate", { deps: ["dueDate"] })} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Due Date</Label>
-                  <Input aria-label="Due Date"
+                <Field label="Start Date">
+                  <Input type="date" {...register("startDate", { deps: ["dueDate"] })} />
+                </Field>
+                <Field label="Due Date" error={errors.dueDate?.message}>
+                  <Input
                     type="date"
                     {...register("dueDate", { validate: (v) => validateProjectDates(getValues("startDate"), v) ?? true })}
-                    aria-invalid={!!errors.dueDate}
                   />
-                  {errors.dueDate && <p className="text-xs text-destructive mt-1">{errors.dueDate.message}</p>}
-                </div>
+                </Field>
               </div>
 
-              <div className="space-y-1.5">
-                <Label>Description</Label>
-                <Textarea aria-label="Description" {...register("description")} placeholder="Brief overview or description..." rows={2} />
-              </div>
+              <Field label="Description">
+                <Textarea {...register("description")} placeholder="Brief overview or description..." rows={2} />
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label>Objective</Label>
-                <Textarea aria-label="Objective" {...register("objective")} placeholder="Core goals or objective of this subproject..." rows={2} />
-              </div>
+              <Field label="Objective">
+                <Textarea {...register("objective")} placeholder="Core goals or objective of this subproject..." rows={2} />
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label>Requirements</Label>
-                <Textarea aria-label="Requirements" {...register("requirements")} placeholder="Technical or functional requirements..." rows={2} />
-              </div>
+              <Field label="Requirements">
+                <Textarea {...register("requirements")} placeholder="Technical or functional requirements..." rows={2} />
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label>Deliverables</Label>
-                <Textarea aria-label="Deliverables" {...register("deliverables")} placeholder="Expected outputs or deliverables..." rows={2} />
-              </div>
+              <Field label="Deliverables">
+                <Textarea {...register("deliverables")} placeholder="Expected outputs or deliverables..." rows={2} />
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label>Notes</Label>
-                <Textarea aria-label="Notes" {...register("notes")} placeholder="Additional notes or references..." rows={2} />
-              </div>
+              <Field label="Notes">
+                <Textarea {...register("notes")} placeholder="Additional notes or references..." rows={2} />
+              </Field>
 
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>

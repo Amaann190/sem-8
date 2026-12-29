@@ -11,7 +11,7 @@ import { useAuth, useTheme } from "@/App";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -32,6 +32,7 @@ import { HolidaysCard } from "@/components/settings/holidays-card";
 import { settingsTabFrom } from "@/components/settings/settings-tab";
 import { CURRENCIES, currencyOptionLabel } from "@/lib/currencies";
 import { serverMessage } from "@/lib/server-error";
+import { cn } from "@/lib/utils";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
 
 /** `agency_settings.working_days` is a comma list of weekday numbers, 0 = Sunday ... 6 = Saturday. */
@@ -164,7 +165,7 @@ export default function SettingsPage() {
                   <Building2 className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">General</div>
-                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Profile & work schedule</div>
+                    <div className="text-xs font-normal mt-1 truncate">Profile & work schedule</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">General</span>
                 </TabsTrigger>
@@ -177,7 +178,7 @@ export default function SettingsPage() {
                   <Palette className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Branding & Theme</div>
-                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Colors, logo & dark mode</div>
+                    <div className="text-xs font-normal mt-1 truncate">Colors, logo & dark mode</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Branding</span>
                 </TabsTrigger>
@@ -190,7 +191,7 @@ export default function SettingsPage() {
                   <BadgeIndianRupee className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Taxes & Currency</div>
-                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Default GST & currencies</div>
+                    <div className="text-xs font-normal mt-1 truncate">Default GST & currencies</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Taxes & Currency</span>
                 </TabsTrigger>
@@ -203,7 +204,7 @@ export default function SettingsPage() {
                   <Building2 className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Company Details</div>
-                    <div className="text-xs opacity-80 font-normal mt-1 truncate">GSTIN, address & bank for invoices</div>
+                    <div className="text-xs font-normal mt-1 truncate">GSTIN, address & bank for invoices</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Company</span>
                 </TabsTrigger>
@@ -216,7 +217,7 @@ export default function SettingsPage() {
                   <Shield className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Security & Access</div>
-                    <div className="text-xs opacity-80 font-normal mt-1 truncate">Session rules & permissions</div>
+                    <div className="text-xs font-normal mt-1 truncate">Session rules & permissions</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Security</span>
                 </TabsTrigger>
@@ -227,10 +228,10 @@ export default function SettingsPage() {
                     className="justify-start gap-3 px-3 py-2.5 w-full text-left rounded-lg text-xs lg:text-sm font-medium transition-all data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-xs hover:bg-muted/60"
                     data-testid="tab-user-access"
                   >
-                    <Shield className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                    <Shield className="h-4 w-4 shrink-0" />
                     <div className="hidden lg:block text-left truncate">
                       <div className="font-semibold text-xs leading-none">User Access Management</div>
-                      <div className="text-xs opacity-80 font-normal mt-1 truncate">Delegated admin & permissions</div>
+                      <div className="text-xs font-normal mt-1 truncate">Delegated admin & permissions</div>
                     </div>
                     <span className="lg:hidden whitespace-nowrap">User Access</span>
                   </TabsTrigger>
@@ -244,7 +245,7 @@ export default function SettingsPage() {
                   <Bell className="h-4 w-4 shrink-0" />
                   <div className="hidden lg:block text-left truncate">
                     <div className="font-semibold text-xs leading-none">Notifications</div>
-                    <div className="text-xs opacity-80 font-normal mt-1 truncate">In-app alerts</div>
+                    <div className="text-xs font-normal mt-1 truncate">In-app alerts</div>
                   </div>
                   <span className="lg:hidden whitespace-nowrap">Notifications</span>
                 </TabsTrigger>
@@ -267,34 +268,35 @@ export default function SettingsPage() {
                   </CardHeader>
                   <CardContent className="space-y-6">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <Label className="text-xs font-medium">Agency Name *</Label>
-                        <Input aria-label="Agency Name"
+                      <Field
+                        label="Agency Name"
+                        required
+                        error={errors.agencyName?.message}
+                        className="space-y-2"
+                        labelClassName="text-xs font-medium"
+                      >
+                        <Input
                           {...register("agencyName", { required: "Required", validate: (v) => String(v ?? "").trim().length > 0 || "Required" })}
-                          aria-invalid={!!errors.agencyName}
                           disabled={!canUpdateSettings}
                           placeholder="AGENCY OS"
                           data-testid="agency-name-input"
                           className="h-10"
                         />
-                        {errors.agencyName && <p className="text-xs text-destructive">{errors.agencyName.message}</p>}
-                      </div>
-                      <div className="space-y-2">
-                        <Label className="text-xs font-medium">Website URL</Label>
-                        <Input aria-label="Website URL"
+                      </Field>
+                      <Field label="Website URL" className="space-y-2" labelClassName="text-xs font-medium">
+                        <Input
                           {...register("website")}
                           disabled={!canUpdateSettings}
                           placeholder="https://AGENCYOS.com"
                           data-testid="agency-website-input"
                           className="h-10"
                         />
-                      </div>
+                      </Field>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <Label className="text-xs font-medium">Contact Email</Label>
-                        <Input aria-label="Contact Email"
+                      <Field label="Contact Email" className="space-y-2" labelClassName="text-xs font-medium">
+                        <Input
                           {...register("email")}
                           disabled={!canUpdateSettings}
                           type="email"
@@ -302,29 +304,27 @@ export default function SettingsPage() {
                           data-testid="agency-email-input"
                           className="h-10"
                         />
-                      </div>
-                      <div className="space-y-2">
-                        <Label className="text-xs font-medium">Contact Phone</Label>
-                        <Input aria-label="Contact Phone"
+                      </Field>
+                      <Field label="Contact Phone" className="space-y-2" labelClassName="text-xs font-medium">
+                        <Input
                           {...register("phone")}
                           disabled={!canUpdateSettings}
                           placeholder="+91 98765 43210"
                           data-testid="agency-phone-input"
                           className="h-10"
                         />
-                      </div>
+                      </Field>
                     </div>
 
-                    <div className="space-y-2">
-                      <Label className="text-xs font-medium">Business Address</Label>
-                      <Input aria-label="Business Address"
+                    <Field label="Business Address" className="space-y-2" labelClassName="text-xs font-medium">
+                      <Input
                         {...register("address")}
                         disabled={!canUpdateSettings}
                         placeholder="123 Creative Studio, Bangalore, India"
                         data-testid="agency-address-input"
                         className="h-10"
                       />
-                    </div>
+                    </Field>
 
                     <div className="border-t border-border pt-6 space-y-4">
                       <div>
@@ -332,31 +332,34 @@ export default function SettingsPage() {
                         <p className="text-xs text-muted-foreground">Set standard daily work hours for check-ins and task SLA calculations.</p>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div className="space-y-2">
-                          <Label className="text-xs font-medium">Work Day Start Time</Label>
-                          <Input aria-label="Work Day Start Time"
+                        <Field label="Work Day Start Time" className="space-y-2" labelClassName="text-xs font-medium">
+                          <Input
                             {...register("workDayStart")}
                             disabled={!canUpdateSettings}
                             type="time"
                             data-testid="agency-work-start"
                             className="h-10"
                           />
-                        </div>
-                        <div className="space-y-2">
-                          <Label className="text-xs font-medium">Work Day End Time</Label>
-                          <Input aria-label="Work Day End Time"
+                        </Field>
+                        <Field label="Work Day End Time" className="space-y-2" labelClassName="text-xs font-medium">
+                          <Input
                             {...register("workDayEnd")}
                             disabled={!canUpdateSettings}
                             type="time"
                             data-testid="agency-work-end"
                             className="h-10"
                           />
-                        </div>
+                        </Field>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                        <div className="space-y-2">
-                          <Label className="text-xs font-medium">Late Grace Period (minutes)</Label>
-                          <Input aria-label="Late Grace Period (minutes)"
+                        <Field
+                          label="Late Grace Period (minutes)"
+                          error={errors.gracePeriodMin?.message}
+                          hint="Check-ins after start time plus this many minutes are marked Late."
+                          className="space-y-2"
+                          labelClassName="text-xs font-medium"
+                        >
+                          <Input
                             {...register("gracePeriodMin", {
                               validate: (v) => {
                                 const t = String(v ?? "").trim();
@@ -369,39 +372,42 @@ export default function SettingsPage() {
                             type="number"
                             min={0}
                             max={480}
-                            aria-invalid={!!errors.gracePeriodMin}
                             data-testid="agency-grace-period"
                             className="h-10"
                           />
-                          <p className="text-xs text-muted-foreground">Check-ins after start time plus this many minutes are marked Late.</p>
-                          {errors.gracePeriodMin && <p className="text-xs text-destructive">{errors.gracePeriodMin.message}</p>}
-                        </div>
-                        <div className="space-y-2">
-                          <Label className="text-xs font-medium">Half-Day Cutoff</Label>
-                          <Input aria-label="Half-Day Cutoff"
+                        </Field>
+                        <Field
+                          label="Half-Day Cutoff"
+                          hint="Check-ins after this time count as a half day."
+                          className="space-y-2"
+                          labelClassName="text-xs font-medium"
+                        >
+                          <Input
                             {...register("halfDayCutoffTime")}
                             disabled={!canUpdateSettings}
                             type="time"
                             data-testid="agency-half-day-cutoff"
                             className="h-10"
                           />
-                          <p className="text-xs text-muted-foreground">Check-ins after this time count as a half day.</p>
-                        </div>
-                        <div className="space-y-2">
-                          <Label className="text-xs font-medium">Mark-Absent Cutoff</Label>
-                          <Input aria-label="Mark-Absent Cutoff"
+                        </Field>
+                        <Field
+                          label="Mark-Absent Cutoff"
+                          hint="Absent can only be marked for today after this time (IST)."
+                          className="space-y-2"
+                          labelClassName="text-xs font-medium"
+                        >
+                          <Input
                             {...register("absentCutoffTime")}
                             disabled={!canUpdateSettings}
                             type="time"
                             data-testid="agency-absent-cutoff"
                             className="h-10"
                           />
-                          <p className="text-xs text-muted-foreground">Absent can only be marked for today after this time (IST).</p>
-                        </div>
+                        </Field>
                       </div>
                       <div className="space-y-2">
-                        <Label className="text-xs font-medium">Working Weekdays</Label>
-                        <div className="flex flex-wrap gap-2" role="group" aria-label="Working weekdays">
+                        <p id="working-weekdays" className="text-xs font-medium">Working Weekdays</p>
+                        <div className="flex flex-wrap gap-2" role="group" aria-labelledby="working-weekdays">
                           {WEEKDAYS.map((d) => {
                             const checked = workingDays.includes(d.value);
                             return (
@@ -448,11 +454,10 @@ export default function SettingsPage() {
                   </CardHeader>
                   <CardContent className="space-y-6">
                     {/* Brand Color Picker */}
-                    <div className="space-y-3">
-                      <Label className="text-xs font-medium">Brand Accent Color</Label>
-                      <p className="text-xs text-muted-foreground">Saved with your settings, but not yet applied to the app theme or printed documents.</p>
+                    <Field label="Brand Accent Color" className="space-y-3" labelClassName="text-xs font-medium">
+                      <p id="brand-color-note" className="text-xs text-muted-foreground">Saved with your settings, but not yet applied to the app theme or printed documents.</p>
                       <div className="flex flex-wrap items-center gap-4 p-4 rounded-xl border border-border bg-muted/20">
-                        <Input aria-label="Brand Accent Color"
+                        <Input aria-describedby="brand-color-note"
                           {...register("primaryColor")}
                           disabled={!canUpdateSettings}
                           type="color"
@@ -472,6 +477,8 @@ export default function SettingsPage() {
                                   <button
                                     key={color}
                                     type="button"
+                                    aria-label={`Use color ${color}`}
+                                    aria-pressed={field.value === color}
                                     disabled={!canUpdateSettings}
                                     onClick={() => field.onChange(color)}
                                     className={`w-7 h-7 rounded-full border border-border transition-all hover:scale-110 flex items-center justify-center ${field.value === color ? "ring-2 ring-primary ring-offset-2" : ""}`}
@@ -485,15 +492,15 @@ export default function SettingsPage() {
                           )}
                         />
                       </div>
-                    </div>
+                    </Field>
 
                     {/* Dark/Light Mode */}
                     <div className="border-t border-border pt-6 space-y-3">
                       <div>
-                        <Label className="text-xs font-medium">Workspace Theme Mode</Label>
+                        <p id="theme-mode" className="text-xs font-medium">Workspace Theme Mode</p>
                         <p className="text-xs text-muted-foreground">Switch between light and dark high-contrast dashboard interfaces.</p>
                       </div>
-                      <div className="flex items-center gap-3 pt-1">
+                      <div className="flex items-center gap-3 pt-1" role="group" aria-labelledby="theme-mode">
                         <Button
                           type="button"
                           variant={theme === "light" ? "default" : "outline"}
@@ -501,7 +508,7 @@ export default function SettingsPage() {
                           className="gap-2 h-9 px-4"
                           data-testid="light-theme-btn"
                         >
-                          <Sun className="h-4 w-4 text-amber-700 dark:text-amber-400" /> Light Theme
+                          <Sun className={cn("h-4 w-4", theme !== "light" && "text-amber-700 dark:text-amber-400")} /> Light Theme
                         </Button>
                         <Button
                           type="button"
@@ -510,14 +517,14 @@ export default function SettingsPage() {
                           className="gap-2 h-9 px-4"
                           data-testid="dark-theme-btn"
                         >
-                          <Moon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" /> Dark Theme
+                          <Moon className={cn("h-4 w-4", theme !== "dark" && "text-indigo-600 dark:text-indigo-400")} /> Dark Theme
                         </Button>
                       </div>
                     </div>
 
                     {/* Agency Logo Asset */}
                     <div className="border-t border-border pt-6 space-y-3">
-                      <Label className="text-xs font-medium">Official Agency Logo Mark</Label>
+                      <p className="text-xs font-medium">Official Agency Logo Mark</p>
                       <div className="flex items-center gap-4 p-4 rounded-xl border border-border bg-muted/20">
                         <CompanyLogo variant="sidebar" size={48} />
                         <div>
@@ -543,8 +550,7 @@ export default function SettingsPage() {
                   </CardHeader>
                   <CardContent className="space-y-6">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <Label className="text-xs font-medium">Primary Billing Currency</Label>
+                      <Field label="Primary Billing Currency" className="space-y-2" labelClassName="text-xs font-medium">
                         <Controller
                           control={control}
                           name="currency"
@@ -554,7 +560,7 @@ export default function SettingsPage() {
                               onValueChange={field.onChange}
                               disabled={!canUpdateSettings}
                             >
-                              <SelectTrigger aria-label="Select currency" data-testid="agency-currency-select" className="h-10">
+                              <SelectTrigger data-testid="agency-currency-select" className="h-10">
                                 <SelectValue placeholder="Select currency" />
                               </SelectTrigger>
                               <SelectContent>
@@ -565,22 +571,20 @@ export default function SettingsPage() {
                             </Select>
                           )}
                         />
-                      </div>
+                      </Field>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                          <Label className="text-xs font-medium">Tax Label</Label>
-                          <Input aria-label="Tax Label"
+                        <Field label="Tax Label" className="space-y-2" labelClassName="text-xs font-medium">
+                          <Input
                             {...register("taxLabel")}
                             disabled={!canUpdateSettings}
                             placeholder="GST"
                             data-testid="agency-tax-label"
                             className="h-10"
                           />
-                        </div>
-                        <div className="space-y-2">
-                          <Label className="text-xs font-medium">Tax Percent (%)</Label>
-                          <Input aria-label="Tax Percent (%)"
+                        </Field>
+                        <Field label="Tax Percent (%)" error={errors.taxPercent?.message} className="space-y-2" labelClassName="text-xs font-medium">
+                          <Input
                             {...register("taxPercent", {
                               validate: (v) => {
                                 const t = String(v ?? "").trim();
@@ -592,13 +596,11 @@ export default function SettingsPage() {
                             disabled={!canUpdateSettings}
                             type="number"
                             step="any"
-                            aria-invalid={!!errors.taxPercent}
                             placeholder="18"
                             data-testid="agency-tax-percent"
                             className="h-10"
                           />
-                          {errors.taxPercent && <p className="text-xs text-destructive">{errors.taxPercent.message}</p>}
-                        </div>
+                        </Field>
                       </div>
                     </div>
 
@@ -606,7 +608,7 @@ export default function SettingsPage() {
                       <p className="font-semibold text-amber-800 dark:text-amber-400 flex items-center gap-1.5">
                         <BadgeIndianRupee className="h-4 w-4 shrink-0" /> Tax Compliance Summary
                       </p>
-                      <p className="text-amber-700/90 dark:text-amber-300/80">
+                      <p className="text-amber-700 dark:text-amber-300/80">
                         All newly generated invoices automatically calculate CGST + SGST or IGST based on these settings. Tax percentage can be modified per invoice during draft creation.
                       </p>
                     </div>
@@ -646,15 +648,15 @@ export default function SettingsPage() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div className="p-3 rounded-lg border bg-muted/20 flex items-center justify-between">
                           <span className="text-muted-foreground flex items-center gap-2"><Lock className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" /> Role-Based Access (RBAC)</span>
-                          <Badge variant="outline" className="text-xs bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40">Enforced</Badge>
+                          <Badge variant="success" className="text-xs">Enforced</Badge>
                         </div>
                         <div className="p-3 rounded-lg border bg-muted/20 flex items-center justify-between">
                           <span className="text-muted-foreground flex items-center gap-2"><Key className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" /> JWT Token Expiry</span>
-                          <Badge variant="outline" className="text-xs bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40">Short-lived + auto-refresh</Badge>
+                          <Badge variant="outline" className="text-xs bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400">Short-lived + auto-refresh</Badge>
                         </div>
                         <div className="p-3 rounded-lg border bg-muted/20 flex items-center justify-between">
                           <span className="text-muted-foreground flex items-center gap-2"><Clock className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" /> Audit Logging</span>
-                          <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 dark:bg-blue-950/40">Active</Badge>
+                          <Badge variant="info" className="text-xs">Active</Badge>
                         </div>
                       </div>
                     </div>

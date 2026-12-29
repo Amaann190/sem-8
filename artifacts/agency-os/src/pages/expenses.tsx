@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -385,18 +385,18 @@ export default function ExpensesPage() {
                       <div className="flex items-center justify-end gap-1">
                         {canManage && exp.status === "SUBMITTED" && (
                           <>
-                            {exp.userId !== user?.id && <Button size="sm" variant="ghost" className="h-7 text-xs text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 gap-1"
+                            {exp.userId !== user?.id && <Button size="sm" variant="success" className="h-7 text-xs gap-1"
                               disabled={busyId === exp.id} onClick={() => approveExpense(exp.id)}>
                               <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                             </Button>}
-                            <Button size="sm" variant="ghost" className="h-7 text-xs text-rose-700 dark:text-rose-400 hover:text-rose-700 hover:bg-rose-50 gap-1"
+                            <Button size="sm" variant="danger-ghost" className="h-7 text-xs gap-1"
                               disabled={busyId === exp.id} onClick={() => { setRejectId(exp.id); setRejectionReason(""); }}>
                               <XCircle className="h-3.5 w-3.5" /> Reject
                             </Button>
                           </>
                         )}
                         {canManage && exp.status === "APPROVED" && exp.reimbursable !== false && exp.userId !== user?.id && (
-                          <Button size="sm" variant="outline" className="h-7 text-xs text-blue-600 hover:text-blue-700 gap-1"
+                          <Button size="sm" variant="outline" className="h-7 text-xs text-info hover:text-info gap-1"
                             disabled={busyId === exp.id} onClick={() => reimburseExpense(exp.id)}>
                             <Wallet className="h-3.5 w-3.5" /> Mark Reimbursed
                           </Button>
@@ -430,38 +430,34 @@ export default function ExpensesPage() {
 
           <form onSubmit={handleCreate} className="space-y-4 mt-2">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Category *</Label>
+              <Field label="Category" required>
                 <Select value={category} onValueChange={setCategory}>
-                  <SelectTrigger aria-label="Category"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.entries(CATEGORY_MAP).map(([k, v]) => (
                       <SelectItem key={k} value={k}>{v.icon} {v.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label>Spend Date *</Label>
-                <Input aria-label="Spend Date" type="date" value={spendDate} onChange={e => setSpendDate(e.target.value)} required />
-              </div>
+              <Field label="Spend Date" required>
+                <Input type="date" value={spendDate} onChange={e => setSpendDate(e.target.value)} required />
+              </Field>
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Description *</Label>
-              <Input aria-label="Description"
+            <Field label="Description" required>
+              <Input
                 placeholder="e.g. Flight tickets to Mumbai for client shoot, Uber conveyance, lunch with client"
                 value={description}
                 onChange={e => setDescription(e.target.value)}
                 required
               />
-            </div>
+            </Field>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Total Amount (₹ incl. GST) *</Label>
-                <Input aria-label="Total Amount (₹ incl. GST)"
+              <Field label="Total Amount (₹ incl. GST)" required>
+                <Input
                   type="number"
                   step="0.01"
                   min="1"
@@ -471,12 +467,11 @@ export default function ExpensesPage() {
                   onChange={e => setAmount(e.target.value)}
                   required
                 />
-              </div>
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label>GST Rate (%)</Label>
+              <Field label="GST Rate (%)">
                 <Select value={taxPercent} onValueChange={setTaxPercent}>
-                  <SelectTrigger aria-label="GST Rate (%)"><SelectValue /></SelectTrigger>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="0">0% (Nil / Exempt)</SelectItem>
                     <SelectItem value="5">5% (Transport / Food)</SelectItem>
@@ -485,7 +480,7 @@ export default function ExpensesPage() {
                     <SelectItem value="28">28% (Luxury / Vehicles)</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
 
             {numAmt > 0 && numPct > 0 && (
@@ -502,21 +497,18 @@ export default function ExpensesPage() {
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Vendor Name</Label>
-                <Input aria-label="Vendor Name" placeholder="e.g. IndiGo Airlines, Taj Catering, Camera Rentals" value={vendorName} onChange={e => setVendorName(e.target.value)} />
-              </div>
+              <Field label="Vendor Name">
+                <Input placeholder="e.g. IndiGo Airlines, Taj Catering, Camera Rentals" value={vendorName} onChange={e => setVendorName(e.target.value)} />
+              </Field>
 
-              <div className="space-y-1.5">
-                <Label>Vendor GSTIN</Label>
-                <Input aria-label="Vendor GSTIN" placeholder="15-character GSTIN" value={vendorGstin} aria-invalid={gstinInvalid} className="font-mono" onChange={e => setVendorGstin(e.target.value)} />
-              </div>
+              <Field label="Vendor GSTIN">
+                <Input placeholder="15-character GSTIN" value={vendorGstin} aria-invalid={gstinInvalid} className="font-mono" onChange={e => setVendorGstin(e.target.value)} />
+              </Field>
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Receipt Ref / Invoice Number / Bill URL</Label>
-              <Input aria-label="Receipt Ref / Invoice Number / Bill URL" placeholder="e.g. REC-9843 or Google Drive Link" value={receiptReference} onChange={e => setReceiptReference(e.target.value)} />
-            </div>
+            <Field label="Receipt Ref / Invoice Number / Bill URL">
+              <Input placeholder="e.g. REC-9843 or Google Drive Link" value={receiptReference} onChange={e => setReceiptReference(e.target.value)} />
+            </Field>
 
             <div className="flex flex-col gap-2 pt-1">
               {canManage && <label className="flex items-center gap-2 text-sm cursor-pointer">
@@ -529,10 +521,9 @@ export default function ExpensesPage() {
               </label>
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Internal Notes</Label>
-              <Textarea aria-label="Internal Notes" rows={2} placeholder="Any additional context for accountant..." value={notes} onChange={e => setNotes(e.target.value)} />
-            </div>
+            <Field label="Internal Notes">
+              <Textarea rows={2} placeholder="Any additional context for accountant..." value={notes} onChange={e => setNotes(e.target.value)} />
+            </Field>
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
@@ -548,15 +539,14 @@ export default function ExpensesPage() {
           <DialogHeader>
             <DialogTitle>Reject Expense Claim</DialogTitle>
           </DialogHeader>
-          <div className="space-y-3 mt-2">
-            <Label>Reason for rejection *</Label>
-            <Input aria-label="Reason for rejection"
+          <Field label="Reason for rejection" required className="space-y-3 mt-2">
+            <Input
               placeholder="e.g. Missing valid GST receipt, exceeds budget limit"
               value={rejectionReason}
               aria-invalid={rejectionReason !== "" && !rejectionReason.trim()}
               onChange={e => setRejectionReason(e.target.value)}
             />
-          </div>
+          </Field>
           <DialogFooter className="mt-4">
             <Button variant="outline" onClick={() => setRejectId(null)}>Cancel</Button>
             <Button variant="destructive" onClick={rejectExpense} disabled={!!busyId}>Confirm Rejection</Button>

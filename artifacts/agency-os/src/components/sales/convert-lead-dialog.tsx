@@ -6,6 +6,7 @@ import { useConvertLead, getListLeadsQueryKey, getListScheduledCallsQueryKey } f
 import type { Lead } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Field } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Rocket, CheckCircle2 } from "lucide-react";
@@ -84,18 +85,14 @@ export function ConvertLeadDialog({ lead, onClose }: { lead: Lead | null; onClos
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="convert-retainer">Monthly Retainer (₹)</Label>
+              <Field id="convert-retainer" label="Monthly Retainer (₹)" error={retainerInvalid ? "Enter an amount of 0 or more" : undefined}>
                 <Input
-                  id="convert-retainer"
                   type="number" min={0} step="any"
                   value={retainer}
                   onChange={(e) => setRetainer(e.target.value)}
                   placeholder="50000"
-                  aria-invalid={retainerInvalid}
                 />
-                {retainerInvalid && <p className="text-xs text-destructive">Enter an amount of 0 or more</p>}
-              </div>
+              </Field>
               <div className="space-y-1.5">
                 <Label htmlFor="convert-template">Project Template</Label>
                 <select id="convert-template" className={SELECT_CLASS} value={template} onChange={(e) => setTemplate(e.target.value)}>

@@ -20,6 +20,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { Field } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { useForm, Controller } from "react-hook-form";
 import { Plus, Trash2, UserCog, Mail, Pencil, Search, ShieldCheck, UserCheck, UserX, Eye, EyeOff, KeyRound } from "lucide-react";
@@ -328,7 +329,7 @@ export default function UsersPage() {
             </Card>
             <Card className="bg-violet-500/[0.04] border-violet-500/15">
               <CardContent className="p-4 flex items-center gap-3">
-                <div className="h-9 w-9 rounded-lg bg-violet-500/10 flex items-center justify-center"><ShieldCheck className="h-4 w-4 text-violet-600" /></div>
+                <div className="h-9 w-9 rounded-lg bg-violet-500/10 flex items-center justify-center"><ShieldCheck className="h-4 w-4 text-violet-600 dark:text-violet-400" /></div>
                 <div><p className="text-xl font-bold leading-none">{adminCount}</p><p className="text-xs text-muted-foreground mt-1">Managers & admins</p></div>
               </CardContent>
             </Card>
@@ -478,29 +479,25 @@ export default function UsersPage() {
             <DialogTitle>{editId ? "Edit Team Member" : "Add Team Member"}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 mt-2">
-            <div className="space-y-1.5">
-              <Label>Full Name</Label>
-              <Input aria-label="Full Name" {...register("name", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })} placeholder="Jane Doe" data-testid="user-name" aria-invalid={!!errors.name} />
-              {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
-            </div>
-            <div className="space-y-1.5">
+            <Field label="Full Name" error={errors.name?.message}>
+              <Input {...register("name", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })} placeholder="Jane Doe" data-testid="user-name" />
+            </Field>
+            <Field error={errors.email?.message}>
               <div className="flex items-center justify-between">
                 <Label>Email / Username</Label>
                 <Button type="button" variant="link" className="h-auto p-0 text-xs text-primary" onClick={generateEmail}>
                   Generate Username
                 </Button>
               </div>
-              <Input aria-label="Email"
+              <Input
                 {...register("email", { required: "Required" })}
                 type="email"
                 placeholder="jane@agencyos.com"
                 data-testid="user-email"
-                aria-invalid={!!errors.email}
               />
-              {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
-            </div>
+            </Field>
             {!editId && (
-              <div className="space-y-1.5">
+              <Field error={errors.password?.message}>
                 <div className="flex items-center justify-between">
                   <Label>Password</Label>
                   <Button type="button" variant="link" className="h-auto p-0 text-xs text-primary" onClick={generatePassword}>
@@ -508,14 +505,13 @@ export default function UsersPage() {
                   </Button>
                 </div>
                 <div className="relative">
-                <Input aria-label="••••••••" {...register("password", {
+                <Input {...register("password", {
                   required: !editId ? "Required" : false,
                   validate: (v) => !v || v.length >= 8 || "Password must be at least 8 characters",
                 })}
                     type={showPassword ? "text" : "password"}
                     autoComplete="new-password"
                     placeholder="••••••••"
-                    aria-invalid={!!errors.password}
                     className="pr-10"
                   />
                   <button
@@ -527,11 +523,10 @@ export default function UsersPage() {
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
-                {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
-              </div>
+              </Field>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
+              <Field>
                  <div className="flex items-center justify-between">
                    <Label>Role</Label>
                    {isAdmin && (
@@ -542,7 +537,7 @@ export default function UsersPage() {
                  </div>
                 <Controller control={control} name="systemRole" render={({ field }) => (
                   <Select value={field.value ?? DEFAULT_NEW_USER_ROLE} onValueChange={(role) => { field.onChange(role); suggestModules(role); }} disabled={isSelfEdit}>
-                    <SelectTrigger aria-label="System role"><SelectValue /></SelectTrigger>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                        {roleOptions.map((k) => (
                          <SelectItem key={k} value={k}>{roleLabel(k)}</SelectItem>
@@ -550,22 +545,20 @@ export default function UsersPage() {
                     </SelectContent>
                   </Select>
                 )} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Department</Label>
-                <Input aria-label="Department" {...register("department")} placeholder="Design, Sales..." />
-              </div>
+              </Field>
+              <Field label="Department">
+                <Input {...register("department")} placeholder="Design, Sales..." />
+              </Field>
             </div>
 
             {editId && isAdmin && (
-              <div className="space-y-1.5">
-                <Label htmlFor="monthly-salary">Monthly salary (INR)</Label>
-                <Input id="monthly-salary" type="number" min="0" step="0.01" value={salary} onChange={(e) => setSalary(e.target.value)} placeholder="0" />
-              </div>
+              <Field id="monthly-salary" label="Monthly salary (INR)">
+                <Input type="number" min="0" step="0.01" value={salary} onChange={(e) => setSalary(e.target.value)} placeholder="0" />
+              </Field>
             )}
 
-            <div className="space-y-2 border-t pt-3 mt-3">
-              <Label className="text-sm font-semibold">Access Permissions</Label>
+            <div className="space-y-2 border-t pt-3 mt-3" role="group" aria-labelledby="access-permissions">
+              <p id="access-permissions" className="text-sm font-semibold">Access Permissions</p>
               <p className="text-xs text-muted-foreground">
                 {isSelfEdit ? "You cannot change your own role or module access." : "The ticked boxes are what give access; the role only suggests them. Tasks, Attendance and Leaves are always included."}
               </p>
@@ -615,23 +608,20 @@ export default function UsersPage() {
             <DialogTitle>Add a role</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>Role name</Label>
-              <Input aria-label="Role name"
+            <Field label="Role name" hint="Role names are saved as a reusable role for future team members.">
+              <Input
                 value={newRoleName}
                 onChange={(event) => setNewRoleName(event.target.value)}
                 placeholder="Project Coordinator"
               />
-              <p className="text-xs text-muted-foreground">Role names are saved as a reusable role for future team members.</p>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Description <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input aria-label="Description (optional)"
+            </Field>
+            <Field label={<>Description <span className="font-normal text-muted-foreground">(optional)</span></>}>
+              <Input
                 value={newRoleDescription}
                 onChange={(event) => setNewRoleDescription(event.target.value)}
                 placeholder="Coordinates projects and tasks"
               />
-            </div>
+            </Field>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setRoleDialogOpen(false)}>Cancel</Button>
