@@ -57,21 +57,24 @@ router.get("/", asyncHandler(async (req, res) => {
   }
 
   // Without `limit` the old default (100, max 200) applies. `limit`/`offset` (or `page`) select a slice and
-  // `X-Total-Count` always carries the number of rows matching the filters.
+  // `X-Total-Count` carries the number of rows matching the filters. `withTotal=false` skips that count and the
+  // header: the bell and the dashboard poll read only the body.
   const page = parsePagination(req, { defaultLimit: 100, maxLimit: MAX_PAGE_SIZE });
   const where = and(...conditions);
+  const withTotal = req.query.withTotal !== "false";
 
-  const [userNotifications, [{ total }], [{ unread }]] = await Promise.all([
+  const [userNotifications, totalRows, [{ unread }]] = await Promise.all([
     db.select().from(notifications).where(where).orderBy(sql`created_at desc`).limit(page.limit).offset(page.offset),
-    db.select({ total: sql<number>`count(*)::int` }).from(notifications).where(where),
-    // Unread count across all of the user's notifications (not just the filtered slice).
+    withTotal ? db.select({ total: sql<number>`count(*)::int` }).from(notifications).where(where) : null,
+    // Unread count across all of the user's notifications (not just the filtered slice). `false` is written into the
+    // SQL, not sent as a parameter, so that it matches the partial index notifications_user_id_unread_idx.
     db
       .select({ unread: sql<number>`count(*)::int` })
       .from(notifications)
-      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false), sql`read_at IS NULL`)),
+      .where(and(eq(notifications.userId, userId), sql`${notifications.isRead} = false`, sql`read_at IS NULL`)),
   ]);
   const unreadCount = Number(unread) || 0;
-  setTotalCount(res, Number(total) || 0);
+  if (totalRows) setTotalCount(res, Number(totalRows[0].total) || 0);
 
   return res.json({
     notifications: userNotifications.map((n) => ({

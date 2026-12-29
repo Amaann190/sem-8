@@ -4,9 +4,9 @@ import {
   clientsTable, projectsTable, tasksTable, invoicesTable,
   leaveRequestsTable, usersTable,
 } from "@workspace/db/schema";
-import { eq, sql, and, isNull } from "drizzle-orm";
+import { asc, eq, inArray, or, sql, and, isNull } from "drizzle-orm";
 import { projectClientAlive, taskClientAlive } from "../lib/clientAlive";
-import { isTaskDone, isProjectCompleted, PROJECT_STALLED_STATUSES } from "../lib/statusConstants";
+import { isTaskDone } from "../lib/statusConstants";
 import { asyncHandler } from "../lib/asyncHandler";
 import {
   requirePermission,
@@ -15,7 +15,8 @@ import {
   canManageProjectWorkspace,
   isPrivilegedRole,
 } from "../middleware/auth";
-import { daysUntilDue, getDashboardStatsService } from "../services/dashboardService";
+import { getDashboardStatsService } from "../services/dashboardService";
+import { computeProjectHealth, countIncompleteByProject } from "../services/projectHealth";
 import { getSetupChecklist } from "../services/setupChecklistService";
 import { getEffectiveModules } from "../middleware/moduleAccess";
 import { mapPgError } from "../middleware/errorHandler";
@@ -24,6 +25,13 @@ import { round2, toMoney } from "../lib/money";
 import { monthIST, startOfDayIST, todayIST } from "../lib/ist";
 
 const router = Router();
+
+/** Projects of a live client that this person created or has a live task in (as the first assignee, in any approval state). */
+const createdOrWorkedOnBy = (userId: string) => and(projectClientAlive, or(
+  eq(projectsTable.createdBy, userId),
+  inArray(projectsTable.id, db.select({ id: tasksTable.projectId }).from(tasksTable)
+    .where(and(eq(tasksTable.assigneeId, userId), isNull(tasksTable.deletedAt)))),
+));
 
 router.get("/stats", requireAuth, asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
@@ -100,157 +108,20 @@ router.get("/project-health", requirePermission("projects.view"), asyncHandler(a
     .from(usersTable)
     .where(eq(usersTable.id, userId));
 
+  const healthProject = { id: projectsTable.id, status: projectsTable.status, dueDate: projectsTable.dueDate };
   if (!canManageProjectWorkspace(user?.systemRole, user?.allowedModules)) {
-    const employeeTasks = await db
-      .select({ projectId: tasksTable.projectId })
-      .from(tasksTable)
-      .where(and(eq(tasksTable.assigneeId, userId), isNull(tasksTable.deletedAt)));
-
-    const assignedProjectIds = Array.from(new Set(employeeTasks.map((t) => t.projectId).filter(Boolean))) as string[];
-
-    const projects = await db
-      .select({
-        id: projectsTable.id,
-        status: projectsTable.status,
-        dueDate: projectsTable.dueDate,
-        createdBy: projectsTable.createdBy,
-      })
-      .from(projectsTable)
-      .where(projectClientAlive);
-
-    const myProjects = projects.filter((p) => p.createdBy === userId || assignedProjectIds.includes(p.id));
-    const myProjectIds = myProjects.map((p) => p.id);
-
-    const tasks = await db
-      .select({
-        projectId: tasksTable.projectId,
-        status: tasksTable.status,
-      })
-      .from(tasksTable)
-      .where(and(sql`${tasksTable.projectId} is not null`, isNull(tasksTable.deletedAt)));
-
-    const myTasks = tasks.filter((t) => t.projectId && myProjectIds.includes(t.projectId));
-
-    const projectTasksMap: Record<string, { total: number; incomplete: number }> = {};
-    for (const t of myTasks) {
-      if (t.projectId) {
-        if (!projectTasksMap[t.projectId]) {
-          projectTasksMap[t.projectId] = { total: 0, incomplete: 0 };
-        }
-        projectTasksMap[t.projectId].total++;
-        if (!isTaskDone(t.status)) {
-          projectTasksMap[t.projectId].incomplete++;
-        }
-      }
-    }
-
-    let onTrack = 0;
-    let atRisk = 0;
-    let delayed = 0;
-    let completed = 0;
-
-    const today = todayIST();
-
-    for (const p of myProjects) {
-      const status = p.status ?? "";
-      if (isProjectCompleted(status)) {
-        completed++;
-        continue;
-      }
-      if (PROJECT_STALLED_STATUSES.includes(status)) {
-        delayed++;
-        continue;
-      }
-
-      const taskInfo = projectTasksMap[p.id] || { total: 0, incomplete: 0 };
-      const hasIncompleteTasks = taskInfo.incomplete > 0;
-
-      if (p.dueDate) {
-        const diffDays = daysUntilDue(p.dueDate, today);
-
-        if (diffDays < 0) {
-          atRisk++;
-        } else if (diffDays <= 7 && hasIncompleteTasks) {
-          atRisk++;
-        } else {
-          onTrack++;
-        }
-      } else {
-        onTrack++;
-      }
-    }
-
-    return res.json({ onTrack, atRisk, delayed, completed, total: myProjects.length });
+    const myProjects = await db.select(healthProject).from(projectsTable).where(createdOrWorkedOnBy(userId));
+    const incomplete = myProjects.length > 0
+      ? await countIncompleteByProject(and(inArray(tasksTable.projectId, myProjects.map((p) => p.id)), isNull(tasksTable.deletedAt)))
+      : new Map<string, number>();
+    return res.json(computeProjectHealth(myProjects, incomplete, todayIST()));
   }
 
-  const [projects, tasks] = await Promise.all([
-    db
-      .select({
-        id: projectsTable.id,
-        status: projectsTable.status,
-        dueDate: projectsTable.dueDate,
-      })
-      .from(projectsTable)
-      .where(projectClientAlive),
-    db
-      .select({
-        projectId: tasksTable.projectId,
-        status: tasksTable.status,
-      })
-      .from(tasksTable)
-      .where(taskClientAlive),
+  const [projects, incomplete] = await Promise.all([
+    db.select(healthProject).from(projectsTable).where(projectClientAlive),
+    countIncompleteByProject(taskClientAlive),
   ]);
-
-  const projectTasksMap: Record<string, { total: number; incomplete: number }> = {};
-  for (const t of tasks) {
-    if (t.projectId) {
-      if (!projectTasksMap[t.projectId]) {
-        projectTasksMap[t.projectId] = { total: 0, incomplete: 0 };
-      }
-      projectTasksMap[t.projectId].total++;
-      if (!isTaskDone(t.status)) {
-        projectTasksMap[t.projectId].incomplete++;
-      }
-    }
-  }
-
-  let onTrack = 0;
-  let atRisk = 0;
-  let delayed = 0;
-  let completed = 0;
-
-  const today = todayIST();
-
-  for (const p of projects) {
-    const status = p.status ?? "";
-    if (isProjectCompleted(status)) {
-      completed++;
-      continue;
-    }
-    if (PROJECT_STALLED_STATUSES.includes(status)) {
-      delayed++;
-      continue;
-    }
-
-    const taskInfo = projectTasksMap[p.id] || { total: 0, incomplete: 0 };
-    const hasIncompleteTasks = taskInfo.incomplete > 0;
-
-    if (p.dueDate) {
-      const diffDays = daysUntilDue(p.dueDate, today);
-
-      if (diffDays < 0) {
-        atRisk++;
-      } else if (diffDays <= 7 && hasIncompleteTasks) {
-        atRisk++;
-      } else {
-        onTrack++;
-      }
-    } else {
-      onTrack++;
-    }
-  }
-
-  return res.json({ onTrack, atRisk, delayed, completed, total: projects.length });
+  return res.json(computeProjectHealth(projects, incomplete, todayIST()));
 }));
 
 router.get("/recent-activity", requirePermission("tasks.view"), asyncHandler(async (req, res) => {
@@ -300,18 +171,15 @@ router.get("/recent-activity", requirePermission("tasks.view"), asyncHandler(asy
       .from(leaveRequestsTable)
       .where(eq(leaveRequestsTable.userId, userId)) : [];
 
-    const allProjects = canViewProjects ? await db
+    const myProjects = canViewProjects ? await db
       .select({
         id: projectsTable.id,
         name: projectsTable.name,
-        createdBy: projectsTable.createdBy,
         createdAt: projectsTable.createdAt,
       })
       .from(projectsTable)
-      .where(projectClientAlive) : [];
-
-    const assignedProjectIds = Array.from(new Set(employeeTasks.map((t) => t.projectId).filter(Boolean))) as string[];
-    const myProjects = allProjects.filter((p) => p.createdBy === userId || assignedProjectIds.includes(p.id));
+      .where(createdOrWorkedOnBy(userId))
+      .orderBy(asc(projectsTable.createdAt), asc(projectsTable.id)) : [];
 
     const activities: any[] = [];
     for (const t of employeeTasks) {

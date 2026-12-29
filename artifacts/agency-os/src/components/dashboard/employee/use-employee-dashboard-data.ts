@@ -78,7 +78,7 @@ export function useEmployeeDashboardData(
 
   const unreadNotifications = useQuery<{ unreadCount?: number }>({
     queryKey: ["/api/notifications", "unread-count"],
-    queryFn: () => apiJson<{ unreadCount?: number }>("/api/notifications?limit=1"),
+    queryFn: () => apiJson<{ unreadCount?: number }>("/api/notifications?limit=1&withTotal=false"),
   });
 
   const financeSummary = useQuery<FinanceSummary>({

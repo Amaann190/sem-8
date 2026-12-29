@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import crypto from "crypto";
 import { db } from "@workspace/db";
 import {
@@ -13,13 +13,14 @@ import {
   activityLogsTable,
   workflowOutboxTable,
 } from "@workspace/db/schema";
-import { eq, and, sql, desc, inArray, isNull } from "drizzle-orm";
+import { eq, and, or, sql, desc, inArray, isNotNull, isNull, ne, notInArray } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID, isPastDate } from "../lib/validation";
 import { requirePermission, requireAnyPermission } from "../middleware/auth";
 import { assertClientAccess, accessibleClientIds } from "../lib/clientAccess";
 import { escapeHtml, findUnsafeLinkField, sendSandboxedHtml } from "../lib/htmlSafety";
+import { parseOptInPage, selectListFields, setTotalCount } from "../lib/pagination";
 import { NotificationService } from "../services/notificationService";
 import {
   autoAssignMonthContentPosts,
@@ -259,7 +260,36 @@ const CONTENT_COLUMNS = {
   createdAt: contentPostsTable.createdAt,
 };
 
+// Statuses after the shoot. Keep equal to PAST_SHOOT_STATUSES in the web app's pages/employee/content.tsx.
+const PAST_SHOOT_STATUSES = ["IN_REVIEW", "ADMIN_APPROVED", "SCHEDULED", "SCHEDULING", "PUBLISHED", "POSTED", "COMPLETED"];
+
+/**
+ * `queue=mine`: every post one of the three tabs of the employee content page can show. "My queue" is the caller's own
+ * posts (a revision waiting for the caller as editor is among them); the shoot and editing tabs show everybody's.
+ */
+function inQueueOf(req: Request & { userId?: string }) {
+  const userId = req.userId ?? "";
+  const p = contentPostsTable;
+  return or(
+    eq(p.currentOwnerId, userId),
+    eq(p.assigneeId, userId),
+    eq(p.videographerId, userId),
+    eq(p.editorId, userId),
+    eq(p.ideationAssignedTo, userId),
+    inArray(p.status, ["SHOOTING", "PRODUCTION", "DESIGNING"]),
+    and(ne(p.shootDate, ""), notInArray(sql`COALESCE(${p.status}, '')`, PAST_SHOOT_STATUSES)),
+  );
+}
+
+/** The list columns named in `fields` (always with `id`), so the rest is never read; all of them without it. */
+function listColumns(req: Request): typeof CONTENT_COLUMNS {
+  const [wanted] = selectListFields(req, [CONTENT_COLUMNS]);
+  // Own keys only: a name such as "constructor" is not a column.
+  return Object.fromEntries(Object.entries(CONTENT_COLUMNS).filter(([key]) => Object.hasOwn(wanted, key))) as typeof CONTENT_COLUMNS;
+}
+
 // ─── GET /api/content ─────────────────────────────────────────
+// Optional: limit, offset, page (then X-Total-Count is set), fields=a,b and queue=mine. Without them: every post, every column.
 router.get("/", requirePermission("content.view"), asyncHandler(async (req, res) => {
   const { clientId, month, status, currentOwnerId, internalApprovalStatus } = req.query as Record<string, string>;
 
@@ -276,16 +306,59 @@ router.get("/", requirePermission("content.view"), asyncHandler(async (req, res)
     conditions.push(like(contentPostsTable.scheduledAt, `${month}%`));
   }
 
-  const rows = await db
-    .select(CONTENT_COLUMNS)
+  if (req.query.queue !== undefined) {
+    if (req.query.queue !== "mine") throw createError("queue can only be: mine", 400, "VALIDATION_ERROR", "queue");
+    conditions.push(inQueueOf(req));
+  }
+  const page = parseOptInPage(req);
+  const where = and(isNull(clientsTable.deletedAt), ...conditions);
+
+  const listQuery = db
+    .select(listColumns(req))
     .from(contentPostsTable)
     .leftJoin(clientsTable, eq(contentPostsTable.clientId, clientsTable.id))
-    .where(and(isNull(clientsTable.deletedAt), ...conditions))
+    .where(where)
     .orderBy(
       sql`CASE WHEN ${contentPostsTable.scheduledAt} IS NULL THEN 1 ELSE 0 END`,
       contentPostsTable.scheduledAt,
-      desc(contentPostsTable.createdAt)
-    );
+      desc(contentPostsTable.createdAt),
+      contentPostsTable.id
+    )
+    .$dynamic();
+  if (!page.requested) return res.json(await listQuery);
+
+  const [rows, [counted]] = await Promise.all([
+    listQuery.limit(page.limit).offset(page.offset),
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(contentPostsTable)
+      .leftJoin(clientsTable, eq(contentPostsTable.clientId, clientsTable.id))
+      .where(where),
+  ]);
+  setTotalCount(res, counted.total);
+  return res.json(rows);
+}));
+
+// ─── GET /api/content/clients ─────────────────────────────────
+// One row per client that has posts, in the order in which the clients first appear in the list above.
+router.get("/clients", requirePermission("content.view"), asyncHandler(async (_req, res) => {
+  const p = contentPostsTable;
+  const firstPost = db
+    .selectDistinctOn([p.clientId], { clientId: p.clientId, scheduledAt: p.scheduledAt, createdAt: p.createdAt, postId: p.id })
+    .from(p)
+    .orderBy(p.clientId, p.scheduledAt, desc(p.createdAt), p.id)
+    .as("first_post");
+  const rows = await db
+    .select({
+      clientId: clientsTable.id,
+      clientName: clientsTable.companyName,
+      clientStatus: clientsTable.status,
+      clientCategory: clientsTable.category,
+    })
+    .from(firstPost)
+    .innerJoin(clientsTable, eq(clientsTable.id, firstPost.clientId))
+    .where(isNull(clientsTable.deletedAt))
+    .orderBy(firstPost.scheduledAt, desc(firstPost.createdAt), firstPost.postId);
   return res.json(rows);
 }));
 
@@ -1434,7 +1507,13 @@ router.post("/:id/client-approve", requirePermission("content.edit"), asyncHandl
 
 // Route to check upcoming scheduled posts (1-2 days before posting date) that require Manager Approval
 router.post("/check-upcoming-approvals", requirePermission("content.view"), asyncHandler(async (_req, res) => {
-  const allPosts = await db.select(CONTENT_COLUMNS).from(contentPostsTable);
+  const p = contentPostsTable;
+  // The date window stays in JS: a batch upload stores the date as it was typed, so not every value is YYYY-MM-DD.
+  const allPosts = await db
+    .select({ id: p.id, title: p.title, scheduledAt: p.scheduledAt, internalApprovalStatus: p.internalApprovalStatus })
+    .from(p)
+    .where(and(isNotNull(p.scheduledAt), sql`${p.internalApprovalStatus} IS DISTINCT FROM 'APPROVED'`))
+    .orderBy(p.createdAt, p.id);
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const twoDaysFromNow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 23, 59, 59, 999);

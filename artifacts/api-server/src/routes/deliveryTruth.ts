@@ -12,14 +12,14 @@ import {
   workflowOutboxTable,
   usersTable,
 } from "@workspace/db/schema";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, notInArray, sql, type AnyColumn } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requireAnyPermission, requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { accessibleClientIds, canViewAllClients, assertClientAccess } from "../lib/clientAccess";
-import { addDays, istDate, monthIST, todayIST } from "../lib/ist";
-import { isTaskDone } from "../lib/statusConstants";
+import { addDays, istDate, monthIST, startOfDayIST, todayIST } from "../lib/ist";
+import { TASK_DONE_STATUSES } from "../lib/statusConstants";
 
 const router = Router();
 
@@ -52,51 +52,139 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     : monthIST();
   const clientFilter = params.clientId && isValidUUID(params.clientId) ? params.clientId : null;
 
-  const [allClients, allProjects, allTasks, allPosts, allIdeas, refs, allPlans, outboxFailures, users] = await Promise.all([
-    db.select().from(clientsTable).where(isNull(clientsTable.deletedAt)),
-    db.select().from(projectsTable).where(isNull(projectsTable.deletedAt)),
-    db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
-    db.select().from(contentPostsTable),
-    db.select().from(contentIdeasTable),
-    db.select({ ideaId: ideaReferencesTable.ideaId }).from(ideaReferencesTable),
-    db.select().from(monthlyContentPlansTable).where(eq(monthlyContentPlansTable.month, month)),
-    db.select().from(workflowOutboxTable).where(eq(workflowOutboxTable.status, "FAILED")),
-    db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable),
-  ]);
+  const todayStr = todayIST();
+  const soonDate = addDays(todayStr, 3);
 
   // null = every client. Otherwise everything below is limited to the caller's own clients.
-  const visible = params.visibleClientIds ? new Set(params.visibleClientIds) : null;
-  const seen = (id: string | null) => !visible || Boolean(id && visible.has(id));
-  const clients = allClients.filter((c) => seen(c.id));
-  const projects = allProjects.filter((p) => seen(p.clientId));
-  const visibleProjectIds = new Set(projects.map((p) => p.id));
-  const tasks = visible ? allTasks.filter((t) => t.projectId && visibleProjectIds.has(t.projectId)) : allTasks;
-  const posts = allPosts.filter((p) => seen(p.clientId));
-  const ideas = allIdeas.filter((i) => seen(i.clientId));
-  const plans = allPlans.filter((p) => seen(p.clientId));
+  const visible = params.visibleClientIds ?? null;
+  const isScoped = Boolean(clientFilter || visible);
+  /** Limits a query to the chosen client and to the clients the caller may see. */
+  const inScope = (clientColumn: AnyColumn) =>
+    and(clientFilter ? eq(clientColumn, clientFilter) : undefined, visible ? inArray(clientColumn, visible) : undefined);
+
+  const liveProjects = and(isNull(projectsTable.deletedAt), inScope(projectsTable.clientId));
+  // In a client view only tasks of that client's projects count; the agency-wide view also has tasks without a project.
+  const scopedTasks = and(
+    isNull(tasksTable.deletedAt),
+    isScoped
+      ? inArray(tasksTable.projectId, db.select({ id: projectsTable.id }).from(projectsTable).where(liveProjects))
+      : undefined,
+  );
+  const isOpenTask = notInArray(sql`COALESCE(${tasksTable.status}, '')`, [...TASK_DONE_STATUSES, "CANCELLED"]);
+  const monthIdeas = and(eq(contentIdeasTable.month, month), inScope(contentIdeasTable.clientId));
+
+  // Two waves of at most five queries: the connection pool holds ten and is shared by every request.
+  const [scopedPosts, scopedIdeas, [projectCount], [taskCounts], unassignedTasks] = await Promise.all([
+    db
+      .select({
+        id: contentPostsTable.id,
+        title: contentPostsTable.title,
+        clientId: contentPostsTable.clientId,
+        ideaId: contentPostsTable.ideaId,
+        contentType: contentPostsTable.contentType,
+        format: contentPostsTable.format,
+        scheduledAt: contentPostsTable.scheduledAt,
+        status: contentPostsTable.status,
+        approvalStatus: contentPostsTable.approvalStatus,
+        internalApprovalStatus: contentPostsTable.internalApprovalStatus,
+        clientApprovalStatus: contentPostsTable.clientApprovalStatus,
+        finalUploadStatus: contentPostsTable.finalUploadStatus,
+        publishingStatus: contentPostsTable.publishingStatus,
+        verificationStatus: contentPostsTable.verificationStatus,
+        needsRevision: contentPostsTable.needsRevision,
+        publishedUrl: contentPostsTable.publishedUrl,
+        publicationProofUrl: contentPostsTable.publicationProofUrl,
+        assigneeId: contentPostsTable.assigneeId,
+        currentOwnerId: contentPostsTable.currentOwnerId,
+        editorId: contentPostsTable.editorId,
+        designerId: contentPostsTable.designerId,
+        publisherId: contentPostsTable.publisherId,
+        approverId: contentPostsTable.approverId,
+      })
+      .from(contentPostsTable)
+      .where(
+        and(
+          inScope(contentPostsTable.clientId),
+          // A post belongs to one month only: its post date, else the IST day it was published. Undated ones count in none.
+          sql`CASE WHEN COALESCE(${contentPostsTable.scheduledAt}, '') <> '' THEN ${contentPostsTable.scheduledAt}
+            ELSE to_char(${contentPostsTable.publishedAt} AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') END LIKE ${`${month}%`}`,
+        ),
+      )
+      .orderBy(asc(contentPostsTable.createdAt), asc(contentPostsTable.id)),
+    db
+      .select({
+        id: contentIdeasTable.id,
+        title: contentIdeasTable.title,
+        clientId: contentIdeasTable.clientId,
+        status: contentIdeasTable.status,
+        proposedDate: contentIdeasTable.proposedDate,
+        assignedIdeatorId: contentIdeasTable.assignedIdeatorId,
+        reviewerId: contentIdeasTable.reviewerId,
+      })
+      .from(contentIdeasTable)
+      .where(monthIdeas)
+      .orderBy(asc(contentIdeasTable.createdAt), asc(contentIdeasTable.id)),
+    db
+      .select({ active: sql<number>`(count(*) FILTER (WHERE ${projectsTable.status} IS DISTINCT FROM 'COMPLETED'))::int` })
+      .from(projectsTable)
+      .where(liveProjects),
+    db
+      .select({
+        overdue: sql<number>`(count(*) FILTER (WHERE ${and(lt(tasksTable.dueDate, startOfDayIST(todayStr)), isOpenTask)}))::int`,
+        blocked: sql<number>`(count(*) FILTER (WHERE ${tasksTable.status} = 'BLOCKED'))::int`,
+      })
+      .from(tasksTable)
+      .where(scopedTasks),
+    db
+      .select({ id: tasksTable.id, title: tasksTable.title, dueDate: tasksTable.dueDate })
+      .from(tasksTable)
+      .where(and(scopedTasks, isNull(tasksTable.assigneeId), isOpenTask))
+      .orderBy(asc(tasksTable.createdAt), asc(tasksTable.id)),
+  ]);
+
+  const [clients, plans, users, refs, outboxFailures] = await Promise.all([
+    db
+      .select({
+        id: clientsTable.id,
+        companyName: clientsTable.companyName,
+        status: clientsTable.status,
+        deliverableQuotas: clientsTable.deliverableQuotas,
+      })
+      .from(clientsTable)
+      .where(and(isNull(clientsTable.deletedAt), inScope(clientsTable.id)))
+      .orderBy(asc(clientsTable.createdAt), asc(clientsTable.id)),
+    db
+      .select({ clientId: monthlyContentPlansTable.clientId, targets: monthlyContentPlansTable.targets })
+      .from(monthlyContentPlansTable)
+      .where(and(eq(monthlyContentPlansTable.month, month), inScope(monthlyContentPlansTable.clientId))),
+    db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable),
+    scopedIdeas.length
+      ? db
+          .select({ ideaId: ideaReferencesTable.ideaId })
+          .from(ideaReferencesTable)
+          .where(inArray(ideaReferencesTable.ideaId, db.select({ id: contentIdeasTable.id }).from(contentIdeasTable).where(monthIdeas)))
+      : [],
+    // Outbox failures are not tied to a client, so they only belong on the agency-wide view.
+    isScoped
+      ? []
+      : db
+          .select({
+            id: workflowOutboxTable.id,
+            eventType: workflowOutboxTable.eventType,
+            entityType: workflowOutboxTable.entityType,
+            entityId: workflowOutboxTable.entityId,
+            lastError: workflowOutboxTable.lastError,
+          })
+          .from(workflowOutboxTable)
+          .where(eq(workflowOutboxTable.status, "FAILED"))
+          .orderBy(asc(workflowOutboxTable.createdAt), asc(workflowOutboxTable.id)),
+  ]);
 
   const userMap = new Map(users.map((u) => [u.id, u.name]));
   const clientMap = new Map(clients.map((c) => [c.id, c]));
   const refIdeaSet = new Set(refs.map((r) => r.ideaId));
 
-  const todayStr = todayIST();
-  const soonDate = addDays(todayStr, 3);
-
-  const scopedPosts = posts.filter((p) => {
-    if (clientFilter && p.clientId !== clientFilter) return false;
-    // A post belongs to one month only: its post date, else the day it was published. Undated ones count in none.
-    const day = p.scheduledAt ? String(p.scheduledAt) : p.publishedAt ? istDate(p.publishedAt) : "";
-    return day.startsWith(month);
-  });
-
-  const scopedIdeas = ideas.filter((i) => {
-    if (clientFilter && i.clientId !== clientFilter) return false;
-    if (i.month !== month) return false;
-    return true;
-  });
-
-  const activeClients = clients.filter((c) => c.status === "ACTIVE" && (!clientFilter || c.id === clientFilter));
-  const activeProjects = projects.filter((p) => p.status !== "COMPLETED" && (!clientFilter || p.clientId === clientFilter));
+  const activeClients = clients.filter((c) => c.status === "ACTIVE");
 
   const nonCancelledPosts = scopedPosts.filter((p) => p.status !== "CANCELLED");
   const isCreativeApproved = (p: typeof scopedPosts[number]) =>
@@ -121,17 +209,9 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     // internalApprovalStatus is PENDING from creation, so only the stage says a post is waiting for review.
     nonCancelledPosts.filter((p) => p.status === "IN_REVIEW").length;
 
-  // When a client is selected, task numbers and alerts cover only that client's projects.
-  const clientProjectIds = new Set(projects.filter((p) => p.clientId === clientFilter).map((p) => p.id));
-  const scopedTasks = clientFilter ? tasks.filter((t) => t.projectId && clientProjectIds.has(t.projectId)) : tasks;
-  const isOpenTask = (t: typeof tasks[number]) => !isTaskDone(t.status) && t.status !== "CANCELLED";
-  const overdueTasks = scopedTasks.filter((t) => t.dueDate && istDate(t.dueDate) < todayStr && isOpenTask(t)).length;
-  const blockedWork = scopedTasks.filter((t) => t.status === "BLOCKED").length;
-
   // Total planned from monthly_content_plans or client deliverableQuotas
   let totalPlanned = 0;
   for (const plan of plans) {
-    if (clientFilter && plan.clientId !== clientFilter) continue;
     const t = (plan.targets || {}) as Record<string, number>;
     for (const v of Object.values(t)) totalPlanned += Number(v) || 0;
   }
@@ -269,25 +349,22 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     }
   }
 
-  for (const t of scopedTasks) {
-    if (!t.assigneeId && isOpenTask(t)) {
-      alerts.push({
-        id: `att-unassigned-${t.id}`,
-        category: "UNASSIGNED_TASKS",
-        severity: "MEDIUM",
-        title: t.title,
-        subtitle: "Active task has no assigned owner.",
-        entityType: "TASK",
-        entityId: t.id,
-        actionUrl: "/tasks",
-        responsibleName: "Unassigned",
-        dueDate: t.dueDate ? istDate(t.dueDate) : null,
-      });
-    }
+  for (const t of unassignedTasks) {
+    alerts.push({
+      id: `att-unassigned-${t.id}`,
+      category: "UNASSIGNED_TASKS",
+      severity: "MEDIUM",
+      title: t.title,
+      subtitle: "Active task has no assigned owner.",
+      entityType: "TASK",
+      entityId: t.id,
+      actionUrl: "/tasks",
+      responsibleName: "Unassigned",
+      dueDate: t.dueDate ? istDate(t.dueDate) : null,
+    });
   }
 
-  // Outbox failures are not tied to a client, so they only belong on the agency-wide view.
-  for (const fail of clientFilter || visible ? [] : outboxFailures) {
+  for (const fail of outboxFailures) {
     alerts.push({
       id: `att-fail-${fail.id}`,
       category: "FAILED_WORKFLOW_OPERATIONS",
@@ -389,7 +466,7 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
     month,
     kpis: {
       activeClients: activeClients.length,
-      activeProjects: activeProjects.length,
+      activeProjects: projectCount.active,
       totalPlanned,
       approvedContent,
       pendingIdeation,
@@ -398,8 +475,8 @@ export async function computeDeliveryTruth(params: { month?: string; clientId?: 
       uploadedAwaitingPublish,
       scheduledOverdue,
       publishedAndVerified,
-      overdueTasks,
-      blockedWork,
+      overdueTasks: taskCounts.overdue,
+      blockedWork: taskCounts.blocked,
     },
     alerts,
     clientDeliveries,

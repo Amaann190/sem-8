@@ -2,7 +2,7 @@ import { Router } from "express";
 import { safeHttpUrl } from "../lib/htmlSafety";
 import { db } from "@workspace/db";
 import { meetings, meetingAttendees, notifications, users, clients, projects } from "@workspace/db/schema";
-import { eq, and, sql, inArray, or, ne } from "drizzle-orm";
+import { eq, and, sql, inArray, or, ne, asc, gte, lt, type SQL } from "drizzle-orm";
 import {
   requirePermission,
   canManageEnabledSection,
@@ -14,7 +14,9 @@ import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { meetingLogger } from "../lib/logger";
 import { assertOneOf, assertTransition, type TransitionTable } from "../lib/stateMachine";
-import { IST } from "../lib/ist";
+import { IST, startOfDayIST } from "../lib/ist";
+import { countWhere, parseOptInPage, setTotalCount } from "../lib/pagination";
+import { isValidDateString } from "../lib/payroll-calc";
 
 // Two "shoot" models exist side by side and are deliberately NOT merged here (5.2-25):
 //  1. the `shoots` table (routes/shoots.ts): a dedicated production record with crew/FKs, used by the shoots module;
@@ -42,6 +44,8 @@ function formatMeetingTime(at: Date): string {
   });
   return `${text} IST`;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000; // an IST day is always 24 hours
 
 const router = Router();
 const SHOOT_TITLE_PREFIX = "[SHOOT] ";
@@ -117,7 +121,8 @@ router.use((req, res, next): void => {
   next();
 });
 
-// GET /meetings - List meetings with filters
+// GET /meetings - List meetings with filters. Optional: `from` and `to` (YYYY-MM-DD, IST days, both included, by start
+// time) and `limit`/`offset`/`page` (at most 200 rows, with X-Total-Count). Without them every meeting comes back.
 router.get("/", requirePermission("meetings.view"), asyncHandler(async (req, res) => {
   const { clientId, projectId } = req.query as Record<string, string>;
   const userId = (req as any).userId;
@@ -140,14 +145,28 @@ router.get("/", requirePermission("meetings.view"), asyncHandler(async (req, res
     if (!isValidUUID(projectId)) throw createError("Invalid projectId format", 400);
     conditions.push(eq(meetings.projectId, projectId));
   }
+  const { from, to } = req.query;
+  if (from) {
+    if (!isValidDateString(from)) throw createError("from must be a date in YYYY-MM-DD format", 400, undefined, "from");
+    conditions.push(gte(meetings.startTime, startOfDayIST(from)));
+  }
+  if (to) {
+    if (!isValidDateString(to)) throw createError("to must be a date in YYYY-MM-DD format", 400, undefined, "to");
+    conditions.push(lt(meetings.startTime, new Date(startOfDayIST(to).getTime() + DAY_MS)));
+  }
+  const page = parseOptInPage(req);
+  const readMeetings = async (where?: SQL) => {
+    const query = db.select().from(meetings).where(where).orderBy(asc(meetings.startTime), asc(meetings.id)).$dynamic();
+    if (!page.requested) return query;
+    setTotalCount(res, await countWhere(meetings, where));
+    return query.limit(page.limit).offset(page.offset);
+  };
 
   const isPrivileged = canManageMeetingWorkspace(userRole, (req as any).userConfiguredModules);
 
   let allMeetings;
   if (isPrivileged) {
-    allMeetings = await db.select().from(meetings)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-        .orderBy(sql`start_time asc`);
+    allMeetings = await readMeetings(conditions.length > 0 ? and(...conditions) : undefined);
   } else {
     // For regular employees, find meetings where they are organizer, creator, or attendee
     const attendeeMeetings = await db.select({ meetingId: meetingAttendees.meetingId })
@@ -166,9 +185,7 @@ router.get("/", requirePermission("meetings.view"), asyncHandler(async (req, res
     const userCondition = or(...userOrConditions)!;
     const finalConditions = conditions.length > 0 ? and(userCondition, ...conditions) : userCondition;
 
-    allMeetings = await db.select().from(meetings)
-      .where(finalConditions)
-      .orderBy(sql`start_time asc`);
+    allMeetings = await readMeetings(finalConditions);
   }
 
   if (allMeetings.length === 0) {

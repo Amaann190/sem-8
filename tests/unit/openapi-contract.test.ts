@@ -351,3 +351,48 @@ describe("openapi.yaml describes the Phase 3 routes", () => {
     expect(Object.keys(body.properties).sort()).toEqual(["componentStack", "errorId", "message", "name", "path", "stack"]);
   });
 });
+
+describe("openapi.yaml describes the Phase 4 list parameters", () => {
+  const listOf = (p: string) => {
+    const op = spec.paths[p]?.get;
+    expect(op, `GET ${p} is not in the spec`).toBeDefined();
+    return op;
+  };
+
+  it.each([
+    ["/content-posts", "limit", { type: "integer" }],
+    ["/content-posts", "offset", { type: "integer", minimum: 0 }],
+    ["/content-posts", "page", { type: "integer" }],
+    ["/content-posts", "fields", { type: "string" }],
+    ["/content-posts", "queue", { type: "string", enum: ["mine"] }],
+    ["/meetings", "from", { type: "string" }],
+    ["/meetings", "to", { type: "string" }],
+    ["/meetings", "limit", { type: "integer" }],
+    ["/meetings", "offset", { type: "integer", minimum: 0 }],
+    ["/meetings", "page", { type: "integer" }],
+    ["/notifications", "withTotal", { type: "string", enum: ["true", "false"] }],
+  ])("new: GET %s has the optional query parameter %s", (p, name, schema) => {
+    const param = (listOf(p).parameters ?? []).find((x: any) => x.in === "query" && x.name === name);
+    expect(param, `GET ${p} does not declare ${name}`).toBeDefined();
+    expect(param.required ?? false).toBe(false);
+    expect(param.schema).toEqual(schema);
+  });
+
+  it.each(["/content-posts", "/meetings", "/notifications"])("new: GET %s declares X-Total-Count and the 400 answer", (p) => {
+    const responses = listOf(p).responses;
+    expect(responses["200"].headers?.["X-Total-Count"]?.schema).toEqual({ type: "integer" });
+    expect(Object.keys(responses)).toContain("400");
+  });
+
+  it("new: GET /content-posts/clients answers with one row per client and can be refused with 401 and 403", () => {
+    const op = listOf("/content-posts/clients");
+    expect(op.security).toBeUndefined();
+    expect(Object.keys(op.responses)).toEqual(expect.arrayContaining(["200", "401", "403"]));
+    const answer = op.responses["200"].content["application/json"].schema;
+    expect(answer.type).toBe("array");
+    const row = shapeOf(answer.items);
+    expect([...row.required].sort()).toEqual(["clientCategory", "clientId", "clientName", "clientStatus"]);
+    expect(Object.keys(row.properties).sort()).toEqual(["clientCategory", "clientId", "clientName", "clientStatus"]);
+    expect(row.properties.clientCategory.type).toEqual(["string", "null"]);
+  });
+});

@@ -8,6 +8,13 @@ The full API is described in [`lib/api-spec/openapi.yaml`](../lib/api-spec/opena
 
 The list endpoints for clients, projects, proposals, quotations, purchase orders, vendors, tasks, invoices and leads return everything by default. Send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the total comes back in the `X-Total-Count` response header. Tasks also accept `projectId`, `subprojectId`, `assigneeId` and `clientId` filters, projects and proposals accept `clientId`, invoices accept `clientId` and `status`.
 
+The content posts and meetings lists work the same way, but send `X-Total-Count` only when `limit`, `offset` or `page` is in the request. `offset` or `page` without `limit` still returns every row from the start. More options for these lists and for notifications:
+
+- **`GET /api/content-posts`** accepts `queue=mine`, which returns the posts the employee content page can show: the caller's own posts, plus everybody's posts that are waiting for a shoot or in production. Any other value of `queue` answers 400. It also accepts `fields`; see [Lean lists](#lean-lists).
+- **`GET /api/content-posts/clients`** returns the id, name, status and category of each client that has posts. Clients that are not active are included and deleted clients are not. It needs the `content.view` permission.
+- **`GET /api/meetings`** accepts `from` and `to` (`YYYY-MM-DD`). Both days are included, are Indian time and are compared with the start of the meeting. An invalid date answers 400.
+- **`GET /api/notifications`** returns the latest 100 rows unless `limit` (at most 200) is sent. `withTotal=false` leaves out the total count and the `X-Total-Count` header. The body stays the same.
+
 ## Invoice PDF and Excel export
 
 The Excel export (`/api/invoices/:id/excel`) is built in Node (exceljs) and prints every line. The PDF export needs `python3` with Playwright and Chromium (`PLAYWRIGHT_PYTHON` selects the interpreter); without them, or when the queue is full, the API answers with a printable HTML page instead. `PDF_MAX_CONCURRENCY` (default 2) and `PDF_MAX_QUEUE` (default 20) bound how many PDF renders run at once. The Docker image does not include Python, so PDFs there fall back to HTML unless you add it.
@@ -18,7 +25,7 @@ The Excel export (`/api/invoices/:id/excel`) is built in Node (exceljs) and prin
 
 ## Lean lists
 
-The client, project, task and invoice lists accept `?fields=id,name,status` and return only those top-level keys (plus `id`); without it the rows are unchanged. `GET /api/attendance` accepts the same optional paging as the other lists plus `from` / `to` (`YYYY-MM-DD`) next to `month`. To load one project's tasks or one client's projects and invoices, use the `projectId` / `clientId` filters instead of loading the whole list and filtering in the browser.
+The client, project, task, invoice and content post lists accept `?fields=id,name,status` and return only those top-level keys (plus `id`); without it the rows are unchanged. Do not fill an edit form from rows loaded this way, because the missing fields would look empty. `GET /api/attendance` accepts the same optional paging as the other lists plus `from` / `to` (`YYYY-MM-DD`) next to `month`. To load one project's tasks or one client's projects and invoices, use the `projectId` / `clientId` filters instead of loading the whole list and filtering in the browser.
 
 ## Changes made at the same moment
 

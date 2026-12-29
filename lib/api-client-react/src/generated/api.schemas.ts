@@ -1833,6 +1833,14 @@ export interface ContentPost {
   [key: string]: unknown;
  }
 
+export interface ContentPostClient {
+  clientId: string;
+  clientName: string;
+  clientStatus: string;
+  /** @nullable */
+  clientCategory: string | null;
+}
+
 /**
  * Server-stamped fields (approval, final file, publishing and its evidence, asset versions) are ignored.
  */
@@ -8215,7 +8223,35 @@ month?: string;
 status?: string;
 currentOwnerId?: string;
 internalApprovalStatus?: string;
+/**
+ * Page size, 1 to 200 (a larger number counts as 200, 0 as 1). Omit to get every matching post.
+ */
+limit?: number;
+/**
+ * Rows to skip. Used with limit; without limit every row comes back from the start.
+ * @minimum 0
+ */
+offset?: number;
+/**
+ * 1-based page number, used with limit when offset is not sent.
+ */
+page?: number;
+/**
+ * Comma-separated column names, for example `scheduledAt,platform`. Rows then hold only these columns and `id`. Unknown names are ignored. Omit it or leave it empty to get every column.
+ */
+fields?: string;
+/**
+ * `mine` returns the posts the employee content page can show: posts where the caller is current owner, assignee, videographer, editor or ideation assignee, plus everybody's posts that are in SHOOTING, PRODUCTION or DESIGNING, or that have a shoot date and are not past the shoot. Any other value is refused with 400. It works together with the other filters.
+ */
+queue?: ListContentPostsQueue;
 };
+
+export type ListContentPostsQueue = typeof ListContentPostsQueue[keyof typeof ListContentPostsQueue];
+
+
+export const ListContentPostsQueue = {
+  mine: 'mine',
+} as const;
 
 export type ListCalendarSharesParams = {
 clientId?: string;
@@ -8424,7 +8460,19 @@ limit?: number;
  * @minimum 0
  */
 offset?: number;
+/**
+ * `false` leaves out the total count and the X-Total-Count header; the body stays the same. Omitted or any other value: the header is sent.
+ */
+withTotal?: ListNotificationsWithTotal;
 };
+
+export type ListNotificationsWithTotal = typeof ListNotificationsWithTotal[keyof typeof ListNotificationsWithTotal];
+
+
+export const ListNotificationsWithTotal = {
+  true: 'true',
+  false: 'false',
+} as const;
 
 export type SendAnnouncement201 = {
   success: boolean;
@@ -8530,6 +8578,27 @@ clientId?: string;
  * Only meetings of this project.
  */
 projectId?: string;
+/**
+ * First day, YYYY-MM-DD, an IST day. Only meetings that start on this day or later.
+ */
+from?: string;
+/**
+ * Last day, YYYY-MM-DD, an IST day. Only meetings that start on this day or earlier. A `to` before `from` gives an empty list.
+ */
+to?: string;
+/**
+ * Page size, 1 to 200 (a larger number counts as 200, 0 as 1). Omit to get every matching meeting.
+ */
+limit?: number;
+/**
+ * Rows to skip. Used with limit; without limit every row comes back from the start.
+ * @minimum 0
+ */
+offset?: number;
+/**
+ * 1-based page number, used with limit when offset is not sent.
+ */
+page?: number;
 };
 
 export type RunDailyOpsCronGetParams = {

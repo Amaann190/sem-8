@@ -65,13 +65,16 @@ export default function DashboardPage() {
   // This week's content (Monday..Sunday, IST). The week can straddle two months, so both are fetched.
   const week = useMemo(() => currentWeekIST(), []);
   const canViewContent = canManageModule(user, "content") && !showEmployeeView;
+  // The keys must name the fields too: under `{ month }` alone the content calendar would open on these trimmed rows.
+  const startMonthParams = { month: week.startMonth, fields: "scheduledAt,platform" };
+  const endMonthParams = { month: week.endMonth, fields: "scheduledAt,platform" };
   const { data: startMonthPosts } = useListContentPosts(
-    { month: week.startMonth },
-    { query: { queryKey: getListContentPostsQueryKey({ month: week.startMonth }), enabled: canViewContent } },
+    startMonthParams,
+    { query: { queryKey: getListContentPostsQueryKey(startMonthParams), enabled: canViewContent } },
   );
   const { data: endMonthPosts } = useListContentPosts(
-    { month: week.endMonth },
-    { query: { queryKey: getListContentPostsQueryKey({ month: week.endMonth }), enabled: canViewContent && week.endMonth !== week.startMonth } },
+    endMonthParams,
+    { query: { queryKey: getListContentPostsQueryKey(endMonthParams), enabled: canViewContent && week.endMonth !== week.startMonth } },
   );
 
   const { allWeekPosts, postsByDay } = useMemo(() => {

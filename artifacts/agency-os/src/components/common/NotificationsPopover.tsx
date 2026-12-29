@@ -69,7 +69,7 @@ export function NotificationsPopover() {
     if (!getAuthToken()) return;
 
     try {
-      const res = await apiFetch("/api/notifications?limit=25");
+      const res = await apiFetch("/api/notifications?limit=25&withTotal=false");
       if (!res.ok) return;
       const data = await res.json();
       const newItems: NotificationItem[] = data.notifications || [];

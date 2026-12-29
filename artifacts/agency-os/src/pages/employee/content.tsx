@@ -36,7 +36,10 @@ type EmployeePost = PostRecord & { authorId?: string | null };
 interface ReferenceLink { title?: string; url?: string; whatToCopy?: string }
 interface FastTrackItem { title: string; url: string; caption: string }
 
-/** Statuses after the shoot: a post that has reached one of these no longer belongs on the shoot board. */
+/**
+ * Statuses after the shoot: a post that has reached one of these no longer belongs on the shoot board.
+ * The server's `queue=mine` (routes/content.ts) uses the same list and the same three tab rules: change both together.
+ */
 const PAST_SHOOT_STATUSES = ["IN_REVIEW", "ADMIN_APPROVED", "SCHEDULED", "SCHEDULING", "PUBLISHED", "POSTED", "COMPLETED"];
 const EMPTY_FAST_TRACK_ITEM: FastTrackItem = { title: "", url: "", caption: "" };
 const DEFAULT_QC_CHECKLIST: Record<string, boolean> = {
@@ -79,7 +82,7 @@ export default function EmployeeContentPage() {
   const [fastTrackFormat, setFastTrackFormat] = useState("REEL");
   const [fastTrackList, setFastTrackList] = useState<FastTrackItem[]>([EMPTY_FAST_TRACK_ITEM]);
 
-  const { data: postsData, isLoading, isError, error: postsError, refetch } = useListContentPosts();
+  const { data: postsData, isLoading, isError, error: postsError, refetch } = useListContentPosts({ queue: "mine" });
   const { data: clients } = useListClients();
   const users = useAssignableUsers();
   const posts = (postsData ?? []) as EmployeePost[];

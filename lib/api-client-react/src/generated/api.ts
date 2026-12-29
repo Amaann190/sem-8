@@ -92,6 +92,7 @@ import type {
   ContentPinCommentInput,
   ContentPinCommentResult,
   ContentPost,
+  ContentPostClient,
   ContentPostInput,
   ContentPostUpdate,
   ContentPublishInput,
@@ -5832,7 +5833,7 @@ export const getListContentPostsUrl = (params?: ListContentPostsParams,) => {
 }
 
 /**
- * Also mounted at /content. Rows include the delivery lifecycle columns (clientApprovalStatus, finalUploadStatus and file fields, publishingStatus and published* fields, verificationStatus, verifiedBy/At, version).
+ * Also mounted at /content. Rows include the delivery lifecycle columns (clientApprovalStatus, finalUploadStatus and file fields, publishingStatus and published* fields, verificationStatus, verifiedBy/At, version). Ordered by scheduledAt (posts without a date last), then newest created first, then id. Posts of deleted clients are hidden. Without limit, offset, page, fields and queue every matching post comes back with every column.
  * @summary List content posts
  */
 export const listContentPosts = async (params?: ListContentPostsParams, options?: RequestInit): Promise<ContentPost[]> => {
@@ -5972,6 +5973,84 @@ export const useCreateContentPost = <TError = ErrorType<BadRequestResponse | Una
       > => {
       return useMutation(getCreateContentPostMutationOptions(options));
     }
+
+export const getListContentPostClientsUrl = () => {
+
+
+
+
+  return `/api/content-posts/clients`
+}
+
+/**
+ * Also mounted at /content. Needs content.view. One row for each client that is not deleted and has at least one post, whatever the client's status, in the order in which the clients first appear in the list of posts.
+ * @summary List the clients that have content posts
+ */
+export const listContentPostClients = async ( options?: RequestInit): Promise<ContentPostClient[]> => {
+
+  return customFetch<ContentPostClient[]>(getListContentPostClientsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListContentPostClientsQueryKey = () => {
+    return [
+    `/api/content-posts/clients`
+    ] as const;
+    }
+
+
+export const getListContentPostClientsQueryOptions = <TData = Awaited<ReturnType<typeof listContentPostClients>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listContentPostClients>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListContentPostClientsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listContentPostClients>>> = ({ signal }) => listContentPostClients({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listContentPostClients>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListContentPostClientsQueryResult = NonNullable<Awaited<ReturnType<typeof listContentPostClients>>>
+export type ListContentPostClientsQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary List the clients that have content posts
+ */
+
+export function useListContentPostClients<TData = Awaited<ReturnType<typeof listContentPostClients>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listContentPostClients>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListContentPostClientsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
 
 export const getGetContentPostUrl = (id: string,) => {
 
@@ -14204,7 +14283,7 @@ export const getListNotificationsUrl = (params?: ListNotificationsParams,) => {
 }
 
 /**
- * The body is { notifications, unreadCount }, not an array. X-Total-Count carries the number of rows matching the filters.
+ * The body is { notifications, unreadCount }, not an array. X-Total-Count carries the number of rows matching the filters, unless withTotal=false is sent.
  * @summary List the caller's notifications
  */
 export const listNotifications = async (params?: ListNotificationsParams, options?: RequestInit): Promise<NotificationList> => {
@@ -15241,7 +15320,7 @@ export const getCheckUpcomingContentApprovalsUrl = () => {
 }
 
 /**
- * Also mounted at /content. Needs content.view. Looks at all posts scheduled from today to two days ahead whose internalApprovalStatus is not APPROVED, notifies admins and managers about the first five, and returns every such post.
+ * Also mounted at /content. Needs content.view. Looks at all posts scheduled from today to two days ahead whose internalApprovalStatus is not APPROVED, notifies admins and managers about the first five, and returns every such post, first created first.
  * @summary Alert managers about posts due within two days that are not internally approved
  */
 export const checkUpcomingContentApprovals = async ( options?: RequestInit): Promise<ContentUpcomingApprovalsResult> => {
@@ -18921,7 +19000,7 @@ export const getListMeetingsUrl = (params?: ListMeetingsParams,) => {
 }
 
 /**
- * Requires meetings.view and the Meetings section. Workspace managers see all meetings; other users only those they organise, created or attend. Ordered by start time. Filtering by clientId or projectId needs the Clients or Projects section (403 otherwise).
+ * Requires meetings.view and the Meetings section. Workspace managers see all meetings; other users only those they organise, created or attend. Ordered by start time, then id. Without from, to, limit, offset and page every meeting comes back. Filtering by clientId or projectId needs the Clients or Projects section (403 otherwise).
  * @summary List meetings
  */
 export const listMeetings = async (params?: ListMeetingsParams, options?: RequestInit): Promise<CreativeMeeting[]> => {

@@ -4,14 +4,15 @@ import {
   quotationsTable, purchaseOrdersTable, leaveRequestsTable, usersTable,
   fileAttachmentsTable,
 } from "@workspace/db/schema";
-import { eq, gte, sql, and, or, desc, inArray, isNull } from "drizzle-orm";
+import { eq, gte, lt, sql, and, or, asc, desc, inArray, isNull, type SQL } from "drizzle-orm";
 import { round2, toMoney } from "../lib/money";
 import { getEffectiveModules } from "../middleware/moduleAccess";
 import { isManagerRole } from "../middleware/auth";
 import { projectClientAlive, taskClientAlive } from "../lib/clientAlive";
-import { isTaskDone, isProjectCompleted, PROJECT_STALLED_STATUSES } from "../lib/statusConstants";
+import { isTaskDone, isProjectCompleted, TASK_DONE_STATUSES } from "../lib/statusConstants";
 import { addDays, istDate, monthIST, startOfDayIST, todayIST } from "../lib/ist";
 import { daysUntilDue, isInvoiceOverdue, isReceivableOverdue, readDueDate } from "../lib/receivables";
+import { computeProjectHealth, countIncompleteByProject, taskNotDone } from "./projectHealth";
 
 export { daysUntilDue, isInvoiceOverdue };
 
@@ -32,6 +33,66 @@ function toIso(val: any): string | null {
   return isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+/** Every live task waiting for review, with its files, for managers and the Super Admin. */
+async function loadTasksInReview() {
+  const rows = await db
+    .select({
+      id: tasksTable.id,
+      title: tasksTable.title,
+      status: tasksTable.status,
+      priority: tasksTable.priority,
+      dueDate: tasksTable.dueDate,
+      startDate: tasksTable.startDate,
+      projectId: tasksTable.projectId,
+      projectName: projectsTable.name,
+      assigneeId: tasksTable.assigneeId,
+      assigneeName: usersTable.name,
+      description: tasksTable.description,
+      deliverables: tasksTable.deliverables,
+      notes: tasksTable.notes,
+      assignmentNote: tasksTable.assignmentNote,
+      updatedAt: tasksTable.updatedAt,
+    })
+    .from(tasksTable)
+    .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
+    .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
+    .where(and(eq(tasksTable.status, "IN_REVIEW"), isNull(tasksTable.deletedAt)))
+    .orderBy(desc(tasksTable.updatedAt));
+
+  const taskIds = rows.map((t) => t.id);
+  const attachments = taskIds.length > 0
+    ? await db
+        .select({
+          id: fileAttachmentsTable.id,
+          entityId: fileAttachmentsTable.entityId,
+          filename: fileAttachmentsTable.filename,
+          url: fileAttachmentsTable.url,
+          createdAt: fileAttachmentsTable.createdAt,
+        })
+        .from(fileAttachmentsTable)
+        .where(and(
+          inArray(fileAttachmentsTable.entityType, ["task", "tasks"]),
+          inArray(fileAttachmentsTable.entityId, taskIds),
+        ))
+    : [];
+  const byTask: Record<string, any[]> = {};
+  for (const a of attachments) {
+    if (!byTask[a.entityId]) byTask[a.entityId] = [];
+    byTask[a.entityId].push(a);
+  }
+
+  return rows.map((t) => ({
+    ...t,
+    dueDate: toIso(t.dueDate),
+    startDate: toIso(t.startDate),
+    updatedAt: toIso(t.updatedAt),
+    attachments: byTask[t.id] || [],
+  }));
+}
+
+/** SQL form of `isTaskDone(status)`. */
+const taskDone = inArray(tasksTable.status, [...TASK_DONE_STATUSES]);
+
 export async function getDashboardStatsService(userId: string) {
   const [user] = await db
     .select({
@@ -48,50 +109,61 @@ export async function getDashboardStatsService(userId: string) {
 
   if (user?.systemRole !== "SUPER_ADMIN") {
     const modules = getEffectiveModules(user?.allowedModules);
-    const canViewTasks = modules.includes("tasks");
     const canViewProjects = modules.includes("projects");
     const canViewLeaves = modules.includes("leaves") || modules.includes("leave");
 
-    // 1. Employee Work Summary — include all tasks directly assigned or co-assigned to this employee
-    const employeeTasks = await db
-      .select({
-        id: tasksTable.id,
-        title: tasksTable.title,
-        status: tasksTable.status,
-        priority: tasksTable.priority,
-        dueDate: tasksTable.dueDate,
-        projectId: tasksTable.projectId,
-        approvalStatus: tasksTable.approvalStatus,
-        requestedBy: tasksTable.requestedBy,
-        rejectionReason: tasksTable.rejectionReason,
-        createdAt: tasksTable.createdAt,
-        updatedAt: tasksTable.updatedAt,
-        approvedAt: tasksTable.approvedAt,
-      })
-      .from(tasksTable)
-      .where(and(isNull(tasksTable.deletedAt), or(
-        eq(tasksTable.assigneeId, userId),
-        sql`${tasksTable.coAssignees}::text LIKE ${`%"${userId}"%`}`
-      )));
+    const isManager = isManagerRole(user?.systemRole) || isManagerRole((user as any)?.role);
 
-    const employeeTaskRequests = await db
-      .select({
-        id: tasksTable.id,
-        title: tasksTable.title,
-        status: tasksTable.status,
-        priority: tasksTable.priority,
-        dueDate: tasksTable.dueDate,
-        projectId: tasksTable.projectId,
-        approvalStatus: tasksTable.approvalStatus,
-        requestedBy: tasksTable.requestedBy,
-        rejectionReason: tasksTable.rejectionReason,
-        createdAt: tasksTable.createdAt,
-        updatedAt: tasksTable.updatedAt,
-        requestedAt: tasksTable.requestedAt,
-        approvedAt: tasksTable.approvedAt,
-      })
-      .from(tasksTable)
-      .where(and(eq(tasksTable.requestedBy, userId), isNull(tasksTable.deletedAt)));
+    // 1. Employee Work Summary — include all tasks directly assigned or co-assigned to this employee, with project names
+    const [employeeTasks, employeeTaskRequests, myLeaves, managerTasksInReview] = await Promise.all([
+      db
+        .select({
+          id: tasksTable.id,
+          title: tasksTable.title,
+          status: tasksTable.status,
+          priority: tasksTable.priority,
+          dueDate: tasksTable.dueDate,
+          projectId: tasksTable.projectId,
+          projectName: projectsTable.name,
+          approvalStatus: tasksTable.approvalStatus,
+        })
+        .from(tasksTable)
+        .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
+        .where(and(isNull(tasksTable.deletedAt), or(
+          eq(tasksTable.assigneeId, userId),
+          sql`${tasksTable.coAssignees}::text LIKE ${`%"${userId}"%`}`
+        )))
+        .orderBy(asc(tasksTable.createdAt), asc(tasksTable.id)),
+      db
+        .select({
+          id: tasksTable.id,
+          title: tasksTable.title,
+          status: tasksTable.status,
+          priority: tasksTable.priority,
+          dueDate: tasksTable.dueDate,
+          projectId: tasksTable.projectId,
+          approvalStatus: tasksTable.approvalStatus,
+          rejectionReason: tasksTable.rejectionReason,
+          createdAt: tasksTable.createdAt,
+          requestedAt: tasksTable.requestedAt,
+          approvedAt: tasksTable.approvedAt,
+        })
+        .from(tasksTable)
+        .where(and(eq(tasksTable.requestedBy, userId), isNull(tasksTable.deletedAt)))
+        .orderBy(asc(tasksTable.createdAt), asc(tasksTable.id)),
+      canViewLeaves ? db
+        .select({
+          id: leaveRequestsTable.id,
+          type: leaveRequestsTable.type,
+          startDate: leaveRequestsTable.startDate,
+          endDate: leaveRequestsTable.endDate,
+          status: leaveRequestsTable.status,
+        })
+        .from(leaveRequestsTable)
+        .where(eq(leaveRequestsTable.userId, userId))
+        .orderBy(asc(leaveRequestsTable.createdAt), asc(leaveRequestsTable.id)) : [],
+      isManager ? loadTasksInReview() : [],
+    ]);
 
     const activeEmployeeTasks = employeeTasks.filter((t) =>
       t.approvalStatus === "APPROVED" ||
@@ -99,7 +171,12 @@ export async function getDashboardStatsService(userId: string) {
       !t.approvalStatus
     );
 
-    const allProjects = canViewProjects ? await db
+    const assignedProjectIds = Array.from(new Set(activeEmployeeTasks.map((t) => t.projectId).filter(Boolean))) as string[];
+    const requestProjectIds = employeeTaskRequests.map((t) => t.projectId).filter(Boolean) as string[];
+    const namedProjectIds = Array.from(new Set([...assignedProjectIds, ...requestProjectIds]));
+
+    // My projects, plus those of my task requests: the requests only show their names.
+    const candidateProjects = canViewProjects ? await db
       .select({
         id: projectsTable.id,
         name: projectsTable.name,
@@ -112,27 +189,30 @@ export async function getDashboardStatsService(userId: string) {
         assignmentDescription: projectsTable.assignmentDescription,
         rejectionReason: projectsTable.rejectionReason,
         assignmentActionAt: projectsTable.assignmentActionAt,
-        createdAt: projectsTable.createdAt,
       })
       .from(projectsTable)
-      .where(projectClientAlive) : [];
+      .where(and(projectClientAlive, or(
+        eq(projectsTable.createdBy, userId),
+        eq(projectsTable.assignedTo, userId),
+        namedProjectIds.length > 0 ? inArray(projectsTable.id, namedProjectIds) : undefined,
+      )))
+      .orderBy(asc(projectsTable.createdAt), asc(projectsTable.id)) : [];
 
-    const assignedProjectIds = Array.from(new Set(activeEmployeeTasks.map((t) => t.projectId).filter(Boolean))) as string[];
-    const myProjects = allProjects.filter((p) => p.createdBy === userId || p.assignedTo === userId || assignedProjectIds.includes(p.id));
+    const myProjects = candidateProjects.filter((p) => p.createdBy === userId || p.assignedTo === userId || assignedProjectIds.includes(p.id));
 
-    const allProjectTasks = canViewProjects ? await db
+    const projectTaskCounts = myProjects.length > 0 ? await db
       .select({
-        id: tasksTable.id,
-        status: tasksTable.status,
         projectId: tasksTable.projectId,
+        total: sql<number>`count(*)::int`,
+        done: sql<number>`(count(*) FILTER (WHERE ${taskDone}))::int`,
       })
       .from(tasksTable)
-      .where(and(sql`${tasksTable.projectId} is not null`, isNull(tasksTable.deletedAt))) : [];
+      .where(and(inArray(tasksTable.projectId, myProjects.map((p) => p.id)), isNull(tasksTable.deletedAt)))
+      .groupBy(tasksTable.projectId) : [];
+    const countsByProject = new Map(projectTaskCounts.map((c) => [c.projectId, c] as const));
 
     const myProjectsWithCompletion = myProjects.map((p) => {
-      const projectTasks = allProjectTasks.filter((t) => t.projectId === p.id);
-      const totalTasks = projectTasks.length;
-      const completedTasks = projectTasks.filter((t) => isTaskDone(t.status)).length;
+      const { total: totalTasks, done: completedTasks } = countsByProject.get(p.id) ?? { total: 0, done: 0 };
       const completion = isProjectCompleted(p.status) ? 100 : totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
       return {
         id: p.id,
@@ -211,11 +291,6 @@ export async function getDashboardStatsService(userId: string) {
       }
     }
 
-    const myLeaves = canViewLeaves ? await db
-      .select()
-      .from(leaveRequestsTable)
-      .where(eq(leaveRequestsTable.userId, userId)) : [];
-
     // Only leave that is still ahead (or running) and was not refused, withdrawn or cancelled is a date worth showing.
     for (const lv of myLeaves) {
       if (lv.startDate && (lv.status === "PENDING" || lv.status === "APPROVED") && String(lv.endDate).slice(0, 10) >= today) {
@@ -236,31 +311,7 @@ export async function getDashboardStatsService(userId: string) {
 
     upcomingDeadlines.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
-    // My Tasks — include directly assigned and co-assigned tasks with project names
-    const myTasksList = await db
-      .select({
-        id: tasksTable.id,
-        title: tasksTable.title,
-        status: tasksTable.status,
-        priority: tasksTable.priority,
-        dueDate: tasksTable.dueDate,
-        projectId: tasksTable.projectId,
-        projectName: projectsTable.name,
-        approvalStatus: tasksTable.approvalStatus,
-        rejectionReason: tasksTable.rejectionReason,
-      })
-      .from(tasksTable)
-      .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
-      .where(and(isNull(tasksTable.deletedAt), or(
-        eq(tasksTable.assigneeId, userId),
-        sql`${tasksTable.coAssignees}::text LIKE ${`%"${userId}"%`}`
-      )));
-
-    const approvedMyTasks = myTasksList.filter((t) =>
-      t.approvalStatus === "APPROVED" || t.approvalStatus === "MODIFIED" || !t.approvalStatus
-    );
-
-    const formattedMyTasks = approvedMyTasks.map((t) => ({
+    const formattedMyTasks = activeEmployeeTasks.map((t) => ({
       id: t.id,
       title: t.title,
       status: t.status,
@@ -270,7 +321,7 @@ export async function getDashboardStatsService(userId: string) {
     }));
 
     const formattedTaskRequests = employeeTaskRequests.map((tr) => {
-      const proj = allProjects.find((p) => p.id === tr.projectId);
+      const proj = candidateProjects.find((p) => p.id === tr.projectId);
       return {
         id: tr.id,
         title: tr.title,
@@ -284,64 +335,6 @@ export async function getDashboardStatsService(userId: string) {
         projectName: proj ? proj.name : "Direct Request",
       };
     });
-
-    const isManager = isManagerRole(user?.systemRole) || isManagerRole((user as any)?.role);
-    let managerTasksInReview: any[] = [];
-    if (isManager) {
-      const inReviewRows = await db
-        .select({
-          id: tasksTable.id,
-          title: tasksTable.title,
-          status: tasksTable.status,
-          priority: tasksTable.priority,
-          dueDate: tasksTable.dueDate,
-          startDate: tasksTable.startDate,
-          projectId: tasksTable.projectId,
-          projectName: projectsTable.name,
-          assigneeId: tasksTable.assigneeId,
-          assigneeName: usersTable.name,
-          description: tasksTable.description,
-          deliverables: tasksTable.deliverables,
-          notes: tasksTable.notes,
-          assignmentNote: tasksTable.assignmentNote,
-          updatedAt: tasksTable.updatedAt,
-        })
-        .from(tasksTable)
-        .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
-        .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
-        .where(and(eq(tasksTable.status, "IN_REVIEW"), isNull(tasksTable.deletedAt)))
-        .orderBy(desc(tasksTable.updatedAt));
-
-      const inReviewTaskIds = inReviewRows.map((t) => t.id);
-      const attachments = inReviewTaskIds.length > 0
-        ? await db
-            .select({
-              id: fileAttachmentsTable.id,
-              entityId: fileAttachmentsTable.entityId,
-              filename: fileAttachmentsTable.filename,
-              url: fileAttachmentsTable.url,
-              createdAt: fileAttachmentsTable.createdAt,
-            })
-            .from(fileAttachmentsTable)
-            .where(and(
-              inArray(fileAttachmentsTable.entityType, ["task", "tasks"]),
-              inArray(fileAttachmentsTable.entityId, inReviewTaskIds),
-            ))
-        : [];
-      const attMap: Record<string, any[]> = {};
-      for (const a of attachments) {
-        if (!attMap[a.entityId]) attMap[a.entityId] = [];
-        attMap[a.entityId].push(a);
-      }
-
-      managerTasksInReview = inReviewRows.map((t) => ({
-        ...t,
-        dueDate: toIso(t.dueDate),
-        startDate: toIso(t.startDate),
-        updatedAt: toIso(t.updatedAt),
-        attachments: attMap[t.id] || [],
-      }));
-    }
 
     return {
       isEmployee: true,
@@ -369,47 +362,95 @@ export async function getDashboardStatsService(userId: string) {
   }
 
   // Super Admin view calculations
-  const [
-    clients,
-    projects,
-    leads,
-    tasks,
-    invoices,
-    quotations,
-    purchaseOrders,
-  ] = await Promise.all([
-    db.select().from(clientsTable).where(isNull(clientsTable.deletedAt)),
-    db.select().from(projectsTable).where(projectClientAlive),
-    db.select().from(leadsTable),
-    db.select().from(tasksTable).where(taskClientAlive),
-    db.select().from(invoicesTable).where(isNull(invoicesTable.deletedAt)),
-    db.select().from(quotationsTable).where(isNull(quotationsTable.deletedAt)),
-    db.select().from(purchaseOrdersTable).where(isNull(purchaseOrdersTable.deletedAt)),
-  ]);
-
   // Months are IST months, whatever zone the server is in.
   const thisMonth = monthIST(now);
   const startOfMonth = startOfDayIST(`${thisMonth}-01`);
+  const prevMonthStart = startOfDayIST(`${monthIST(addDays(`${thisMonth}-01`, -1))}-01`);
+  const startOfToday = startOfDayIST(today);
+  const startOfTomorrow = startOfDayIST(addDays(today, 1));
+
+  // Three waves of at most five queries, so one dashboard never takes the whole connection pool.
+  const [clients, projects, leads, [taskCounts], incompleteByProject] = await Promise.all([
+    db
+      .select({ id: clientsTable.id, companyName: clientsTable.companyName, status: clientsTable.status, createdAt: clientsTable.createdAt })
+      .from(clientsTable)
+      .where(isNull(clientsTable.deletedAt)),
+    db
+      .select({
+        id: projectsTable.id,
+        name: projectsTable.name,
+        status: projectsTable.status,
+        clientId: projectsTable.clientId,
+        dueDate: projectsTable.dueDate,
+        createdAt: projectsTable.createdAt,
+        updatedAt: projectsTable.updatedAt,
+      })
+      .from(projectsTable)
+      .where(projectClientAlive),
+    db.select({ stage: leadsTable.stage, value: leadsTable.value }).from(leadsTable),
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        pending: sql<number>`(count(*) FILTER (WHERE ${tasksTable.status} = 'TODO'))::int`,
+        inProgress: sql<number>`(count(*) FILTER (WHERE ${tasksTable.status} = 'IN_PROGRESS'))::int`,
+        completed: sql<number>`(count(*) FILTER (WHERE ${taskDone}))::int`,
+        overdue: sql<number>`(count(*) FILTER (WHERE ${and(taskNotDone, lt(tasksTable.dueDate, startOfToday))}))::int`,
+        dueToday: sql<number>`(count(*) FILTER (WHERE ${and(taskNotDone, gte(tasksTable.dueDate, startOfToday), lt(tasksTable.dueDate, startOfTomorrow))}))::int`,
+        completedThisMonth: sql<number>`(count(*) FILTER (WHERE ${and(taskDone, gte(tasksTable.updatedAt, startOfMonth))}))::int`,
+      })
+      .from(tasksTable)
+      .where(taskClientAlive),
+    countIncompleteByProject(taskClientAlive),
+  ]);
 
   // Revenue metrics: cash actually collected (payments table) on issued, non-cancelled tax invoices.
   // Outstanding is each issued invoice's total minus what has been paid against it. Proformas are not revenue.
-  const prevMonthStart = startOfDayIST(`${monthIST(addDays(`${thisMonth}-01`, -1))}-01`);
-  const paymentRows = await db.execute(sql`
-    SELECT p.invoice_id, p.payment_date, p.amount + COALESCE(p.tds_amount, 0) AS amount
-    FROM payments p JOIN invoices i ON i.id = p.invoice_id
-    WHERE p.deleted_at IS NULL AND p.status = 'SUCCESS' AND i.deleted_at IS NULL
-      AND COALESCE(i.status, '') NOT IN ('CANCELLED', 'DRAFT') AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'`);
+  const [invoices, paymentRows, quotations, purchaseOrders, tasksInReview] = await Promise.all([
+    db
+      .select({
+        id: invoicesTable.id,
+        number: invoicesTable.number,
+        status: invoicesTable.status,
+        invoiceType: invoicesTable.invoiceType,
+        dueDate: invoicesTable.dueDate,
+        total: invoicesTable.total,
+        createdAt: invoicesTable.createdAt,
+      })
+      .from(invoicesTable)
+      .where(isNull(invoicesTable.deletedAt)),
+    db.execute(sql`
+      SELECT p.invoice_id, SUM(p.amount + COALESCE(p.tds_amount, 0)) AS paid,
+        SUM(p.amount + COALESCE(p.tds_amount, 0)) FILTER (WHERE p.payment_date >= ${startOfMonth}) AS this_month,
+        SUM(p.amount + COALESCE(p.tds_amount, 0)) FILTER (WHERE p.payment_date >= ${prevMonthStart} AND p.payment_date < ${startOfMonth}) AS prev_month
+      FROM payments p JOIN invoices i ON i.id = p.invoice_id
+      WHERE p.deleted_at IS NULL AND p.status = 'SUCCESS' AND i.deleted_at IS NULL
+        AND COALESCE(i.status, '') NOT IN ('CANCELLED', 'DRAFT') AND COALESCE(i.invoice_type, 'TAX_INVOICE') <> 'PROFORMA'
+      GROUP BY p.invoice_id`),
+    db
+      .select({
+        status: quotationsTable.status,
+        total: quotationsTable.total,
+        convertedInvoiceId: quotationsTable.convertedInvoiceId,
+        createdAt: quotationsTable.createdAt,
+      })
+      .from(quotationsTable)
+      .where(isNull(quotationsTable.deletedAt)),
+    db
+      .select({ status: purchaseOrdersTable.status, total: purchaseOrdersTable.total, createdAt: purchaseOrdersTable.createdAt })
+      .from(purchaseOrdersTable)
+      .where(isNull(purchaseOrdersTable.deletedAt)),
+    loadTasksInReview(),
+  ]);
   let monthlyRevenue = 0;
   let prevMonthRevenue = 0;
   let totalCollected = 0;
   const paidByInvoice = new Map<string, number>();
-  for (const r of (paymentRows.rows ?? []) as Array<{ invoice_id: string; payment_date: any; amount: any }>) {
-    const amount = toMoney(r.amount);
-    const when = r.payment_date ? new Date(r.payment_date) : null;
-    totalCollected = round2(totalCollected + amount);
-    paidByInvoice.set(r.invoice_id, round2((paidByInvoice.get(r.invoice_id) ?? 0) + amount));
-    if (when && when >= startOfMonth) monthlyRevenue = round2(monthlyRevenue + amount);
-    else if (when && when >= prevMonthStart) prevMonthRevenue = round2(prevMonthRevenue + amount);
+  for (const r of (paymentRows.rows ?? []) as Array<{ invoice_id: string; paid: string; this_month: string | null; prev_month: string | null }>) {
+    const paid = toMoney(r.paid);
+    paidByInvoice.set(r.invoice_id, paid);
+    totalCollected = round2(totalCollected + paid);
+    monthlyRevenue = round2(monthlyRevenue + toMoney(r.this_month));
+    prevMonthRevenue = round2(prevMonthRevenue + toMoney(r.prev_month));
   }
 
   const outstanding = invoices
@@ -428,7 +469,7 @@ export async function getDashboardStatsService(userId: string) {
 
   // Business summary metrics
   const totalClients = clients.length;
-  const activeClients = clients.filter((c: any) => !c.deletedAt && (c.status ? c.status === "ACTIVE" : true)).length;
+  const activeClients = clients.filter((c) => (c.status ? c.status === "ACTIVE" : true)).length;
   const newClientsThisMonth = clients.filter((c) => c.createdAt && new Date(c.createdAt) >= startOfMonth).length;
 
   const totalProjects = projects.length;
@@ -437,60 +478,7 @@ export async function getDashboardStatsService(userId: string) {
   const startedProjectsThisMonth = projects.filter((p) => p.createdAt && new Date(p.createdAt) >= startOfMonth).length;
   const overdueProjects = projects.filter((p) => !isProjectCompleted(p.status) && p.dueDate && istDate(p.dueDate) < today).length;
 
-  const totalTasks = tasks.length;
-  const pendingTasks = tasks.filter((t) => t.status === "TODO").length;
-  const inProgressTasks = tasks.filter((t) => t.status === "IN_PROGRESS").length;
-  const completedTasks = tasks.filter((t) => isTaskDone(t.status)).length;
-  const overdueTasks = tasks.filter((t) => !isTaskDone(t.status) && t.dueDate && istDate(t.dueDate) < today).length;
-
-  const tasksDueToday = tasks.filter((t) => !isTaskDone(t.status) && t.dueDate && istDate(t.dueDate) === today).length;
-
-  // Project health analytics
-  const projectTasksMap: Record<string, { total: number; incomplete: number }> = {};
-  for (const t of tasks) {
-    if (t.projectId) {
-      if (!projectTasksMap[t.projectId]) {
-        projectTasksMap[t.projectId] = { total: 0, incomplete: 0 };
-      }
-      projectTasksMap[t.projectId].total++;
-      if (!isTaskDone(t.status)) {
-        projectTasksMap[t.projectId].incomplete++;
-      }
-    }
-  }
-
-  let projectHealthOnTrack = 0;
-  let projectHealthAtRisk = 0;
-  let projectHealthDelayed = 0;
-  let projectHealthCompleted = 0;
-
-  const projectHealthProjects = projects;
-  for (const p of projectHealthProjects) {
-    const status = p.status ?? "";
-    if (isProjectCompleted(status)) {
-      projectHealthCompleted++;
-      continue;
-    }
-    if (PROJECT_STALLED_STATUSES.includes(status)) {
-      projectHealthDelayed++;
-      continue;
-    }
-
-    const taskInfo = projectTasksMap[p.id] || { total: 0, incomplete: 0 };
-    const hasIncompleteTasks = taskInfo.incomplete > 0;
-
-    if (p.dueDate) {
-      const diffDays = daysUntilDue(p.dueDate, today);
-
-      if (diffDays < 0 || (diffDays <= 7 && hasIncompleteTasks)) {
-        projectHealthAtRisk++;
-      } else {
-        projectHealthOnTrack++;
-      }
-    } else {
-      projectHealthOnTrack++;
-    }
-  }
+  const projectHealth = computeProjectHealth(projects, incompleteByProject, today);
 
   // Invoices breakdown
   // The same rule and date reader as the finance summary and the ageing view (lib/receivables.ts).
@@ -548,7 +536,7 @@ export async function getDashboardStatsService(userId: string) {
   let totalPipelineValue = 0;
   for (const l of leads) {
     const val = l.value ?? 0;
-    const stageStr = ((l as any).stage ?? (l as any).status ?? "LEAD").toUpperCase();
+    const stageStr = l.stage.toUpperCase();
     // Won and lost deals are no longer "potential".
     if (stageStr !== "WON" && stageStr !== "LOST") totalPipelineValue += val;
     if (pipelineStagesMap[stageStr]) {
@@ -573,9 +561,19 @@ export async function getDashboardStatsService(userId: string) {
   const invoicesGeneratedThisMonth = invoices.filter((i) => i.createdAt && new Date(i.createdAt) >= startOfMonth).length;
   const quotationsGeneratedThisMonth = quotations.filter((q) => q.createdAt && new Date(q.createdAt) >= startOfMonth).length;
   const purchaseOrdersCreatedThisMonth = purchaseOrders.filter((po) => po.createdAt && new Date(po.createdAt) >= startOfMonth).length;
-  const tasksCompletedThisMonth = tasks.filter((t) => (isTaskDone(t.status)) && t.updatedAt && new Date(t.updatedAt) >= startOfMonth).length;
 
   // Upcoming Deadlines
+  // pickDeadlines never shows more than ten overdue or ten coming tasks, so the ten earliest of each are enough.
+  const openTaskDeadlines = (when: SQL) => db
+    .select({ id: tasksTable.id, title: tasksTable.title, status: tasksTable.status, priority: tasksTable.priority, dueDate: tasksTable.dueDate })
+    .from(tasksTable)
+    .where(and(taskClientAlive, taskNotDone, when))
+    .orderBy(asc(tasksTable.dueDate), asc(tasksTable.createdAt), asc(tasksTable.id))
+    .limit(10);
+  const [overdueTaskRows, comingTaskRows] = await Promise.all([
+    openTaskDeadlines(lt(tasksTable.dueDate, startOfToday)),
+    openTaskDeadlines(gte(tasksTable.dueDate, startOfToday)),
+  ]);
   const upcomingDeadlines: any[] = [];
   const clientNameById = new Map(clients.map((c) => [c.id, c.companyName] as const));
     for (const p of projects) {
@@ -596,7 +594,7 @@ export async function getDashboardStatsService(userId: string) {
       }
     }
 
-    for (const t of tasks) {
+    for (const t of [...overdueTaskRows, ...comingTaskRows]) {
       if (t.dueDate && !isTaskDone(t.status)) {
         const d = new Date(t.dueDate);
         if (!isNaN(d.getTime())) {
@@ -647,8 +645,8 @@ export async function getDashboardStatsService(userId: string) {
     quickInsights.push(`Follow-up needed: ${invoicesAnalytics.overdue} invoice(s) are overdue.`);
   }
 
-  if (overdueTasks > 0) {
-    quickInsights.push(`Workload alert: ${overdueTasks} task(s) are overdue.`);
+  if (taskCounts.overdue > 0) {
+    quickInsights.push(`Workload alert: ${taskCounts.overdue} task(s) are overdue.`);
   } else {
     quickInsights.push("No tasks are overdue.");
   }
@@ -664,63 +662,9 @@ export async function getDashboardStatsService(userId: string) {
     quickInsights.push("Revenue is currently tracking lower than last month's performance.");
   }
 
-  const adminTasksInReviewRows = await db
-    .select({
-      id: tasksTable.id,
-      title: tasksTable.title,
-      status: tasksTable.status,
-      priority: tasksTable.priority,
-      dueDate: tasksTable.dueDate,
-      startDate: tasksTable.startDate,
-      projectId: tasksTable.projectId,
-      projectName: projectsTable.name,
-      assigneeId: tasksTable.assigneeId,
-      assigneeName: usersTable.name,
-      description: tasksTable.description,
-      deliverables: tasksTable.deliverables,
-      notes: tasksTable.notes,
-      assignmentNote: tasksTable.assignmentNote,
-      updatedAt: tasksTable.updatedAt,
-    })
-    .from(tasksTable)
-    .leftJoin(usersTable, eq(tasksTable.assigneeId, usersTable.id))
-    .leftJoin(projectsTable, eq(tasksTable.projectId, projectsTable.id))
-    .where(and(eq(tasksTable.status, "IN_REVIEW"), isNull(tasksTable.deletedAt)))
-    .orderBy(desc(tasksTable.updatedAt));
-
-  const adminReviewTaskIds = adminTasksInReviewRows.map((t) => t.id);
-  const adminAttachments = adminReviewTaskIds.length > 0
-    ? await db
-        .select({
-          id: fileAttachmentsTable.id,
-          entityId: fileAttachmentsTable.entityId,
-          filename: fileAttachmentsTable.filename,
-          url: fileAttachmentsTable.url,
-          createdAt: fileAttachmentsTable.createdAt,
-        })
-        .from(fileAttachmentsTable)
-        .where(and(
-          inArray(fileAttachmentsTable.entityType, ["task", "tasks"]),
-          inArray(fileAttachmentsTable.entityId, adminReviewTaskIds),
-        ))
-    : [];
-  const adminAttMap: Record<string, any[]> = {};
-  for (const a of adminAttachments) {
-    if (!adminAttMap[a.entityId]) adminAttMap[a.entityId] = [];
-    adminAttMap[a.entityId].push(a);
-  }
-
-  const formattedAdminTasksInReview = adminTasksInReviewRows.map((t) => ({
-    ...t,
-    dueDate: toIso(t.dueDate),
-    startDate: toIso(t.startDate),
-    updatedAt: toIso(t.updatedAt),
-    attachments: adminAttMap[t.id] || [],
-  }));
-
   return {
     isEmployee: false,
-    tasksInReview: formattedAdminTasksInReview,
+    tasksInReview,
     revenueCollected: {
       currentMonth: monthlyRevenue,
       totalCollected: totalCollected,
@@ -733,13 +677,7 @@ export async function getDashboardStatsService(userId: string) {
       approved: poApproved,
       completed: poCompleted,
     },
-    projectHealth: {
-      onTrack: projectHealthOnTrack,
-      atRisk: projectHealthAtRisk,
-      delayed: projectHealthDelayed,
-      completed: projectHealthCompleted,
-      total: projectHealthProjects.length,
-    },
+    projectHealth,
     businessSummary: {
       clients: {
         total: totalClients,
@@ -754,13 +692,13 @@ export async function getDashboardStatsService(userId: string) {
         overdue: overdueProjects,
       },
       tasks: {
-        total: totalTasks,
-        pending: pendingTasks,
-        inProgress: inProgressTasks,
-        inReview: formattedAdminTasksInReview.length,
-        completed: completedTasks,
-        overdue: overdueTasks,
-        dueToday: tasksDueToday,
+        total: taskCounts.total,
+        pending: taskCounts.pending,
+        inProgress: taskCounts.inProgress,
+        inReview: tasksInReview.length,
+        completed: taskCounts.completed,
+        overdue: taskCounts.overdue,
+        dueToday: taskCounts.dueToday,
       }
     },
     invoiceAnalytics: invoicesAnalytics,
@@ -777,7 +715,7 @@ export async function getDashboardStatsService(userId: string) {
       invoicesGenerated: invoicesGeneratedThisMonth,
       quotationsGenerated: quotationsGeneratedThisMonth,
       purchaseOrdersCreated: purchaseOrdersCreatedThisMonth,
-      tasksCompleted: tasksCompletedThisMonth,
+      tasksCompleted: taskCounts.completedThisMonth,
       revenueCollected: monthlyRevenue,
     },
     upcomingDeadlines: pickDeadlines(upcomingDeadlines),

@@ -14,7 +14,7 @@ import {
   holidaysTable,
   agencySettingsTable,
 } from "@workspace/db/schema";
-import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import OpenAI from "openai";
 import { logger } from "../lib/logger";
 import { addDays, istDate } from "../lib/ist";
@@ -93,10 +93,13 @@ export interface GenerateReportOptions {
 }
 
 export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
-  const [settings] = await db
-    .select()
-    .from(dailyOpsSettingsTable)
-    .where(eq(dailyOpsSettingsTable.id, "default"));
+  const [[settings], [agency]] = await Promise.all([
+    db.select().from(dailyOpsSettingsTable).where(eq(dailyOpsSettingsTable.id, "default")),
+    db
+      .select({ workingDays: agencySettingsTable.workingDays })
+      .from(agencySettingsTable)
+      .where(eq(agencySettingsTable.id, "default")),
+  ]);
 
   const timezone = opts.timezone || settings?.timezone || "Asia/Kolkata";
   const cutoffTime = opts.cutoffTime || settings?.cutoffTime || "19:00";
@@ -109,38 +112,104 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
   const isPastDue = (due: Date | string) => istDate(due) < reportingDate;
   const isDueSoon = (due: Date | string) => istDate(due) >= reportingDate && istDate(due) <= approachingLimitDay;
 
-  // Load non-deleted tasks, active projects, clients, users, content posts, attendance, shoots, and events up to cutoff
-  const [allTasks, allProjects, allClients, allUsers, allPosts, dayAttendance, dayShoots, dayEvents, allTaskEventIds] =
-    await Promise.all([
-      db.select().from(tasksTable).where(isNull(tasksTable.deletedAt)),
-      db.select().from(projectsTable).where(isNull(projectsTable.deletedAt)),
-      db.select().from(clientsTable).where(isNull(clientsTable.deletedAt)),
-      db.select({
+  // Only the columns the report uses, in two waves of five so one report never takes the whole pool.
+  // Lists shown or cut below start with the oldest row (created_at, then id).
+  const [allTasks, allProjects, allClients, allUsers, allPosts] = await Promise.all([
+    db
+      .select({
+        id: tasksTable.id,
+        title: tasksTable.title,
+        status: tasksTable.status,
+        approvalStatus: tasksTable.approvalStatus,
+        projectId: tasksTable.projectId,
+        assigneeId: tasksTable.assigneeId,
+        dueDate: tasksTable.dueDate,
+        // "tasks"."id" is written out: Drizzle drops the table name of a column in a select-list fragment, and a bare
+        // "id" would mean task_events.id here.
+        hasHistory: sql<boolean>`EXISTS (SELECT 1 FROM task_events te WHERE te.task_id = "tasks"."id" AND te.occurred_at <= ${cutoffUtc.toISOString()}::timestamptz)`,
+      })
+      .from(tasksTable)
+      .where(isNull(tasksTable.deletedAt))
+      .orderBy(asc(tasksTable.createdAt), asc(tasksTable.id)),
+    db
+      .select({
+        id: projectsTable.id,
+        name: projectsTable.name,
+        status: projectsTable.status,
+        clientId: projectsTable.clientId,
+        dueDate: projectsTable.dueDate,
+      })
+      .from(projectsTable)
+      .where(isNull(projectsTable.deletedAt))
+      .orderBy(asc(projectsTable.createdAt), asc(projectsTable.id)),
+    db
+      .select({ id: clientsTable.id, companyName: clientsTable.companyName })
+      .from(clientsTable)
+      .where(isNull(clientsTable.deletedAt))
+      .orderBy(asc(clientsTable.createdAt), asc(clientsTable.id)),
+    db
+      .select({
         id: usersTable.id,
         name: usersTable.name,
-        email: usersTable.email,
         role: usersTable.role,
         systemRole: usersTable.systemRole,
         department: usersTable.department,
         isActive: usersTable.isActive,
-      }).from(usersTable),
-      db.select().from(contentPostsTable),
-      db.select().from(attendanceTable).where(eq(attendanceTable.date, reportingDate)),
-      db.select().from(shootsTable).where(eq(shootsTable.shootDate, reportingDate)),
-      db
-        .select()
-        .from(taskEventsTable)
-        .where(and(gte(taskEventsTable.occurredAt, dayStartUtc), lte(taskEventsTable.occurredAt, cutoffUtc))),
-      db
-        .selectDistinct({ taskId: taskEventsTable.taskId })
-        .from(taskEventsTable)
-        .where(lte(taskEventsTable.occurredAt, cutoffUtc)),
-    ]);
+      })
+      .from(usersTable)
+      .orderBy(asc(usersTable.createdAt), asc(usersTable.id)),
+    db
+      .select({
+        title: contentPostsTable.title,
+        clientId: contentPostsTable.clientId,
+        status: contentPostsTable.status,
+        taskDueDate: contentPostsTable.taskDueDate,
+        scheduledAt: contentPostsTable.scheduledAt,
+        finalUploadStatus: contentPostsTable.finalUploadStatus,
+        assetsLink: contentPostsTable.assetsLink,
+        assigneeId: contentPostsTable.assigneeId,
+        publisherId: contentPostsTable.publisherId,
+      })
+      .from(contentPostsTable)
+      .orderBy(asc(contentPostsTable.createdAt), asc(contentPostsTable.id)),
+  ]);
+  const [dayAttendance, dayShoots, dayEvents, approvedLeaves, [holiday]] = await Promise.all([
+    db
+      .select({ userId: attendanceTable.userId, status: attendanceTable.status, workMode: attendanceTable.workMode })
+      .from(attendanceTable)
+      .where(eq(attendanceTable.date, reportingDate)),
+    db
+      .select({ status: shootsTable.status, crewAssignees: shootsTable.crewAssignees })
+      .from(shootsTable)
+      .where(eq(shootsTable.shootDate, reportingDate)),
+    db
+      .select({
+        taskId: taskEventsTable.taskId,
+        eventType: taskEventsTable.eventType,
+        actorId: taskEventsTable.actorId,
+        toStatus: taskEventsTable.toStatus,
+        toAssigneeId: taskEventsTable.toAssigneeId,
+        completedBy: taskEventsTable.completedBy,
+        occurredAt: taskEventsTable.occurredAt,
+      })
+      .from(taskEventsTable)
+      .where(and(gte(taskEventsTable.occurredAt, dayStartUtc), lte(taskEventsTable.occurredAt, cutoffUtc))),
+    // Anyone with an approved leave covering the day is on leave, even before an ON_LEAVE attendance row exists.
+    db
+      .select({ userId: leaveRequestsTable.userId })
+      .from(leaveRequestsTable)
+      .where(
+        and(
+          eq(leaveRequestsTable.status, "APPROVED"),
+          lte(leaveRequestsTable.startDate, reportingDate),
+          gte(leaveRequestsTable.endDate, reportingDate),
+        ),
+      ),
+    db.select({ name: holidaysTable.name }).from(holidaysTable).where(eq(holidaysTable.date, reportingDate)),
+  ]);
 
-  const projectMap = new Map(allProjects.map((p) => [p.id, p]));
   const clientMap = new Map(allClients.map((c) => [c.id, c]));
   const userMap = new Map(allUsers.map((u) => [u.id, u]));
-  const tasksWithHistory = new Set(allTaskEventIds.map((r) => r.taskId));
 
   // Filter out archived/cancelled projects & inactive test records
   const archivedProjectIds = new Set(
@@ -168,6 +237,18 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
   const livePosts = allPosts.filter((p) => !isTestRecordTitle(p.title));
 
   const taskMap = new Map(activeTasks.map((t) => [t.id, t]));
+  const tasksByAssignee = new Map<string, typeof activeTasks>();
+  const tasksByProject = new Map<string, typeof activeTasks>();
+  const addTo = (groups: Map<string, typeof activeTasks>, key: string | null, t: (typeof activeTasks)[0]) => {
+    if (!key) return;
+    const group = groups.get(key);
+    if (group) group.push(t);
+    else groups.set(key, [t]);
+  };
+  for (const t of activeTasks) {
+    addTo(tasksByAssignee, t.assigneeId, t);
+    addTo(tasksByProject, t.projectId, t);
+  }
 
   // Group day events by taskId sorted chronologically, deduplicating identical events within 2s
   const eventsByTask = new Map<string, typeof dayEvents>();
@@ -196,8 +277,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
   let missingHistoryCount = 0;
 
   for (const t of activeTasks) {
-    const hasHistory = tasksWithHistory.has(t.id);
-    if (!hasHistory) missingHistoryCount++;
+    if (!t.hasHistory) missingHistoryCount++;
 
     const evs = eventsByTask.get(t.id) || [];
     let completedEvent: (typeof dayEvents)[0] | null = null;
@@ -261,6 +341,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
       t.dueDate &&
       isPastDue(t.dueDate)
   );
+  const overdueIds = new Set(overdueTasks.map((t) => t.id));
   const approachingDeadlineTasks = activeTasks.filter(
     (t) =>
       !DONE_STATUSES.has(String(t.status || "").toUpperCase()) &&
@@ -275,7 +356,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
   const delayedProjects = allProjects
     .filter((p) => !archivedProjectIds.has(p.id) && String(p.status || "").toUpperCase() !== "COMPLETED")
     .map((p) => {
-      const projOverdue = overdueTasks.filter((t) => t.projectId === p.id).length;
+      const projOverdue = (tasksByProject.get(p.id) ?? []).filter((t) => overdueIds.has(t.id)).length;
       const pastEnd = p.dueDate ? isPastDue(p.dueDate) : false;
       return { projectId: p.id, projectName: p.name, overdueTasks: projOverdue, pastDeadline: pastEnd };
     })
@@ -318,7 +399,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
   );
 
   const employeeMetrics = activeEmployees.map((emp) => {
-    const ownedTasks = activeTasks.filter((t) => t.assigneeId === emp.id);
+    const ownedTasks = tasksByAssignee.get(emp.id) ?? [];
     const completedByMeToday = completedTodayTasks.filter((x) => x.completedBy === emp.id);
     const assignedCompletedToday = completedTodayTasks.filter((x) => x.task.assigneeId === emp.id);
     const empInProgress = ownedTasks.filter((t) => IN_PROGRESS_STATUSES.has(String(t.status || "").toUpperCase()));
@@ -383,8 +464,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
     const clientProjects = allProjects.filter(
       (p) => p.clientId === client.id && !archivedProjectIds.has(p.id)
     );
-    const clientProjIds = new Set(clientProjects.map((p) => p.id));
-    const clientTasks = activeTasks.filter((t) => t.projectId && clientProjIds.has(t.projectId));
+    const clientTasks = clientProjects.flatMap((p) => tasksByProject.get(p.id) ?? []);
     const clientCompletedToday = clientTasks.filter((t) => completedTodayIds.has(t.id)).length;
     const clientRemaining = clientTasks.filter((t) => !DONE_STATUSES.has(String(t.status || "").toUpperCase())).length;
     const clientOverdue = clientTasks.filter(
@@ -432,25 +512,9 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
   const absentList: string[] = [];
   const onLeaveList: string[] = [];
 
-  // Anyone with an approved leave covering the day is on leave, even before an ON_LEAVE attendance row exists.
-  const approvedLeaves = await db
-    .select({ userId: leaveRequestsTable.userId })
-    .from(leaveRequestsTable)
-    .where(
-      and(
-        eq(leaveRequestsTable.status, "APPROVED"),
-        lte(leaveRequestsTable.startDate, reportingDate),
-        gte(leaveRequestsTable.endDate, reportingDate),
-      ),
-    );
   const onLeaveUserIds = new Set(approvedLeaves.map((l) => l.userId));
 
   // Nobody is expected to check in on a weekly off or a company holiday (same rule as the absent sweep).
-  const [holiday] = await db.select({ name: holidaysTable.name }).from(holidaysTable).where(eq(holidaysTable.date, reportingDate));
-  const [agency] = await db
-    .select({ workingDays: agencySettingsTable.workingDays })
-    .from(agencySettingsTable)
-    .where(eq(agencySettingsTable.id, "default"));
   const workingDays = (agency?.workingDays || "1,2,3,4,5").split(",").map((d) => Number(d.trim()));
   const nonWorkingDay = holiday
     ? `Holiday: ${holiday.name}`

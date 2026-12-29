@@ -91,6 +91,9 @@ interface ActivityLog {
   createdAt: string | null;
 }
 
+/** What summarizeQuotas reads of a post (the keys of QuotaPost). */
+const QUOTA_POST_FIELDS = "status,approvalStatus,format,contentType,scheduledAt,shootDate,createdAt";
+
 export default function ClientDetailPage({ id }: { id: string }) {
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -128,7 +131,7 @@ export default function ClientDetailPage({ id }: { id: string }) {
 
   const { data: contentPosts = [] } = useQuery<QuotaPost[]>({
     queryKey: ["client-content-posts", id],
-    queryFn: () => apiJson<QuotaPost[]>(`/api/content-posts?clientId=${encodeURIComponent(id)}`),
+    queryFn: () => apiJson<QuotaPost[]>(`/api/content-posts?clientId=${encodeURIComponent(id)}&fields=${QUOTA_POST_FIELDS}`),
     enabled: canViewContent,
   });
 

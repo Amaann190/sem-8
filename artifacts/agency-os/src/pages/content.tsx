@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  useListContentPosts, useListClients, useCreateCalendarShare, useListCalendarShares,
+  useListContentPosts, useListContentPostClients, useListClients, useCreateCalendarShare, useListCalendarShares,
   getListContentPostsQueryKey,
 } from "@workspace/api-client-react";
 import { useAssignableUsers } from "@/hooks/use-assignable-users";
@@ -120,8 +120,9 @@ export default function ContentPage() {
   const { data: clientDirectory, isLoading: isLoadingClientDirectory } = useListClients(undefined, {
     query: { enabled: Boolean(user) && canViewClientDirectory } as never,
   });
-  const { data: contentHistory, isLoading: isLoadingContentHistory } = useListContentPosts(undefined, {
-    query: { enabled: Boolean(user) && !canViewClientDirectory } as never,
+  // The key starts like the post lists' keys, so whatever refreshes those also refreshes this one.
+  const { data: contentHistory, isLoading: isLoadingContentHistory } = useListContentPostClients({
+    query: { queryKey: [...getListContentPostsQueryKey(), "clients"], enabled: Boolean(user) && !canViewClientDirectory },
   });
   const { data: postsData, isLoading, isError: postsFailed, error: postsError, refetch: refetchPosts } = useListContentPosts({
     clientId: activeClientId || undefined,
@@ -133,7 +134,7 @@ export default function ContentPage() {
   const clients = useMemo<ClientChoice[]>(() => {
     const activeDirectory = (clientDirectory ?? []).filter((c) => isActiveClientLike((c as { status?: string | null }).status, c.category));
     const activeDirectoryIds = new Set(activeDirectory.map((c) => c.id));
-    const history = [...((contentHistory ?? []) as PostRecord[]), ...posts];
+    const history = [...(contentHistory ?? []), ...posts];
     const choices: ClientChoice[] = [
       ...(canViewClientDirectory ? activeDirectory.map((c) => ({ id: c.id, companyName: c.companyName })) : []),
       ...history

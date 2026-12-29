@@ -1,25 +1,50 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiJson } from "@/lib/api-fetch";
+import { addDaysToDateString, todayIST } from "@/lib/ist";
 import type { MeetingItem } from "@/components/meetings/meeting-helpers";
 import type { MeetingSavePayload } from "@/components/meetings/meeting-form-dialog";
 
 export const MEETINGS_KEY = ["meetings"] as const;
 
-/** All meetings the user may see; refreshed every 60 s and when the notifications popover signals a change. */
+const POLL_MS = 60_000;
+const RECENT_DAYS = 30;
+
+/**
+ * All meetings the user may see, by start time, read in two parts split at 30 days ago (IST). The recent part, with
+ * everything still to come, is refreshed every 60 s. The older part is read each time the screen opens.
+ * A save here or a signal from the notifications popover refreshes both.
+ */
 export function useMeetings() {
   const qc = useQueryClient();
-  const query = useQuery({
-    queryKey: MEETINGS_KEY,
-    queryFn: ({ signal }) => apiJson<MeetingItem[]>("/api/meetings", { signal }),
-    refetchInterval: 60_000,
+  const from = addDaysToDateString(todayIST(), -RECENT_DAYS);
+  const to = addDaysToDateString(from, -1);
+  const recent = useQuery({
+    queryKey: [...MEETINGS_KEY, "recent", from],
+    queryFn: ({ signal }) => apiJson<MeetingItem[]>(`/api/meetings?from=${from}`, { signal }),
+    refetchInterval: POLL_MS,
   });
+  const history = useQuery({
+    queryKey: [...MEETINGS_KEY, "history", to],
+    queryFn: ({ signal }) => apiJson<MeetingItem[]>(`/api/meetings?to=${to}`, { signal }),
+    staleTime: Infinity,
+    // A meeting notification clicked on another page sends its signal before this screen listens for it.
+    refetchOnMount: "always",
+    // Not polled, except to mend a failed read: the screen promises that it retries by itself.
+    refetchInterval: (query) => (query.state.status === "error" ? POLL_MS : false),
+  });
+  const data = useMemo(() => {
+    if (!recent.data || !history.data) return undefined;
+    // A meeting moved to a recent date can still be in the older part; the recent copy is the current one.
+    const recentIds = new Set(recent.data.map((m) => m.id));
+    return [...history.data.filter((m) => !recentIds.has(m.id)), ...recent.data];
+  }, [recent.data, history.data]);
   useEffect(() => {
     const refresh = () => qc.invalidateQueries({ queryKey: MEETINGS_KEY });
     window.addEventListener("agency_meetings_updated", refresh);
     return () => window.removeEventListener("agency_meetings_updated", refresh);
   }, [qc]);
-  return query;
+  return { data, isLoading: recent.isLoading || history.isLoading, isError: recent.isError || history.isError };
 }
 
 /** One meeting by id (deep link `?id=`); only runs when an id is given. */

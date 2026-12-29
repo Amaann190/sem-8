@@ -2235,15 +2235,24 @@ export const UpdateTaskChecklistItemResponse = zod.object({
 
 
 /**
- * Also mounted at /content. Rows include the delivery lifecycle columns (clientApprovalStatus, finalUploadStatus and file fields, publishingStatus and published* fields, verificationStatus, verifiedBy/At, version).
+ * Also mounted at /content. Rows include the delivery lifecycle columns (clientApprovalStatus, finalUploadStatus and file fields, publishingStatus and published* fields, verificationStatus, verifiedBy/At, version). Ordered by scheduledAt (posts without a date last), then newest created first, then id. Posts of deleted clients are hidden. Without limit, offset, page, fields and queue every matching post comes back with every column.
  * @summary List content posts
  */
+export const listContentPostsQueryOffsetMin = 0;
+
+
+
 export const ListContentPostsQueryParams = zod.object({
   "clientId": zod.coerce.string().optional(),
   "month": zod.coerce.string().optional().describe('YYYY-MM, matched against scheduledAt.'),
   "status": zod.coerce.string().optional(),
   "currentOwnerId": zod.coerce.string().optional(),
-  "internalApprovalStatus": zod.coerce.string().optional()
+  "internalApprovalStatus": zod.coerce.string().optional(),
+  "limit": zod.coerce.number().optional().describe('Page size, 1 to 200 (a larger number counts as 200, 0 as 1). Omit to get every matching post.'),
+  "offset": zod.coerce.number().min(listContentPostsQueryOffsetMin).optional().describe('Rows to skip. Used with limit; without limit every row comes back from the start.'),
+  "page": zod.coerce.number().optional().describe('1-based page number, used with limit when offset is not sent.'),
+  "fields": zod.coerce.string().optional().describe('Comma-separated column names, for example `scheduledAt,platform`. Rows then hold only these columns and `id`. Unknown names are ignored. Omit it or leave it empty to get every column.'),
+  "queue": zod.enum(['mine']).optional().describe('`mine` returns the posts the employee content page can show: posts where the caller is current owner, assignee, videographer, editor or ideation assignee, plus everybody\'s posts that are in SHOOTING, PRODUCTION or DESIGNING, or that have a shoot date and are not past the shoot. Any other value is refused with 400. It works together with the other filters.')
 })
 
 export const ListContentPostsResponseItem = zod.object({
@@ -2333,6 +2342,19 @@ export const CreateContentPostBody = zod.object({
   "description": zod.string().nullish(),
   "hashtags": zod.string().nullish()
 }).describe('Server-stamped fields (approval, final file, publishing and its evidence, asset versions) are ignored.')
+
+
+/**
+ * Also mounted at /content. Needs content.view. One row for each client that is not deleted and has at least one post, whatever the client's status, in the order in which the clients first appear in the list of posts.
+ * @summary List the clients that have content posts
+ */
+export const ListContentPostClientsResponseItem = zod.object({
+  "clientId": zod.string(),
+  "clientName": zod.string(),
+  "clientStatus": zod.string(),
+  "clientCategory": zod.string().nullable()
+})
+export const ListContentPostClientsResponse = zod.array(ListContentPostClientsResponseItem)
 
 
 /**
@@ -6445,7 +6467,7 @@ export const StopTimerResponse = zod.object({
 
 
 /**
- * The body is { notifications, unreadCount }, not an array. X-Total-Count carries the number of rows matching the filters.
+ * The body is { notifications, unreadCount }, not an array. X-Total-Count carries the number of rows matching the filters, unless withTotal=false is sent.
  * @summary List the caller's notifications
  */
 export const listNotificationsQueryLimitMax = 200;
@@ -6460,7 +6482,8 @@ export const ListNotificationsQueryParams = zod.object({
   "isRead": zod.coerce.string().optional().describe('true, false or ALL.'),
   "search": zod.coerce.string().optional(),
   "limit": zod.coerce.number().min(1).max(listNotificationsQueryLimitMax).optional().describe('Default 50 (100 when absent), maximum 200.'),
-  "offset": zod.coerce.number().min(listNotificationsQueryOffsetMin).optional().describe('Rows to skip.')
+  "offset": zod.coerce.number().min(listNotificationsQueryOffsetMin).optional().describe('Rows to skip.'),
+  "withTotal": zod.enum(['true', 'false']).optional().describe('`false` leaves out the total count and the X-Total-Count header; the body stays the same. Omitted or any other value: the header is sent.')
 })
 
 export const ListNotificationsResponse = zod.object({
@@ -6830,7 +6853,7 @@ export const GetContentShootSheetQueryParams = zod.object({
 
 
 /**
- * Also mounted at /content. Needs content.view. Looks at all posts scheduled from today to two days ahead whose internalApprovalStatus is not APPROVED, notifies admins and managers about the first five, and returns every such post.
+ * Also mounted at /content. Needs content.view. Looks at all posts scheduled from today to two days ahead whose internalApprovalStatus is not APPROVED, notifies admins and managers about the first five, and returns every such post, first created first.
  * @summary Alert managers about posts due within two days that are not internally approved
  */
 export const CheckUpcomingContentApprovalsResponse = zod.object({
@@ -8761,12 +8784,21 @@ export const GetShootCallSheetParams = zod.object({
 
 
 /**
- * Requires meetings.view and the Meetings section. Workspace managers see all meetings; other users only those they organise, created or attend. Ordered by start time. Filtering by clientId or projectId needs the Clients or Projects section (403 otherwise).
+ * Requires meetings.view and the Meetings section. Workspace managers see all meetings; other users only those they organise, created or attend. Ordered by start time, then id. Without from, to, limit, offset and page every meeting comes back. Filtering by clientId or projectId needs the Clients or Projects section (403 otherwise).
  * @summary List meetings
  */
+export const listMeetingsQueryOffsetMin = 0;
+
+
+
 export const ListMeetingsQueryParams = zod.object({
   "clientId": zod.coerce.string().optional().describe('Only meetings of this client.'),
-  "projectId": zod.coerce.string().optional().describe('Only meetings of this project.')
+  "projectId": zod.coerce.string().optional().describe('Only meetings of this project.'),
+  "from": zod.coerce.string().optional().describe('First day, YYYY-MM-DD, an IST day. Only meetings that start on this day or later.'),
+  "to": zod.coerce.string().optional().describe('Last day, YYYY-MM-DD, an IST day. Only meetings that start on this day or earlier. A `to` before `from` gives an empty list.'),
+  "limit": zod.coerce.number().optional().describe('Page size, 1 to 200 (a larger number counts as 200, 0 as 1). Omit to get every matching meeting.'),
+  "offset": zod.coerce.number().min(listMeetingsQueryOffsetMin).optional().describe('Rows to skip. Used with limit; without limit every row comes back from the start.'),
+  "page": zod.coerce.number().optional().describe('1-based page number, used with limit when offset is not sent.')
 })
 
 export const ListMeetingsResponseItem = zod.object({

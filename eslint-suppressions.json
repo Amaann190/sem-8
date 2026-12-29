@@ -652,19 +652,9 @@
       "count": 2
     }
   },
-  "artifacts/api-server/src/services/dailyOpsReportService.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
   "artifacts/api-server/src/services/dailyOpsScheduler.ts": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "artifacts/api-server/src/services/dashboardService.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
     }
   },
   "artifacts/api-server/src/services/leaveDays.ts": {

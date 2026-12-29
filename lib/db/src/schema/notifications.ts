@@ -1,4 +1,5 @@
 import { pgTable, text, timestamp, boolean, jsonb, index } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -27,8 +28,10 @@ export const notificationsTable = pgTable("notifications", {
   updatedBy: text("updated_by"),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
 }, (table) => [
-  index("notifications_user_id_idx").on(table.userId),
-  index("notifications_is_read_idx").on(table.isRead),
+  // One user's list, newest first. Plain ascending: Postgres reads it backwards for ORDER BY created_at DESC.
+  index("notifications_user_id_created_at_idx").on(table.userId, table.createdAt),
+  // The unread count that every poll asks for.
+  index("notifications_user_id_unread_idx").on(table.userId).where(sql`${table.isRead} = false AND ${table.readAt} IS NULL`),
   index("notifications_sender_idx").on(table.senderId),
   index("notifications_created_at_idx").on(table.createdAt),
   index("notifications_reference_idx").on(table.referenceId, table.referenceType),

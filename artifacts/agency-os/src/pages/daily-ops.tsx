@@ -5,6 +5,7 @@ import { Activity, Bot, History, Send, Settings2 } from "lucide-react";
 import { useConfirm } from "@/components/common/confirm-dialog";
 import { apiJson, errorMessage } from "@/lib/api-fetch";
 import { todayIST } from "@/lib/ist";
+import { filterLiveData } from "@/components/daily-ops/filter-live";
 import { DailyOpsLiveTab } from "@/components/daily-ops/live-tab";
 import { DailyOpsHistoryTab } from "@/components/daily-ops/history-tab";
 import { DailyOpsSettingsTab } from "@/components/daily-ops/settings-tab";
@@ -41,7 +42,8 @@ export default function DailyOpsPage() {
   const [deliveryLogs, setDeliveryLogs] = useState<DeliveryLog[]>([]);
   const [busy, setBusy] = useState(false);
 
-  // Filters (the department text is applied after a short pause so it does not refetch on every key)
+  // Only the date is sent to the server; the other filters narrow the loaded data (see filter-live.ts). The department
+  // must match in full, so its text is applied after a short pause and the table does not empty on every key.
   const [dateFilter, setDateFilter] = useState(todayIST);
   const [departmentInput, setDepartmentInput] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
@@ -57,13 +59,10 @@ export default function DailyOpsPage() {
   const [correctionReason, setCorrectionReason] = useState("");
 
   const liveQuery = useQuery({
-    queryKey: ["daily-ops", "live", dateFilter, departmentFilter, employeeFilter, clientFilter],
+    queryKey: ["daily-ops", "live", dateFilter],
     queryFn: ({ signal }) => {
       const qs = new URLSearchParams();
       if (dateFilter) qs.set("reportingDate", dateFilter);
-      if (departmentFilter) qs.set("department", departmentFilter);
-      if (employeeFilter) qs.set("employeeId", employeeFilter);
-      if (clientFilter) qs.set("clientId", clientFilter);
       return apiJson<LiveData>(`/api/daily-ops/live?${qs.toString()}`, { signal });
     },
   });
@@ -81,13 +80,14 @@ export default function DailyOpsPage() {
   });
 
   const liveData = liveQuery.data ?? null;
+  const shownData = liveData && filterLiveData(liveData, { employeeId: employeeFilter, department: departmentFilter, clientId: clientFilter });
   const reports = Array.isArray(reportsQuery.data) ? reportsQuery.data : [];
   const recipients = Array.isArray(recipientsQuery.data) ? recipientsQuery.data : [];
   const loading = liveQuery.isLoading;
   const error = [liveQuery, reportsQuery, settingsQuery, recipientsQuery].find((q) => q.isError)?.error;
 
-  // The employee and client pickers must keep every option they have seen: once one is chosen the live data
-  // only lists that one, and the picker would otherwise lose the others.
+  // The employee and client pickers list everyone in the unfiltered data, and keep every option they have seen so a
+  // chosen one does not disappear while another day loads.
   const seenEmployees = useRef(new Map<string, EmployeeMetric>());
   const seenClients = useRef(new Map<string, ClientMetric>());
   (liveData?.employeeMetrics ?? []).forEach((e) => seenEmployees.current.set(e.employeeId, e));
@@ -303,7 +303,7 @@ export default function DailyOpsPage() {
             </div>
           </div>
 
-          <DailyOpsLiveTab liveData={liveData} loading={loading} />
+          <DailyOpsLiveTab liveData={shownData} loading={loading} />
         </div>
       )}
 

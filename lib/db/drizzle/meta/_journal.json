@@ -50,6 +50,13 @@
       "when": 1798484545137,
       "tag": "0006_attendance_corrections",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798534114516,
+      "tag": "0007_notification_poll_indexes",
+      "breakpoints": true
     }
   ]
 }

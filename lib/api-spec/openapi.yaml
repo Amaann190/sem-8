@@ -2062,7 +2062,7 @@ paths:
       tags:
         - content
       summary: List content posts
-      description: Also mounted at /content. Rows include the delivery lifecycle columns (clientApprovalStatus, finalUploadStatus and file fields, publishingStatus and published* fields, verificationStatus, verifiedBy/At, version).
+      description: Also mounted at /content. Rows include the delivery lifecycle columns (clientApprovalStatus, finalUploadStatus and file fields, publishingStatus and published* fields, verificationStatus, verifiedBy/At, version). Ordered by scheduledAt (posts without a date last), then newest created first, then id. Posts of deleted clients are hidden. Without limit, offset, page, fields and queue every matching post comes back with every column.
       parameters:
         - name: clientId
           in: query
@@ -2085,6 +2085,33 @@ paths:
           in: query
           schema:
             type: string
+        - name: limit
+          in: query
+          description: Page size, 1 to 200 (a larger number counts as 200, 0 as 1). Omit to get every matching post.
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          description: Rows to skip. Used with limit; without limit every row comes back from the start.
+          schema:
+            type: integer
+            minimum: 0
+        - name: page
+          in: query
+          description: 1-based page number, used with limit when offset is not sent.
+          schema:
+            type: integer
+        - name: fields
+          in: query
+          description: "Comma-separated column names, for example `scheduledAt,platform`. Rows then hold only these columns and `id`. Unknown names are ignored. Omit it or leave it empty to get every column."
+          schema:
+            type: string
+        - name: queue
+          in: query
+          description: "`mine` returns the posts the employee content page can show: posts where the caller is current owner, assignee, videographer, editor or ideation assignee, plus everybody's posts that are in SHOOTING, PRODUCTION or DESIGNING, or that have a shoot date and are not past the shoot. Any other value is refused with 400. It works together with the other filters."
+          schema:
+            type: string
+            enum: [mine]
       responses:
         "200":
           description: OK
@@ -2094,6 +2121,11 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ContentPost"
+          headers:
+            X-Total-Count:
+              description: Total number of rows matching the filters, ignoring limit and offset. Sent only when limit, offset or page is sent.
+              schema:
+                type: integer
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2127,6 +2159,26 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+  /content-posts/clients:
+    get:
+      operationId: listContentPostClients
+      tags:
+        - content
+      summary: List the clients that have content posts
+      description: Also mounted at /content. Needs content.view. One row for each client that is not deleted and has at least one post, whatever the client's status, in the order in which the clients first appear in the list of posts.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ContentPostClient"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /content-posts/{id}:
     get:
       operationId: getContentPost
@@ -5072,7 +5124,7 @@ paths:
       tags:
         - notifications
       summary: List the caller's notifications
-      description: The body is { notifications, unreadCount }, not an array. X-Total-Count carries the number of rows matching the filters.
+      description: The body is { notifications, unreadCount }, not an array. X-Total-Count carries the number of rows matching the filters, unless withTotal=false is sent.
       parameters:
         - name: type
           in: query
@@ -5104,6 +5156,12 @@ paths:
           schema:
             type: integer
             minimum: 0
+        - name: withTotal
+          in: query
+          description: "`false` leaves out the total count and the X-Total-Count header; the body stays the same. Omitted or any other value: the header is sent."
+          schema:
+            type: string
+            enum: ["true", "false"]
       responses:
         "200":
           description: OK
@@ -5113,7 +5171,7 @@ paths:
                 $ref: "#/components/schemas/NotificationList"
           headers:
             X-Total-Count:
-              description: Total number of rows matching the filters, ignoring limit and offset.
+              description: Total number of rows matching the filters, ignoring limit and offset. Not sent with withTotal=false.
               schema:
                 type: integer
         "400":
@@ -5475,7 +5533,7 @@ paths:
         - content
       summary: Alert managers about posts due within two days that are not internally approved
       description: |-
-        Also mounted at /content. Needs content.view. Looks at all posts scheduled from today to two days ahead whose internalApprovalStatus is not APPROVED, notifies admins and managers about the first five, and returns every such post.
+        Also mounted at /content. Needs content.view. Looks at all posts scheduled from today to two days ahead whose internalApprovalStatus is not APPROVED, notifies admins and managers about the first five, and returns every such post, first created first.
       responses:
         "200":
           description: OK
@@ -6812,7 +6870,7 @@ paths:
       tags:
         - meetings
       summary: "List meetings"
-      description: "Requires meetings.view and the Meetings section. Workspace managers see all meetings; other users only those they organise, created or attend. Ordered by start time. Filtering by clientId or projectId needs the Clients or Projects section (403 otherwise)."
+      description: "Requires meetings.view and the Meetings section. Workspace managers see all meetings; other users only those they organise, created or attend. Ordered by start time, then id. Without from, to, limit, offset and page every meeting comes back. Filtering by clientId or projectId needs the Clients or Projects section (403 otherwise)."
       parameters:
         - name: clientId
           in: query
@@ -6824,6 +6882,32 @@ paths:
           description: "Only meetings of this project."
           schema:
             type: string
+        - name: from
+          in: query
+          description: "First day, YYYY-MM-DD, an IST day. Only meetings that start on this day or later."
+          schema:
+            type: string
+        - name: to
+          in: query
+          description: "Last day, YYYY-MM-DD, an IST day. Only meetings that start on this day or earlier. A `to` before `from` gives an empty list."
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size, 1 to 200 (a larger number counts as 200, 0 as 1). Omit to get every matching meeting.
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          description: Rows to skip. Used with limit; without limit every row comes back from the start.
+          schema:
+            type: integer
+            minimum: 0
+        - name: page
+          in: query
+          description: 1-based page number, used with limit when offset is not sent.
+          schema:
+            type: integer
       responses:
         "200":
           description: OK
@@ -6833,6 +6917,11 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/CreativeMeeting"
+          headers:
+            X-Total-Count:
+              description: Total number of rows matching the filters, ignoring limit and offset. Sent only when limit, offset or page is sent.
+              schema:
+                type: integer
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -12223,6 +12312,24 @@ components:
         - id
       additionalProperties: true
       description: A content_posts row joined with the client; the table has many more columns than listed.
+    ContentPostClient:
+      type: object
+      properties:
+        clientId:
+          type: string
+        clientName:
+          type: string
+        clientStatus:
+          type: string
+        clientCategory:
+          type:
+            - string
+            - "null"
+      required:
+        - clientId
+        - clientName
+        - clientStatus
+        - clientCategory
     ContentPostInput:
       type: object
       properties:

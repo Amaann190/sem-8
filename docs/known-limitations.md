@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-This page lists what Agency OS does not do, or does only partly. The items about attendance, leave, payroll, content, client links, uploaded files, closing forms and screen tests were written or checked again on 2026-12-29. Every other item was checked against the code at commit d421135.
+This page lists what Agency OS does not do, or does only partly. The items about attendance, leave, payroll, content, client links, uploaded files, list loading, closing forms and screen tests were written or checked again on 2026-12-29. Every other item was checked against the code at commit d421135.
 
 Each entry says what is limited, why it was left that way, and what to do about it. "Reason not recorded" means the project notes do not give one.
 
@@ -194,9 +194,21 @@ Each entry says what is limited, why it was left that way, and what to do about 
 
 ### Lists load everything unless a page is requested
 
-- **Limit:** Most list requests return every row, and several screens and dashboards load the whole list. Permissions are also read again on each request.
-- **Why:** Some screens filter and count in the browser, so a hidden cap would give wrong counts. A permission cache could let a removed permission keep working for a while.
+- **Limit:** Most list requests return every row unless the caller asks for a page. These screens still load whole lists:
+  - The main content page loads every column of its posts: one month in the calendar view, all months in the other views.
+  - The task, project, client, lead and purchase order screens load all their rows, 200 at a time.
+  - The Meetings screen loads all meetings when it opens.
+  - Some dashboard and report figures are added up on the server from all matching rows.
+
+  Permissions are also read again on each request.
+- **Why:** Some screens filter, count and edit from the loaded rows, so a hidden cap would give wrong counts and missing columns would show as empty fields in the edit form. A permission cache could let a removed permission keep working for a while.
 - **What to do:** Expect slower screens as the data grows to many thousands of rows. API users should send `limit` and `offset`; see [List endpoints and paging](api.md#list-endpoints-and-paging).
+
+### Older meetings are not refreshed every minute
+
+- **Limit:** The Meetings screen refreshes every minute only the meetings that start 30 days ago or later. If someone else changes an older meeting, or renames its client or project, an open screen keeps showing the old details. A meeting that someone else moves to a date more than 30 days ago disappears from an open screen until the older part is read again.
+- **Why:** The list of older meetings only grows, so it is not requested again every minute.
+- **What to do:** Leave the Meetings screen and open it again, or reload the page, to see the current details. Saving or deleting a meeting, changing its status, or opening a meeting notification also refreshes the older part.
 
 ### Some links between records are not enforced by the database
 
