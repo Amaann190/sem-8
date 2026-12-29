@@ -9,6 +9,7 @@ import {
   auditLogsTable,
 } from "@workspace/db/schema";
 import { eq, inArray, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 import {
   PERMISSION_KEYS,
   RBAC_ACTIONS,
@@ -85,67 +86,78 @@ export async function ensureRbacSeeded(): Promise<void> {
   }
 }
 
+/**
+ * The user's roles, the permissions of those roles and the personal overrides, read in one query.
+ * Not cached (decision B-33), and errors must reach the caller: the permission middleware then answers 503.
+ */
 export async function resolveUserRbacPermissions(userId: string): Promise<{
   roleNames: string[];
   granted: Set<string>;
   denied: Set<string>;
   scopes: Record<string, PermissionScope>;
 }> {
-  const userRoles = await db
+  // One row per role permission. The left joins keep a role without permissions, as one row with a null code.
+  const roleRows = db
     .select({
-      roleId: userRolesTable.roleId,
-      roleName: rolesTable.name,
+      source: sql<string>`'role'::text`.as("source"),
+      roleId: sql<string | null>`${userRolesTable.roleId}`.as("role_id"),
+      roleName: sql<string | null>`${rolesTable.name}`.as("role_name"),
+      code: sql<string | null>`${permissionsTable.code}`.as("code"),
+      scope: sql<string | null>`${rolePermissionsTable.scope}`.as("scope"),
+      effect: sql<string | null>`null::text`.as("effect"),
     })
     .from(userRolesTable)
     .innerJoin(rolesTable, eq(userRolesTable.roleId, rolesTable.id))
+    .leftJoin(rolePermissionsTable, eq(rolePermissionsTable.roleId, rolesTable.id))
+    .leftJoin(permissionsTable, eq(rolePermissionsTable.permissionId, permissionsTable.id))
     .where(eq(userRolesTable.userId, userId));
 
-  const roleIds = userRoles.map((r) => r.roleId);
-  const granted = new Set<string>();
-  const denied = new Set<string>();
-  const scopes: Record<string, PermissionScope> = {};
-
-  if (roleIds.length > 0) {
-    const rolePerms = await db
-      .select({
-        code: permissionsTable.code,
-        scope: rolePermissionsTable.scope,
-      })
-      .from(rolePermissionsTable)
-      .innerJoin(permissionsTable, eq(rolePermissionsTable.permissionId, permissionsTable.id))
-      .where(inArray(rolePermissionsTable.roleId, roleIds));
-
-    for (const rp of rolePerms) {
-      // Stored codes may use an old spelling ("leaves.approve"); the registry maps them to the canonical key.
-      const code = normalizePermissionKey(rp.code);
-      granted.add(code);
-      scopes[code] = (rp.scope as PermissionScope) || "ORG";
-    }
-  }
-
-  const overrides = await db
+  const overrideRows = db
     .select({
-      code: permissionsTable.code,
-      scope: userPermissionOverridesTable.scope,
-      effect: userPermissionOverridesTable.effect,
+      source: sql<string>`'override'::text`.as("source"),
+      roleId: sql<string | null>`null::text`.as("role_id"),
+      roleName: sql<string | null>`null::text`.as("role_name"),
+      code: sql<string | null>`${permissionsTable.code}`.as("code"),
+      scope: sql<string | null>`${userPermissionOverridesTable.scope}`.as("scope"),
+      effect: sql<string | null>`${userPermissionOverridesTable.effect}`.as("effect"),
     })
     .from(userPermissionOverridesTable)
     .innerJoin(permissionsTable, eq(userPermissionOverridesTable.permissionId, permissionsTable.id))
     .where(eq(userPermissionOverridesTable.userId, userId));
 
-  for (const ov of overrides) {
-    const code = normalizePermissionKey(ov.code);
-    if (ov.effect === "DENY") {
+  // The order only settles which scope is kept when two roles give one permission different scopes.
+  const rows = await unionAll(roleRows, overrideRows).orderBy(sql`role_id`, sql`code`);
+
+  const roleNames = new Map<string, string>();
+  const granted = new Set<string>();
+  const denied = new Set<string>();
+  const scopes: Record<string, PermissionScope> = {};
+
+  for (const row of rows) {
+    if (row.source !== "role") continue;
+    if (row.roleId !== null && row.roleName !== null) roleNames.set(row.roleId, row.roleName);
+    if (row.code === null) continue;
+    // Stored codes may use an old spelling ("leaves.approve"); the registry maps them to the canonical key.
+    const code = normalizePermissionKey(row.code);
+    granted.add(code);
+    scopes[code] = (row.scope as PermissionScope) || "ORG";
+  }
+
+  // Overrides come second, whatever order the rows arrived in: a DENY must also remove what a role grants.
+  for (const row of rows) {
+    if (row.source !== "override" || row.code === null) continue;
+    const code = normalizePermissionKey(row.code);
+    if (row.effect === "DENY") {
       denied.add(code);
       granted.delete(code);
     } else {
       granted.add(code);
-      scopes[code] = (ov.scope as PermissionScope) || "ORG";
+      scopes[code] = (row.scope as PermissionScope) || "ORG";
     }
   }
 
   return {
-    roleNames: userRoles.map((r) => r.roleName),
+    roleNames: [...roleNames.values()],
     granted,
     denied,
     scopes,
