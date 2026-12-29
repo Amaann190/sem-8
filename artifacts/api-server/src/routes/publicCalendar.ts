@@ -116,8 +116,16 @@ function decisionRefusal(post: ContentPost, seen: number | undefined) {
   return null;
 }
 
+/** Trims and cuts text. An emoji cut in half at the end is dropped: Postgres refuses half of one in a JSON column. */
 function clip(value: unknown, max: number): string {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
+  return typeof value === "string" ? value.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, "") : "";
+}
+
+/** A number, or a number written as text; anything else is null. Number() itself throws on some objects. */
+function numberOrNull(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
 }
 
 /** Allow-listed view of a content post for clients: no internal owners, scripts-in-progress or stamps. */
@@ -277,7 +285,7 @@ router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/rejec
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
     const queryToken = getQueryParam(req.query.token);
-    const { reason } = req.body as { reason?: string };
+    const { reason } = (req.body || {}) as { reason?: string };
 
     const result = await getValidShare(shareToken, queryToken);
     if ("error" in result) {
@@ -467,7 +475,8 @@ router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/cont
       category?: string;
     };
 
-    if (!title || typeof title !== "string" || !title.trim()) {
+    const ideaTitle = clip(title, 200);
+    if (!ideaTitle) {
       return res.status(400).json({ error: "Idea title is required" });
     }
 
@@ -477,18 +486,20 @@ router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/cont
     }
 
     const { share } = result;
+    const wantedPlatform = clip(platform, 20).toUpperCase();
+    const wantedType = clip(contentType, 20).toUpperCase();
 
     const [newPost] = await db
       .insert(contentPostsTable)
       .values({
         clientId: share.clientId,
-        title: clip(title, 200),
+        title: ideaTitle,
         caption: clip(description, 2000) || null,
         ideation: clip(description, 2000) || null,
         status: "IDEA",
         approvalStatus: "PENDING",
-        platform: CLIENT_PLATFORMS.includes(String(platform).toUpperCase()) ? String(platform).toUpperCase() : "INSTAGRAM",
-        contentType: CLIENT_CONTENT_TYPES.includes(String(contentType).toUpperCase()) ? String(contentType).toUpperCase() : "POST",
+        platform: CLIENT_PLATFORMS.includes(wantedPlatform) ? wantedPlatform : "INSTAGRAM",
+        contentType: CLIENT_CONTENT_TYPES.includes(wantedType) ? wantedType : "POST",
         format: clip(category, 50) || "CLIENT_IDEA",
       })
       .returning();
@@ -499,7 +510,7 @@ router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/cont
 
     NotificationService.notifyAdminsAndManagers({
       title: "New Client Content Idea",
-      message: `${clientName} submitted a new content idea: "${title.trim()}"`,
+      message: `${clientName} submitted a new content idea: "${ideaTitle}"`,
       type: "CONTENT",
       priority: "MEDIUM",
       actionUrl: "/content",
@@ -521,7 +532,8 @@ router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:share
     const queryToken = getQueryParam(req.query.token);
     const { comment, timestampSec, frameCoordX, frameCoordY, authorName } = req.body || {};
 
-    if (!comment || typeof comment !== "string" || !comment.trim()) {
+    const commentText = clip(comment, 2000);
+    if (!commentText) {
       return res.status(400).json({ error: "Comment text is required" });
     }
 
@@ -536,7 +548,8 @@ router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:share
       .from(contentPostsTable)
       .where(and(eq(contentPostsTable.id, postId), eq(contentPostsTable.clientId, share.clientId)));
 
-    if (!post) {
+    // A post the calendar hides answers like an unknown one: no comments on it, and no hint that it exists.
+    if (!post || !isShownToClient(post)) {
       return res.status(404).json({ error: "Content item not found" });
     }
 
@@ -544,10 +557,10 @@ router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:share
       id: crypto.randomUUID(),
       userId: null,
       authorName: clip(authorName, 80) || "Client Reviewer",
-      comment: comment.trim().slice(0, 2000),
-      timestampSec: timestampSec !== undefined && timestampSec !== null ? Number(timestampSec) : null,
-      frameCoordX: frameCoordX !== undefined && frameCoordX !== null ? Number(frameCoordX) : null,
-      frameCoordY: frameCoordY !== undefined && frameCoordY !== null ? Number(frameCoordY) : null,
+      comment: commentText,
+      timestampSec: numberOrNull(timestampSec),
+      frameCoordX: numberOrNull(frameCoordX),
+      frameCoordY: numberOrNull(frameCoordY),
       createdAt: new Date().toISOString(),
     };
 
@@ -766,10 +779,10 @@ router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, 
   try {
     const { signatureName, selectedTierId, selectedAddOnIds = [] } = req.body || {};
 
-    if (!signatureName || typeof signatureName !== "string" || !signatureName.trim()) {
+    const signer = clip(signatureName, 120);
+    if (!signer) {
       return res.status(400).json({ error: "Full signature name is required to accept" });
     }
-    const signer = signatureName.trim().slice(0, 120);
 
     const proposal = await findProposalByShareToken(req.params.token);
     if (!proposal || proposal.status === "REVOKED") {

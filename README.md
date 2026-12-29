@@ -80,7 +80,7 @@ npm run db:dev
 npm run dev
 ```
 
-The first start builds the app and creates the tables, so it takes longer. Then open <http://localhost:3000> and sign in with the `DEFAULT_ADMIN_EMAIL` from `.env` and your password.
+The first start builds the app and creates the tables, so it takes longer. Then open <http://localhost:3000> and sign in with the `DEFAULT_ADMIN_EMAIL` from `.env` and your password. The dashboard then lists the first steps, from your company details to the first quotation, until all of them are done.
 
 ## Architecture
 
@@ -131,8 +131,10 @@ docs/                   Guides
 
    ```bash
    npm run typecheck
+   npm run lint
    npm test
-   npm run build
+   npx tsc --noEmit -p tests/e2e
+   npm run test:e2e   # builds the app, then runs the browser tests (needs Edge or Chrome)
    ```
 
 4. Open a pull request that says what changed and why.

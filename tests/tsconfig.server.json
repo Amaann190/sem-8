@@ -1,0 +1,56 @@
+{
+  // Every test that is not in tsconfig.web.json, so a new file is covered by default. These tests load API source,
+  // which is checked again here, so the null and "any" checks are off as in artifacts/api-server/tsconfig.json.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "incremental": false,
+    "noEmit": true,
+    "strict": false,
+    "strictNullChecks": false,
+    "strictPropertyInitialization": false,
+    "noImplicitAny": false,
+    "strictFunctionTypes": true,
+    "jsx": "react-jsx",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node", "vite/client"],
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "paths": {
+      "@/*": ["../artifacts/agency-os/src/*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "../artifacts/api-server/src/types.d.ts"],
+  "exclude": [
+    "e2e",
+    "frontend",
+    "unit/attendance-utils.test.ts",
+    "unit/calendar-date-rendering.test.ts",
+    "unit/content-logic.test.ts",
+    "unit/download.test.ts",
+    "unit/frontend-lib.test.ts",
+    "unit/ist.test.ts",
+    "unit/money.test.ts",
+    "unit/paging-and-reset.test.ts",
+    "unit/pc-approval-studio-logic.test.ts",
+    "unit/permission.test.ts",
+    "unit/permissions-registry.test.ts",
+    "unit/query-invalidation.test.ts",
+    "unit/route-registry.test.ts",
+    "unit/screen-logic-c1.test.ts",
+    "unit/task-dates.test.ts",
+    "unit/task-screen-logic.test.ts",
+    "unit/unsaved-changes.test.ts",
+    "unit/viva-content.test.ts",
+    "unit/viva-hr.test.ts",
+    "unit/viva-work.test.ts",
+    "unit/work-report-logic.test.ts"
+  ],
+  "references": [
+    { "path": "../lib/api-client-react" },
+    { "path": "../lib/api-zod" },
+    { "path": "../lib/db" },
+    { "path": "../lib/money" },
+    { "path": "../lib/permissions" }
+  ]
+}

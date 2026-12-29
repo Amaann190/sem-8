@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import crypto from "crypto";
 import authRouter from "./auth";
+import clientErrorsRouter from "./clientErrors";
 import clientsRouter from "./clients";
 import leadsRouter from "./leads";
 import projectsRouter from "./projects";
@@ -47,6 +48,8 @@ import { runScheduledDailyOpsTick } from "../services/dailyOpsScheduler";
 const router: IRouter = Router();
 
 router.use(authRouter);
+// Public: the login page and the shared client pages can crash too.
+router.use(clientErrorsRouter);
 
 // Scheduled daily 7:00 PM IST cron trigger (for serverless / external schedulers)
 function cronAuthorized(req: any, secret: string): boolean {

@@ -1,0 +1,30 @@
+# Asks the live server, from outside, whether it is up and can reach its database.
+# Does nothing until the repository variable UPTIME_URL is set (docs/deployment.md, "Monitoring and alerts").
+name: Uptime
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: uptime
+
+permissions: {}
+
+jobs:
+  ping:
+    if: vars.UPTIME_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The retries cover a normal deploy. The body is checked too: a wrong address can answer 200 with a web page.
+      - name: Ask /api/readyz
+        env:
+          UPTIME_URL: ${{ vars.UPTIME_URL }}
+        run: |
+          body="$(curl --fail --silent --show-error --max-time 20 --retry 3 --retry-delay 20 --retry-all-errors "$UPTIME_URL/api/readyz")"
+          case "$body" in
+            *'"status":"ready"'*) echo "The server is ready." ;;
+            *) echo "::error::The address answered, but not with a ready server. Check UPTIME_URL."; exit 1 ;;
+          esac

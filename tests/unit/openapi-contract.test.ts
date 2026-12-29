@@ -190,7 +190,8 @@ describe("openapi.yaml contract", () => {
     expect(spec.security).toEqual([{ bearerAuth: [] }]);
     const publicOps = specOps.filter(({ op }) => Array.isArray(op.security) && op.security.length === 0).map(({ op }) => op.operationId);
     // Auth bootstrap, health probes, the cron trigger (own secret), the uploads file server and the token-addressed
-    // /public router (client calendar, portal, proposals) are the only operations without a bearer token.
+    // /public router (client calendar, portal, proposals) are the only operations without a bearer token, plus the
+    // crash report of the web app, because the login page and the shared client pages can crash too.
     expect(publicOps.sort()).toEqual([
       "acceptPublicProposal",
       "approvePublicCalendarPost",
@@ -206,6 +207,7 @@ describe("openapi.yaml contract", () => {
       "refreshSession",
       "register",
       "rejectPublicCalendarPost",
+      "reportClientError",
       "requestPublicCalendarChanges",
       "runDailyOpsCronGet",
       "runDailyOpsCronPost",
@@ -323,5 +325,29 @@ describe("openapi.yaml describes the Phase 2 flows", () => {
     ["post", "/leaves/{id}/cut-short"],
   ])("has %s %s", (method, p) => {
     operation(method, p);
+  });
+});
+
+describe("openapi.yaml describes the Phase 3 routes", () => {
+  it("GET /dashboard/setup answers with the six steps and is refused without a login or for the wrong role", () => {
+    const op = spec.paths["/dashboard/setup"]?.get;
+    expect(op, "GET /dashboard/setup is not in the spec").toBeDefined();
+    expect(op.security).toBeUndefined();
+    expect(Object.keys(op.responses)).toEqual(expect.arrayContaining(["200", "401", "403"]));
+    const answer = shapeOf(op.responses["200"].content["application/json"].schema);
+    expect(answer.required.sort()).toEqual(["complete", "doneCount", "steps", "total"]);
+    const step = shapeOf(answer.properties.steps.items);
+    expect(step.required.sort()).toEqual(["done", "id"]);
+    expect(step.properties.id.enum).toEqual(["company", "team", "salary", "holidays", "client", "quotation"]);
+  });
+
+  it("POST /client-errors needs only errorId, answers 204 and can be refused with 400 and 429", () => {
+    const op = spec.paths["/client-errors"]?.post;
+    expect(op, "POST /client-errors is not in the spec").toBeDefined();
+    expect(op.security).toEqual([]);
+    expect(Object.keys(op.responses).sort()).toEqual(["204", "400", "429"]);
+    const body = shapeOf(op.requestBody.content["application/json"].schema);
+    expect(body.required).toEqual(["errorId"]);
+    expect(Object.keys(body.properties).sort()).toEqual(["componentStack", "errorId", "message", "name", "path", "stack"]);
   });
 });

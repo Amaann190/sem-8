@@ -6302,6 +6302,21 @@ export const GetDashboardStatsResponse = zod.object({
 
 
 /**
+ * Super Admin only. Which first-run steps are done, as yes/no answers and counts; no names or amounts. Read-only.
+ * @summary First-run setup checklist
+ */
+export const GetSetupChecklistResponse = zod.object({
+  "steps": zod.array(zod.object({
+  "id": zod.enum(['company', 'team', 'salary', 'holidays', 'client', 'quotation']),
+  "done": zod.boolean()
+})).describe('Always these six steps, in this order.'),
+  "doneCount": zod.number(),
+  "total": zod.number(),
+  "complete": zod.boolean().describe('true when every step is done.')
+})
+
+
+/**
  * @summary Cash collected per month
  */
 export const GetRevenueChartQueryParams = zod.object({
@@ -7940,7 +7955,7 @@ export const SubmitPublicCalendarIdeaBody = zod.object({
 
 
 /**
- * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Appends a timestamp / frame comment (author shown as authorName, default "Client Reviewer") to the post. comment is required (400). 410 when the link is revoked or expired.
+ * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Appends a timestamp / frame comment (author shown as authorName, default "Client Reviewer") to the post. comment is required (400). 404 when the post is unknown or is not shown on the shared calendar. 410 when the link is revoked or expired.
  * @summary Client adds a pinned comment to a post
  */
 export const PinPublicCalendarCommentParams = zod.object({
@@ -8978,6 +8993,20 @@ export const UpdateMeetingStatusResponse = zod.object({
  */
 export const ReadinessCheckResponse = zod.object({
   "status": zod.string()
+})
+
+
+/**
+ * Public, because the login page and the shared client pages can crash too. Writes one warning to the server log, so the ERR- id a user quotes can be found; it stores nothing and never sends an alert. Rate limited per IP. Query strings and tokens are removed, long texts are cut, and an optional field of the wrong type is ignored. 400 INVALID_VALUE when errorId is missing or malformed.
+ * @summary Report a crash of the web app
+ */
+export const ReportClientErrorBody = zod.object({
+  "errorId": zod.string().describe('The id shown on the crash screen, \"ERR-\" and 1 to 12 capital letters or digits.'),
+  "name": zod.string().optional().describe('Error name; cut to 100 characters.'),
+  "message": zod.string().optional().describe('Error message; cut to 500 characters.'),
+  "stack": zod.string().optional().describe('Stack trace; cut to 4000 characters.'),
+  "componentStack": zod.string().optional().describe('React component stack; cut to 4000 characters.'),
+  "path": zod.string().optional().describe('Path of the page, without the query string; cut to 300 characters. Ids and tokens in it are masked.')
 })
 
 

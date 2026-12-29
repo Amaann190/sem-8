@@ -20,4 +20,8 @@ if (!existsSync(entry)) {
 process.env.SERVE_STATIC = "true";
 if (dev) process.env.PORT ||= "3000";
 
+// Same as --enable-source-maps on Render and Docker: stack traces show source files,
+// and the error alerts recognise a database outage by the source paths in the stack.
+process.setSourceMapsEnabled(true);
+
 await import(pathToFileURL(entry).href);

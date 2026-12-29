@@ -41,6 +41,8 @@ node_modules
 /connect.lock
 /coverage
 coverage/
+test-results/
+playwright-report/
 /libpeerconnection.log
 npm-debug.log
 yarn-error.log

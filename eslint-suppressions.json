@@ -1,0 +1,785 @@
+{
+  "artifacts/agency-os/src/App.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/attendance/overtime-panel.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/components/attendance/shift-card.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "artifacts/agency-os/src/components/common/NotificationsPopover.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 5
+    },
+    "@typescript-eslint/no-misused-promises": {
+      "count": 2
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/common/WriteWithAI.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/content/DeliveryLifecyclePanel.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/content/content-post-drawer.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/content/content-share-dialog.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/content/drawer/assets-section.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 6
+    }
+  },
+  "artifacts/agency-os/src/components/content/drawer/assignment-section.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 4
+    }
+  },
+  "artifacts/agency-os/src/components/content/drawer/basic-info-section.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/components/content/drawer/comments-section.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 8
+    }
+  },
+  "artifacts/agency-os/src/components/content/drawer/extras-section.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 9
+    }
+  },
+  "artifacts/agency-os/src/components/content/drawer/scheduling-section.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 9
+    }
+  },
+  "artifacts/agency-os/src/components/content/page/day-posts-dialog.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/content/page/grid-view.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/content/page/list-view.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/content/pc-approval-studio.tsx": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/components/content/pc-approval-studio/use-optimistic-field.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/content/use-content-api.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/components/dashboard/admin/revenue-operations-section.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/dashboard/use-task-review-actions.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/components/invoices/invoice-builder.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 4
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/components/projects/project-detail-modal.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/projects/subprojects-manager.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/components/projects/use-project-requests.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/quotations/quotation-editor.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/components/reports/use-work-reports.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 10
+    }
+  },
+  "artifacts/agency-os/src/components/sales/convert-lead-dialog.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 5
+    }
+  },
+  "artifacts/agency-os/src/components/tasks/task-constants.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/components/tasks/task-deliverables-uploader.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/hooks/use-meetings.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    },
+    "@typescript-eslint/no-misused-promises": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/lib/pdf-utils.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/pages/approvals.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 5
+    }
+  },
+  "artifacts/agency-os/src/pages/attendance.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/pages/clients.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 5
+    }
+  },
+  "artifacts/agency-os/src/pages/clients/detail.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/pages/content.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/pages/daily-ops.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/pages/dashboard.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/pages/delivery-truth.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/pages/employee/content.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 13
+    }
+  },
+  "artifacts/agency-os/src/pages/employee/leads.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 5
+    }
+  },
+  "artifacts/agency-os/src/pages/employee/profile.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/pages/employee/projects.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/pages/excel-reports.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/pages/expenses.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/pages/ideation.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "artifacts/agency-os/src/pages/invoices.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "artifacts/agency-os/src/pages/leaves.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/pages/notifications.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/pages/payroll.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/pages/performance-report.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/pages/portal.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/pages/projects.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/pages/proposals.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/pages/purchase-orders.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "artifacts/agency-os/src/pages/quotations.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 6
+    }
+  },
+  "artifacts/agency-os/src/pages/sales.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "artifacts/agency-os/src/pages/settings.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/pages/users.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "artifacts/agency-os/src/pages/vendors.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/agency-os/src/pages/workload.tsx": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "artifacts/api-server/src/demo/main.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/files-migrate-cli.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/index.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/lib/dbFileMigration.ts": {
+    "no-restricted-syntax": {
+      "count": 6
+    }
+  },
+  "artifacts/api-server/src/lib/invoiceMasterExcel.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/lib/overtimeAccess.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/lib/payrollAccess.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "artifacts/api-server/src/lib/shutdown.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 2
+    }
+  },
+  "artifacts/api-server/src/lib/storedFileCleanup.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/middleware/auth.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    },
+    "no-restricted-syntax": {
+      "count": 23
+    }
+  },
+  "artifacts/api-server/src/middleware/errorHandler.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "artifacts/api-server/src/modules/ai/aiOpsRoutes.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/modules/ai/aiOrchestrator.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    }
+  },
+  "artifacts/api-server/src/modules/ai/telegramAiAdapter.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/routes/ai.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/routes/approvals.ts": {
+    "no-restricted-syntax": {
+      "count": 8
+    }
+  },
+  "artifacts/api-server/src/routes/attachments.ts": {
+    "no-control-regex": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "artifacts/api-server/src/routes/attendance.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 13
+    }
+  },
+  "artifacts/api-server/src/routes/auth.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "artifacts/api-server/src/routes/clients.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    },
+    "no-restricted-syntax": {
+      "count": 17
+    }
+  },
+  "artifacts/api-server/src/routes/content.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    },
+    "no-restricted-syntax": {
+      "count": 71
+    }
+  },
+  "artifacts/api-server/src/routes/dailyOps.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "artifacts/api-server/src/routes/dashboard.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "artifacts/api-server/src/routes/deliveryTruth.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/routes/expenses.ts": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "artifacts/api-server/src/routes/feedback.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/routes/holidays.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/routes/ideation.ts": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "artifacts/api-server/src/routes/invoices.ts": {
+    "no-restricted-syntax": {
+      "count": 11
+    }
+  },
+  "artifacts/api-server/src/routes/leads.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 17
+    }
+  },
+  "artifacts/api-server/src/routes/leaves.ts": {
+    "no-restricted-syntax": {
+      "count": 10
+    }
+  },
+  "artifacts/api-server/src/routes/meetings.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 23
+    }
+  },
+  "artifacts/api-server/src/routes/notifications.ts": {
+    "no-restricted-syntax": {
+      "count": 6
+    }
+  },
+  "artifacts/api-server/src/routes/payroll.ts": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "artifacts/api-server/src/routes/performance.ts": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "artifacts/api-server/src/routes/projects.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 23
+    }
+  },
+  "artifacts/api-server/src/routes/proposals.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/routes/publicCalendar.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "artifacts/api-server/src/routes/purchase-orders.ts": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "artifacts/api-server/src/routes/quotations.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "artifacts/api-server/src/routes/roles.ts": {
+    "no-restricted-syntax": {
+      "count": 12
+    }
+  },
+  "artifacts/api-server/src/routes/settings.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/routes/shoots.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/routes/tasks.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 4
+    },
+    "no-restricted-syntax": {
+      "count": 26
+    }
+  },
+  "artifacts/api-server/src/routes/time.ts": {
+    "no-restricted-syntax": {
+      "count": 6
+    }
+  },
+  "artifacts/api-server/src/routes/uploads.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "artifacts/api-server/src/routes/users.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 12
+    }
+  },
+  "artifacts/api-server/src/routes/vendors.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "artifacts/api-server/src/routes/workload.ts": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "artifacts/api-server/src/services/attendanceCorrections.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/services/attendanceScheduler.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/services/dailyOpsDeliveryService.ts": {
+    "@typescript-eslint/no-misused-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "artifacts/api-server/src/services/dailyOpsReportService.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "artifacts/api-server/src/services/dailyOpsScheduler.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/services/dashboardService.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "artifacts/api-server/src/services/leaveDays.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/services/notificationService.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "artifacts/api-server/src/types.d.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "lib/api-client-react/src/index.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "lib/db/src/migrate.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "lib/db/src/schema/approvals.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "lib/db/src/schema/deliveryTruth.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "lib/db/src/schema/holidays.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "lib/db/src/schema/ideation.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "lib/db/src/schema/leaveBalances.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "lib/db/src/schema/meetings.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "lib/db/src/schema/rbac.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/frontend/audit-trail.test.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/frontend/lead-conversion.test.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/frontend/pagination-and-reset-dialog.test.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/frontend/public-calendar.test.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/frontend/ui-components.test.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/integration/access-audit.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/integration/phase5-ops-schedule.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/integration/phase5-ops.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/integration/tasks-workflow.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/integration/viva-hr.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "tests/integration/work-reports.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  }
+}

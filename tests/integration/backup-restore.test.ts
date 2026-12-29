@@ -6,7 +6,6 @@ import os from "node:os";
 import path from "node:path";
 import pg from "pg";
 import { runMigrations } from "../../lib/db/src/migrate";
-// @ts-expect-error plain JavaScript module without types
 import { createBackup, restoreBackup } from "../../scripts/lib/backup-core.mjs";
 import { getTestDatabaseUrl } from "../setup/test-env";
 

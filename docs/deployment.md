@@ -8,6 +8,8 @@ Read [Known limitations](known-limitations.md) before going live. The reasons fo
 
 **Render (recommended, API + web in one service).** `render.yaml` is a blueprint: it builds with `npm ci --include=dev && npm run build`, starts `node dist/index.mjs`, health-checks `/api/health`, generates `JWT_SECRET` and `CRON_SECRET`, and mounts a persistent disk at `/var/data` for uploads and logs. Create the blueprint, then fill in the variables marked `sync: false` in the dashboard: `DATABASE_URL`, `DEFAULT_ADMIN_PASSWORD`, `ALLOWED_ORIGINS` and any optional integration keys. Run the service as a single instance (rate limits, the Telegram poller, schedulers and uploads are per-process; see [Scaling: one server](#scaling-one-server)).
 
+**When Render deploys.** `autoDeployTrigger: checksPass` makes Render deploy a new commit on the linked branch only after all its GitHub checks pass. A failed check, or a commit with no checks, means no deploy, so the repository Render is linked to needs `.github/workflows/ci.yml` and GitHub Actions turned on. If the service was created by hand and not from the blueprint, `render.yaml` does not control it: set Settings > Auto-Deploy > After CI Checks Pass in the Render dashboard. Two cases may not wait for CI: a push that changes `render.yaml` can start a deploy through the blueprint sync, so merge such a change only when CI is green on its branch; and a manual deploy, so check the commit's CI result first. Reference: [Blueprint spec](https://render.com/docs/blueprint-spec), [Deploys](https://render.com/docs/deploys).
+
 **Docker.** `docker build -t agency-os .` then `docker run -p 3000:3000 --env-file .env -v agencyos-data:/data agency-os`. The image is multi-stage on Node 22, runs as the non-root `node` user and has a health check. The API bundle is self-contained, so the runtime stage only copies `dist/`.
 
 **Vercel (web only).** The API is a long-running server (scheduler, Telegram polling, local-disk uploads) and cannot run on Vercel. `vercel.json` deploys only the static web app and proxies `/api/*` to your API host: replace `REPLACE-WITH-YOUR-API-HOST.onrender.com` in `vercel.json` with the real API URL. Because the browser talks to Vercel only, the refresh cookie stays same-origin. Do not also schedule a Vercel cron; the API runs its own scheduler.
@@ -36,6 +38,64 @@ Deleting an attachment removes its file from the uploads folder in the backgroun
 ## Logs
 
 Errors in the client pages (shared calendar, portal and proposals) are logged like all other errors: as `Unhandled error`, or as `Database error mapped to client error`, with the method and the address. The older lines `[publicCalendar] Error ...`, `[publicPortal] Error ...` and `[publicProposal] Error ...` no longer exist, so change any alert that searches for them. In the access log and in these error lines, the token of a client link is replaced by `[token]`.
+
+## Monitoring and alerts
+
+Two things tell you that Agency OS is broken: the server sends an alert when it logs an error, and a scheduled GitHub workflow asks from outside whether the server answers.
+
+### Error alerts
+
+Every line of level `error` or `fatal` in the server log can send an alert: a request that failed because of a fault in the server, a failed daily report or attendance run, a failed migration, a crash. Lines with the category `access` (the access log) or `notification` (most failures to create or send a notification) never do.
+
+| Channel | Who gets it | What it needs |
+| --- | --- | --- |
+| In the app | Every active Super Admin, as an urgent notification | Nothing. It is on by default |
+| Telegram | The chats in `ERROR_ALERT_TELEGRAM_CHAT_ID` | That variable and `TELEGRAM_BOT_TOKEN` |
+
+To use Telegram, create a bot with @BotFather, send it one message from the chat that will get the alerts, then set both variables and restart. A value that is not a chat id is ignored, with a warning in the log. Setting `TELEGRAM_BOT_TOKEN` also starts the bot's command listener, and only one running server may use a token.
+
+- **Limits.** The first error of a kind is sent at once. The same error is then silent for 60 minutes, and the next message says how many were held back. At most 10 messages an hour are sent in total, plus 2 that only fatal errors can use. All faults of the database connection count as one error. With `LOG_DIRECTORY` set, the limits also hold over a restart.
+- **What an alert says.** The environment, the version if Render gives one, the time in IST, the log text, the type and code of the error, the address with ids and tokens replaced by `:id`, and the place in the code. It leaves out the error's own message, SQL, user ids and the full address, because Telegram is an outside service. The full details are in the server log.
+- **Development and tests** send nothing, unless `ERROR_ALERTS=on`. `ERROR_ALERTS=off` stops the alerts everywhere.
+- **A failed alert** is not sent again. The log then has the warning `An error alert could not be sent`, or the error `Notification creation failed` when the notification in the app could not be saved.
+
+What the alerts cannot do:
+
+- A server that is not running cannot report itself. Use the ping below.
+- An in-app alert cannot be written while the database is down. Without Telegram, only the ping notices that.
+- A fault while the program is still loading, before the alerts are switched on, is only in the log.
+- With `LOG_LEVEL=fatal`, lines of level `error` are not written, so they send no alert either.
+
+### Finding an ERR- id
+
+When a page crashes, the user sees an `Error ID` that starts with `ERR-`. Search the server log for that id. The line `Browser error reported` holds the error text, where it happened in the code, and the page address, with ids and tokens removed.
+
+These lines are warnings and never send an alert, because anybody can send such a report without signing in. So `LOG_LEVEL` must not be `error` or `fatal`, or they are not logged. An id can be missing: the browser may have been offline, a page sends at most 5 reports until it is reloaded, the server accepts 20 per IP address in 15 minutes (`CLIENT_ERROR_RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS`), and it logs at most 200 an hour. Then ask the user what they did.
+
+### Health addresses
+
+| Address | What it checks | Use it for |
+| --- | --- | --- |
+| `/api/health` | The server answers. It does not touch the database | The host's health check. Keep it there: with `/api/readyz`, a short database outage could restart a healthy server |
+| `/api/readyz` | The database answers within 3 seconds. 200 with `ready`, otherwise 503 with `unavailable`, or `draining` while the server stops | Checks from outside |
+
+### The outside ping
+
+`.github/workflows/uptime.yml` asks `/api/readyz` twice an hour. It tries four times, 20 seconds apart, so a normal deploy does not fail it. A failed run means the server or its database could not be reached. To switch it on, after the file is on the default branch:
+
+1. Choose ONE GitHub repository that has this file. Turn on Actions there, and enable the `Uptime` workflow if it is disabled: schedules start disabled in a fork.
+2. Add the repository variable `UPTIME_URL`: the address of the server, starting with `https://` and without a slash at the end. Without it the job is skipped.
+3. Keep the GitHub emails for failed workflow runs on.
+4. Test it: run the workflow by hand once with the right address (green) and once with a wrong one (red), then put the right address back. The failed-run email of a scheduled run goes to one person only, see below.
+
+Its limits:
+
+- GitHub may start scheduled runs late or skip some. It runs them only from the default branch, and stops them in a public repository after 60 days without activity.
+- GitHub emails the person who last changed the schedule line or last enabled the workflow again, not the whole team.
+- It starts 48 runs a day. In a private repository they use Actions minutes; change the schedule to once an hour if that is too much.
+- A failed ping can show as a failed check on the newest commit, and Render [waits for all checks](#hosting-options). This was not tested. If a repair is not deployed for that reason, check that the CI workflow is green and deploy by hand. To avoid it, set `UPTIME_URL` in a repository that Render is not linked to.
+
+For a faster and more dependable check, use a monitoring service as well: GET `/api/readyz`, expect status 200, every 5 minutes, alert after 2 failures.
 
 ## Backups and restore
 

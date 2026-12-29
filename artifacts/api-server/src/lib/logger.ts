@@ -1,6 +1,7 @@
 import pino from "pino";
 import fs from "fs";
 import path from "path";
+import { captureLogLine } from "./errorAlerts";
 import { cleanLogErrors, serializeError } from "./logSafeError";
 
 const isProduction = process.env.NODE_ENV === "production";
@@ -206,6 +207,9 @@ if (isProduction) {
     }),
   });
 }
+
+// Every error and fatal line may raise an alert. This does nothing until index.ts installs the alerts.
+streams.push({ level: "error", stream: { write: captureLogLine } });
 
 export const logger = pino(
   {

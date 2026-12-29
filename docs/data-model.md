@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-Agency OS keeps its data in one PostgreSQL database with 82 tables. The table definitions are in `lib/db/src/schema/`. This page was checked against the Phase 2 work of 2026-12-29.
+Agency OS keeps its data in one PostgreSQL database with 82 tables. The table definitions are in `lib/db/src/schema/`. This page was checked against commit `9043098` (Phase 2, 2026-12-29).
 
 The diagrams show the core tables and their key columns, not every column. A line between two tables always means a foreign key. In a line such as `clients ||--o{ projects`, one client has any number of projects. `|o` in place of `||` means the link may be empty. `PK` marks a primary key, `FK` a foreign key and `UK` a unique column.
 

@@ -48,6 +48,21 @@ export interface HealthStatus {
   status: string;
 }
 
+export interface ClientErrorInput {
+  /** The id shown on the crash screen, "ERR-" and 1 to 12 capital letters or digits. */
+  errorId: string;
+  /** Error name; cut to 100 characters. */
+  name?: string;
+  /** Error message; cut to 500 characters. */
+  message?: string;
+  /** Stack trace; cut to 4000 characters. */
+  stack?: string;
+  /** React component stack; cut to 4000 characters. */
+  componentStack?: string;
+  /** Path of the page, without the query string; cut to 300 characters. Ids and tokens in it are masked. */
+  path?: string;
+}
+
 export interface LoginInput {
   /** Account email (case-insensitive). */
   email: string;
@@ -4974,6 +4989,32 @@ export interface DashboardStats {
   thisMonthOverview?: DashboardStatsThisMonthOverview;
   upcomingDeadlines?: DeadlineItem[];
   quickInsights?: string[];
+}
+
+export type SetupChecklistStepsItemId = typeof SetupChecklistStepsItemId[keyof typeof SetupChecklistStepsItemId];
+
+
+export const SetupChecklistStepsItemId = {
+  company: 'company',
+  team: 'team',
+  salary: 'salary',
+  holidays: 'holidays',
+  client: 'client',
+  quotation: 'quotation',
+} as const;
+
+export type SetupChecklistStepsItem = {
+  id: SetupChecklistStepsItemId;
+  done: boolean;
+};
+
+export interface SetupChecklist {
+  /** Always these six steps, in this order. */
+  steps: SetupChecklistStepsItem[];
+  doneCount: number;
+  total: number;
+  /** true when every step is done. */
+  complete: boolean;
 }
 
 export interface RevenueDataPoint {

@@ -4853,6 +4853,24 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "409":
           $ref: "#/components/responses/Conflict"
+  /dashboard/setup:
+    get:
+      operationId: getSetupChecklist
+      tags:
+        - dashboard
+      summary: First-run setup checklist
+      description: Super Admin only. Which first-run steps are done, as yes/no answers and counts; no names or amounts. Read-only.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupChecklist"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /dashboard/revenue-chart:
     get:
       operationId: getRevenueChart
@@ -6152,7 +6170,7 @@ paths:
         - public
       summary: Client adds a pinned comment to a post
       description: |-
-        No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Appends a timestamp / frame comment (author shown as authorName, default "Client Reviewer") to the post. comment is required (400). 410 when the link is revoked or expired.
+        No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Appends a timestamp / frame comment (author shown as authorName, default "Client Reviewer") to the post. comment is required (400). 404 when the post is unknown or is not shown on the shared calendar. 410 when the link is revoked or expired.
       security: []
       parameters:
         - {name: shareToken, in: path, required: true, schema: {type: string}}
@@ -6997,6 +7015,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /client-errors:
+    post:
+      operationId: reportClientError
+      tags:
+        - health
+      summary: Report a crash of the web app
+      description: Public, because the login page and the shared client pages can crash too. Writes one warning to the server log, so the ERR- id a user quotes can be found; it stores nothing and never sends an alert. Rate limited per IP. Query strings and tokens are removed, long texts are cut, and an optional field of the wrong type is ignored. 400 INVALID_VALUE when errorId is missing or malformed.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientErrorInput"
+      responses:
+        "204":
+          description: No content
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /daily-ops/cron:
     get:
       operationId: runDailyOpsCronGet
@@ -9404,6 +9443,29 @@ components:
           type: string
       required:
         - status
+    ClientErrorInput:
+      type: object
+      properties:
+        errorId:
+          type: string
+          description: The id shown on the crash screen, "ERR-" and 1 to 12 capital letters or digits.
+        name:
+          type: string
+          description: Error name; cut to 100 characters.
+        message:
+          type: string
+          description: Error message; cut to 500 characters.
+        stack:
+          type: string
+          description: Stack trace; cut to 4000 characters.
+        componentStack:
+          type: string
+          description: React component stack; cut to 4000 characters.
+        path:
+          type: string
+          description: Path of the page, without the query string; cut to 300 characters. Ids and tokens in it are masked.
+      required:
+        - errorId
     LoginInput:
       type: object
       properties:
@@ -16992,6 +17054,41 @@ components:
       required:
         - isEmployee
       description: "Two shapes in one object: employees get isManager, employeeSummary, assignedProjects, myTasks, myTaskRequests; everyone else gets the company metrics. Fields of the other view are absent."
+    SetupChecklist:
+      type: object
+      properties:
+        steps:
+          type: array
+          description: Always these six steps, in this order.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                enum:
+                  - company
+                  - team
+                  - salary
+                  - holidays
+                  - client
+                  - quotation
+              done:
+                type: boolean
+            required:
+              - id
+              - done
+        doneCount:
+          type: integer
+        total:
+          type: integer
+        complete:
+          type: boolean
+          description: true when every step is done.
+      required:
+        - steps
+        - doneCount
+        - total
+        - complete
     RevenueDataPoint:
       type: object
       properties:

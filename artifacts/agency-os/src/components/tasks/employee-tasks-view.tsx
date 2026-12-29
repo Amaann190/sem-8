@@ -100,7 +100,6 @@ export function EmployeeTasksView() {
     else if (task.approvalStatus === "REJECTED" || isCompletedTask(task.status)) setReadOnlyTask(task);
     else openEditApproved(task);
     clearLink();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedId, isLoading, tasks, isError, user?.id, clearLink]);
 
   return (

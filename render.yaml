@@ -10,8 +10,10 @@ services:
     buildCommand: npm ci --include=dev && npm run build
     # The server applies the database migrations (dist/drizzle) before it listens; a failed migration exits 1 and the deploy fails.
     startCommand: node --enable-source-maps dist/index.mjs
+    # Keep /api/health here, not /api/readyz: a database outage must not make Render restart a healthy server.
     healthCheckPath: /api/health
-    autoDeploy: true
+    # Deploy a commit only after its GitHub checks (the CI workflow) pass. No checks at all means no deploy.
+    autoDeployTrigger: checksPass
     # Uploads and logs are local files: keep them on a persistent disk (single instance only).
     disk:
       name: agency-os-data
@@ -62,6 +64,9 @@ services:
       - key: OPENAI_API_KEY
         sync: false
       - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      # Chat that gets server error alerts through that bot
+      - key: ERROR_ALERT_TELEGRAM_CHAT_ID
         sync: false
       - key: WHATSAPP_ACCESS_TOKEN
         sync: false

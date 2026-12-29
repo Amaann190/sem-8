@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearch } from "wouter";
 import {
   useGetSettings,
   useUpdateSettings,
@@ -28,6 +29,7 @@ import { UserAccessManagement } from "@/components/UserAccessManagement";
 import { canManageModule } from "@/lib/permissions";
 import { CompanyDetailsForm } from "@/components/common/company-details-form";
 import { HolidaysCard } from "@/components/settings/holidays-card";
+import { settingsTabFrom } from "@/components/settings/settings-tab";
 import { CURRENCIES, currencyOptionLabel } from "@/lib/currencies";
 import { serverMessage } from "@/lib/server-error";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
@@ -56,6 +58,7 @@ export default function SettingsPage() {
   const { data: settings, isLoading, isError: settingsError, error: settingsErr, refetch: refetchSettings } = useGetSettings();
 
   const isSuperAdmin = user?.systemRole === "SUPER_ADMIN";
+  const linkedTab = settingsTabFrom(useSearch(), isSuperAdmin);
   const canUpdateSettings = canManageModule(user, "settings");
 
   const updateMutation = useUpdateSettings({
@@ -144,7 +147,7 @@ export default function SettingsPage() {
         </div>
       ) : (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-          <Tabs defaultValue="general" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <Tabs defaultValue={linkedTab} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             
             {/* Vertical Navigation Sidebar */}
             <div className="lg:col-span-3 w-full shrink-0 space-y-2">

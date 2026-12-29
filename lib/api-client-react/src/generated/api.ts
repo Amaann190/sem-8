@@ -66,6 +66,7 @@ import type {
   Client,
   ClientCalendarShare,
   ClientCalendarShareInput,
+  ClientErrorInput,
   ClientInput,
   ClientLifecycleEvent,
   ClientOption,
@@ -328,6 +329,7 @@ import type {
   SendAnnouncement201,
   SetRolePermissions200,
   SetUserRoles200,
+  SetupChecklist,
   SocialAccount,
   SocialAccountIgniteInput,
   SocialAccountIgniteResult,
@@ -13496,6 +13498,84 @@ export function useGetDashboardStats<TData = Awaited<ReturnType<typeof getDashbo
 
 
 
+export const getGetSetupChecklistUrl = () => {
+
+
+
+
+  return `/api/dashboard/setup`
+}
+
+/**
+ * Super Admin only. Which first-run steps are done, as yes/no answers and counts; no names or amounts. Read-only.
+ * @summary First-run setup checklist
+ */
+export const getSetupChecklist = async ( options?: RequestInit): Promise<SetupChecklist> => {
+
+  return customFetch<SetupChecklist>(getGetSetupChecklistUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSetupChecklistQueryKey = () => {
+    return [
+    `/api/dashboard/setup`
+    ] as const;
+    }
+
+
+export const getGetSetupChecklistQueryOptions = <TData = Awaited<ReturnType<typeof getSetupChecklist>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSetupChecklist>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSetupChecklistQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSetupChecklist>>> = ({ signal }) => getSetupChecklist({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSetupChecklist>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetSetupChecklistQueryResult = NonNullable<Awaited<ReturnType<typeof getSetupChecklist>>>
+export type GetSetupChecklistQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary First-run setup checklist
+ */
+
+export function useGetSetupChecklist<TData = Awaited<ReturnType<typeof getSetupChecklist>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSetupChecklist>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetSetupChecklistQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
 export const getGetRevenueChartUrl = (params?: GetRevenueChartParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -17231,7 +17311,7 @@ export const getPinPublicCalendarCommentUrl = (shareToken: string,
 }
 
 /**
- * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Appends a timestamp / frame comment (author shown as authorName, default "Client Reviewer") to the post. comment is required (400). 410 when the link is revoked or expired.
+ * No sign-in (share token). Also served under /public/content/... and /public/content-calendar/... Appends a timestamp / frame comment (author shown as authorName, default "Client Reviewer") to the post. comment is required (400). 404 when the post is unknown or is not shown on the shared calendar. 410 when the link is revoked or expired.
  * @summary Client adds a pinned comment to a post
  */
 export const pinPublicCalendarComment = async (shareToken: string,
@@ -19354,6 +19434,78 @@ export function useReadinessCheck<TData = Awaited<ReturnType<typeof readinessChe
 
 
 
+
+export const getReportClientErrorUrl = () => {
+
+
+
+
+  return `/api/client-errors`
+}
+
+/**
+ * Public, because the login page and the shared client pages can crash too. Writes one warning to the server log, so the ERR- id a user quotes can be found; it stores nothing and never sends an alert. Rate limited per IP. Query strings and tokens are removed, long texts are cut, and an optional field of the wrong type is ignored. 400 INVALID_VALUE when errorId is missing or malformed.
+ * @summary Report a crash of the web app
+ */
+export const reportClientError = async (clientErrorInput: ClientErrorInput, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getReportClientErrorUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      clientErrorInput,)
+  }
+);}
+
+
+
+
+export const getReportClientErrorMutationOptions = <TError = ErrorType<BadRequestResponse | TooManyRequestsResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reportClientError>>, TError,{data: BodyType<ClientErrorInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reportClientError>>, TError,{data: BodyType<ClientErrorInput>}, TContext> => {
+
+const mutationKey = ['reportClientError'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reportClientError>>, {data: BodyType<ClientErrorInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  reportClientError(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReportClientErrorMutationResult = NonNullable<Awaited<ReturnType<typeof reportClientError>>>
+    export type ReportClientErrorMutationBody = BodyType<ClientErrorInput>
+    export type ReportClientErrorMutationError = ErrorType<BadRequestResponse | TooManyRequestsResponse>
+
+    /**
+ * @summary Report a crash of the web app
+ */
+export const useReportClientError = <TError = ErrorType<BadRequestResponse | TooManyRequestsResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reportClientError>>, TError,{data: BodyType<ClientErrorInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reportClientError>>,
+        TError,
+        {data: BodyType<ClientErrorInput>},
+        TContext
+      > => {
+      return useMutation(getReportClientErrorMutationOptions(options));
+    }
 
 export const getRunDailyOpsCronGetUrl = (params?: RunDailyOpsCronGetParams,) => {
   const normalizedParams = new URLSearchParams();

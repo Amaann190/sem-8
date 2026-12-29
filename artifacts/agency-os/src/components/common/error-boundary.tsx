@@ -1,4 +1,5 @@
 import { Component, Fragment, type ErrorInfo, type ReactNode } from "react";
+import { reportClientError } from "@/lib/report-client-error";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -23,8 +24,8 @@ function newErrorId(): string {
 }
 
 /**
- * Catches render errors below it. There is no error-reporting endpoint, so the id is only logged to the console
- * (with the error and the component stack) and shown on screen for the user to quote.
+ * Catches render errors below it. The id is shown on screen for the user to quote, logged to the console with the
+ * error and the component stack, and sent to the server log with them, so support can look the id up there.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   public state: ErrorBoundaryState = { hasError: false, errorId: "", attempt: 0 };
@@ -35,6 +36,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   public componentDidCatch(error: Error, info: ErrorInfo) {
     console.error(`[${this.state.errorId}] ErrorBoundary caught an error:`, error, info.componentStack);
+    reportClientError({ errorId: this.state.errorId, error, componentStack: info.componentStack });
   }
 
   public componentDidUpdate(prev: ErrorBoundaryProps) {

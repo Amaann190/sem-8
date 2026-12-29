@@ -11,10 +11,12 @@ import { asyncHandler } from "../lib/asyncHandler";
 import {
   requirePermission,
   requireAuth,
+  requireRole,
   canManageProjectWorkspace,
   isPrivilegedRole,
 } from "../middleware/auth";
 import { daysUntilDue, getDashboardStatsService } from "../services/dashboardService";
+import { getSetupChecklist } from "../services/setupChecklistService";
 import { getEffectiveModules } from "../middleware/moduleAccess";
 import { mapPgError } from "../middleware/errorHandler";
 import { logger } from "../lib/logger";
@@ -36,6 +38,11 @@ router.get("/stats", requireAuth, asyncHandler(async (req, res) => {
     logger.error({ err, userId }, "Dashboard stats failed");
     return res.status(500).json({ error: "Could not load dashboard statistics" });
   }
+}));
+
+// First-run checklist of the company dashboard, which only a Super Admin sees. Yes/no answers and counts only.
+router.get("/setup", requireAuth, requireRole("ADMIN"), asyncHandler(async (_req, res) => {
+  return res.json(await getSetupChecklist());
 }));
 
 router.get("/revenue-chart", requirePermission("invoices.view"), asyncHandler(async (req, res) => {

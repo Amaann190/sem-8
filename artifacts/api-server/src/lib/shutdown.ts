@@ -6,6 +6,8 @@
 export const DRAIN_TIMEOUT_MS = 20_000;
 /** pool.end() waits for checked-out clients (a background job may hold one), so it gets a limit of its own. */
 export const POOL_END_TIMEOUT_MS = 5_000;
+/** How long a crash waits for `beforeExit` (sending the alert) before the process ends anyway. */
+export const CRASH_EXIT_WAIT_MS = 3_000;
 const IDLE_SWEEP_MS = 250;
 /** Under `npm start`, one Ctrl+C arrives twice: from the terminal and forwarded by npm. */
 export const REPEATED_SIGNAL_MS = 2_000;
@@ -127,18 +129,33 @@ export function installSignalHandlers(onSignal: (signal: string) => void, proc: 
   proc.on("SIGINT", () => onSignal("SIGINT"));
 }
 
-/** Records a crash in the application log before the process ends (Node alone prints it to stderr only). */
+/**
+ * Records a crash in the application log before the process ends (Node alone prints it to stderr only). With
+ * `beforeExit` the exit waits for it, at most CRASH_EXIT_WAIT_MS; a second crash in that time exits at once.
+ */
 export function installCrashHandlers(
   logger: ShutdownLogger,
   exit: (code: number) => void = (code) => process.exit(code),
   proc: ProcessEvents = process,
+  beforeExit?: () => Promise<unknown>,
 ): void {
+  let exiting = false;
+  function exitAfterCrash(): void {
+    if (!beforeExit || exiting) {
+      exit(1);
+      return;
+    }
+    exiting = true;
+    void settledWithin(Promise.resolve().then(beforeExit), CRASH_EXIT_WAIT_MS)
+      .catch(() => false)
+      .then(() => exit(1));
+  }
   proc.on("uncaughtException", (err: unknown) => {
     logger.fatal({ err }, "FATAL: uncaught exception");
-    exit(1);
+    exitAfterCrash();
   });
   proc.on("unhandledRejection", (err: unknown) => {
     logger.fatal({ err }, "FATAL: unhandled promise rejection");
-    exit(1);
+    exitAfterCrash();
   });
 }

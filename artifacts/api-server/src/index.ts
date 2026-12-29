@@ -35,15 +35,22 @@ import { startAttendanceScheduler, stopAttendanceScheduler } from "./services/at
 import { startTelegramAiPolling, stopTelegramAiPolling } from "./modules/ai/telegramAiAdapter";
 import { migrateDbFiles } from "./lib/dbFileMigration";
 import { checkProductionSecrets } from "./lib/startupChecks";
+import { flushErrorAlerts, installErrorAlerts } from "./lib/errorAlerts";
+import { buildAlertChannels } from "./services/errorAlertChannels";
 import { createShutdown, installCrashHandlers, installSignalHandlers, isDraining } from "./lib/shutdown";
 
-installCrashHandlers(logger);
+// Error alerts start here and nowhere else, so tests and scripts that import the app never send one. Every exit with
+// code 1 below first gives an alert that is on its way a moment to leave.
+const ALERT_FLUSH_MS = 3000;
+installErrorAlerts({ channels: buildAlertChannels(process.env) });
+installCrashHandlers(logger, undefined, undefined, () => flushErrorAlerts(ALERT_FLUSH_MS));
 
 // Refuse to start without a signing secret (only development/test may omit JWT_SECRET).
 try {
   assertJwtConfigured();
 } catch (err: any) {
   logger.error(`FATAL: ${err?.message || err}`);
+  await flushErrorAlerts(ALERT_FLUSH_MS);
   process.exit(1);
 }
 
@@ -52,6 +59,7 @@ const secretCheck = checkProductionSecrets(process.env);
 for (const warning of secretCheck.warnings) logger.warn(`SECURITY WARNING: ${warning}`);
 if (secretCheck.fatal.length > 0) {
   for (const reason of secretCheck.fatal) logger.error(`FATAL: ${reason} Refusing to start.`);
+  await flushErrorAlerts(ALERT_FLUSH_MS);
   process.exit(1);
 }
 
@@ -63,6 +71,7 @@ try {
 } catch (err: any) {
   console.error(`FATAL: database migration failed; refusing to start. ${err?.message || err}`);
   logger.error({ err }, "FATAL: database migration failed; refusing to start.");
+  await flushErrorAlerts(ALERT_FLUSH_MS);
   process.exit(1);
 }
 if (process.argv.includes("--migrate")) {
@@ -75,7 +84,7 @@ const server = createServer(app);
 
 server.on("error", (err) => {
   logger.error({ err }, "Error starting server");
-  process.exit(1);
+  void flushErrorAlerts(ALERT_FLUSH_MS).finally(() => process.exit(1));
 });
 
 const { onSignal } = createShutdown({
@@ -111,9 +120,11 @@ function startServing() {
 // Data seeding only (default admin, holidays, user/role sync). The schema is already migrated above. The port opens
 // only after this has settled, so a deploy that is about to stop on a fatal configuration error never looks healthy.
 bootstrapDatabase()
-  .catch((err) => {
+  .catch(async (err) => {
     if (err?.fatal) {
       logger.error({ err }, "Fatal startup configuration error; refusing to start.");
+      // startServing is chained behind this callback, so the port stays closed during the wait.
+      await flushErrorAlerts(ALERT_FLUSH_MS);
       process.exit(1);
     }
     logger.error({ err }, "Database bootstrap encountered an error, running server anyway...");

@@ -30,6 +30,10 @@ jobs:
       - name: Typecheck (libs, web, api)
         run: npm run typecheck
 
+      # Violations that eslint-suppressions.json already counts do not fail this step, new ones do.
+      - name: Lint
+        run: npm run lint
+
       # The test setup starts its own throwaway Postgres on 127.0.0.1:55432; nothing external is needed.
       - name: Tests
         run: npm test
@@ -42,3 +46,40 @@ jobs:
       - name: Audit (production deps, informational)
         run: npm audit --omit=dev --audit-level=high
         continue-on-error: true
+
+  # The browser tests: they start the built app on a new database and use it in Chromium (tests/README.md, "Browser tests").
+  e2e:
+    runs-on: ubuntu-latest
+    # Longer than the 12 minutes playwright.config.ts gives a run, so a slow run still uploads its report.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck (browser tests)
+        run: npx tsc --noEmit -p tests/e2e
+
+      - name: Build
+        run: npm run build
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Browser tests
+        run: npm run test:e2e:only
+
+      - name: Upload the report and traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-tests
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7

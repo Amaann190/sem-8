@@ -4,7 +4,7 @@
 
 Code comments that cite "decisions.md" or `.claude/plans/decisions.md` mean this file.
 
-This page records the choices that shaped Agency OS and that the code alone does not explain. It was edited from the team's working notes, and every record was checked against the code at commit d421135 and the start-up checks added after it. Records 30 to 36, and the older records they changed, were checked on 2026-12-29. Where the code has moved on, the record describes what the code does now and its status says "Superseded".
+This page records the choices that shaped Agency OS and that the code alone does not explain. It was edited from the team's working notes, and every record was checked against the code at commit d421135 and the start-up checks added after it. Records 30 to 37, and the older records they changed, were checked on 2026-12-29. Where the code has moved on, the record describes what the code does now and its status says "Superseded".
 
 How to read it:
 
@@ -404,6 +404,18 @@ The project owners decided the main rules of Records 30, 31 and 32 on this date.
 **Alternatives considered.** The code comments name the shared confirmation dialog of [Record 5](#record-5-one-shared-confirmation-dialog). It was not used, because the question has to disappear when the form closes underneath it and to give the focus back to the field.
 
 **Consequence.** A form takes part by passing `unsavedChanges` to `Dialog` or `Sheet`. The rule is in `mustConfirmClose` in `artifacts/agency-os/src/lib/unsaved-changes.ts` and in `GuardedDialogRoot` in `artifacts/agency-os/src/components/ui/guarded-dialog-root.tsx`. Pay details, ideas and work reports ask through the shared dialog instead; in the pay details form the Cancel button asks too. Some forms do not ask yet; see [Known limitations](known-limitations.md#not-every-form-asks-before-it-closes).
+
+### Record 37. Error alerts follow the log, and browser reports never alert
+
+**Status:** In force. The working notes do not say who decided it.
+
+**Context.** When the server failed, nobody was told. When a page crashed, the `ERR-` id on the screen was written only to that browser's console, so nobody could look it up.
+
+**Choice.** Every `error` or `fatal` line in the server log can send an alert, in the app to Super Admins and, if it is set up, to Telegram. A crashed page sends its id and error text to the server, which logs it as a warning. A browser report never sends an alert.
+
+**Alternatives considered.** Sending alerts from the shared error handler was not enough: the schedulers, the start-up checks and some routes only write to the log. A hosted error tracker needs an account and a new dependency.
+
+**Consequence.** Writing a line with `logger.error` can wake somebody up, so use `logger.warn` for something that is not a fault of the server. Reports from browsers work without signing in, because the sign-in page and the client pages can crash too. Anybody can send one, so they are limited and stay warnings. An alert leaves out the error's own message, because Telegram is an outside service. Only `index.ts` switches the alerts on, so tests and the demo data never send one. The rules are in `lib/errorAlerts.ts`, `services/errorAlertChannels.ts` and `routes/clientErrors.ts`. How to set them up, and what they cannot do, is in [Monitoring and alerts](deployment.md#monitoring-and-alerts).
 
 ## Review findings cited in the code
 

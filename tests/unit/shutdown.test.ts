@@ -151,6 +151,55 @@ describe("process handlers", () => {
   });
 });
 
+describe("a crash with something to finish first", () => {
+  function crashSetup(beforeExit: () => Promise<unknown>) {
+    const proc = new EventEmitter();
+    const order: string[] = [];
+    const logger = { info: vi.fn(), warn: vi.fn(), fatal: vi.fn(() => void order.push("log")) };
+    mod.installCrashHandlers(logger, (code) => void order.push(`exit ${code}`), proc, beforeExit);
+    return { proc, order };
+  }
+
+  it.each(["uncaughtException", "unhandledRejection"])("%s logs, waits for it, then exits 1 without a leftover timer", async (event) => {
+    let finish: () => void = () => {};
+    const t = crashSetup(() => new Promise<void>((resolve) => { finish = resolve; }));
+    t.proc.emit(event, new Error("boom"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.order).toEqual(["log"]);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.order).toEqual(["log", "exit 1"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits at most 3 seconds", async () => {
+    const t = crashSetup(() => new Promise(() => {}));
+    t.proc.emit("uncaughtException", new Error("boom"));
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(t.order).toEqual(["log"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.order).toEqual(["log", "exit 1"]);
+  });
+
+  it.each([
+    ["rejects", () => Promise.reject(new Error("no"))],
+    ["throws", () => { throw new Error("no"); }],
+  ])("still exits 1 when it %s", async (_name, beforeExit) => {
+    const t = crashSetup(beforeExit);
+    t.proc.emit("uncaughtException", new Error("boom"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.order).toEqual(["log", "exit 1"]);
+  });
+
+  it("a second crash during the wait is logged and exits at once", async () => {
+    const t = crashSetup(() => new Promise(() => {}));
+    t.proc.emit("uncaughtException", new Error("boom"));
+    await vi.advanceTimersByTimeAsync(10);
+    t.proc.emit("unhandledRejection", new Error("again"));
+    expect(t.order).toEqual(["log", "log", "exit 1"]);
+  });
+});
+
 describe("readiness while draining", () => {
   it("/api/readyz answers 503 without asking the database; /api/health stays 200", async () => {
     vi.useRealTimers();

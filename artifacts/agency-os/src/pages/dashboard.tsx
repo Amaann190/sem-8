@@ -10,6 +10,7 @@ import { IndianRupee, Landmark, FileCheck, ShoppingBag, RefreshCw } from "lucide
 import { StatCard } from "@/components/dashboard/dashboard-components";
 import { LoadErrorState } from "@/components/dashboard/load-error-state";
 import { EmployeeDashboard } from "@/components/dashboard/employee-dashboard";
+import { SetupChecklist } from "@/components/dashboard/admin/setup-checklist";
 import type { AdminStats, EmployeeStats, RevenuePoint } from "@/components/dashboard/dashboard-types";
 import { currentWeekIST, greetingIST, todayLabelIST } from "@/components/dashboard/dashboard-time";
 import { useTaskReviewActions } from "@/components/dashboard/use-task-review-actions";
@@ -127,6 +128,8 @@ export default function DashboardPage() {
           </Badge>
         </div>
       </div>
+
+      {user?.id && <SetupChecklist key={user.id} userId={user.id} />}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard

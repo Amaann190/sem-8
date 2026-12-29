@@ -256,6 +256,18 @@ describe("npm run db:demo", () => {
     });
   });
 
+  it("leaves no first-run step open, so the setup card does not show on the demo data", async () => {
+    await withAppOn(urlOf(DB_NAME), {}, async () => {
+      const { default: app } = await import("../../artifacts/api-server/src/app");
+      const { signToken } = await import("../../artifacts/api-server/src/lib/jwt");
+      const { rows: [root] } = await db.query("SELECT id, token_version FROM users WHERE system_role = 'SUPER_ADMIN'");
+      const res = await request(app).get("/api/dashboard/setup").set("Authorization", `Bearer ${signToken(root.id, root.token_version)}`);
+      expect(res.status, res.text).toBe(200);
+      expect(res.body.steps.filter((step: { done: boolean }) => !step.done)).toEqual([]);
+      expect(res.body).toMatchObject({ doneCount: 6, total: 6, complete: true });
+    });
+  });
+
   it("refuses a second run and changes nothing", async () => {
     const before = await fingerprint(db);
     const files = readdirSync(uploads);

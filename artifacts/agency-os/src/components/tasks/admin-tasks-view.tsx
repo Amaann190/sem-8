@@ -134,7 +134,6 @@ export function AdminTasksView() {
     else if (task) openEdit(task);
     else if (!isError) toast.error("That task is no longer available.");
     clearLink();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedId, isLoading, tasks, isError, clearLink]);
 
   const lightboxTask = lightboxState.task;
