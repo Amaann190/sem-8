@@ -1,5 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { hasPermission, requirePermission } from "../middleware/auth";
+import { tagGuard } from "../middleware/guardMeta";
 import { PAYROLL_MANAGER_ROLES, normalizeRoleKey, type Permission } from "@workspace/permissions";
 
 /**
@@ -32,12 +33,12 @@ export function isRootRequest(req: Request): boolean {
   return norm(r.userSystemRole) === "SUPER_ADMIN" || norm(r.userRoleText) === "SUPER_ADMIN";
 }
 
-const denyUnlessPayrollManager: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+const denyUnlessPayrollManager: RequestHandler = tagGuard((req: Request, res: Response, next: NextFunction) => {
   if (!canManagePayroll(req)) {
     return res.status(403).json({ error: "Forbidden: payroll manage access is required" });
   }
   return next();
-};
+}, { kind: "check", name: "payrollManager" });
 
 /**
  * Base permission for payroll read access. Every employee holds attendance.view; what they can actually
@@ -48,12 +49,12 @@ export const PAYROLL_BASE_PERMISSION: Permission = "attendance.view";
 /** Middleware chain: signed-in user (loads the role context) who is a payroll manager. */
 export const requirePayrollManage: RequestHandler[] = [requirePermission(PAYROLL_BASE_PERMISSION), denyUnlessPayrollManager];
 
-const denyUnlessRoot: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+const denyUnlessRoot: RequestHandler = tagGuard((req: Request, res: Response, next: NextFunction) => {
   if (!isRootRequest(req)) {
     return res.status(403).json({ error: "Forbidden: only a Super Admin can do this" });
   }
   return next();
-};
+}, { kind: "check", name: "root" });
 
 export const requireRootOnly: RequestHandler[] = [requirePermission(PAYROLL_BASE_PERMISSION), denyUnlessRoot];
 

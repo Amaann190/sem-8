@@ -22,6 +22,7 @@ import {
   canManageTaskWorkspace,
   isManagerRole,
 } from "../middleware/auth";
+import { tagGuard } from "../middleware/guardMeta";
 import { canEmployeeAccessTask } from "../middleware/taskAccess";
 import { safeHttpUrl } from "../lib/htmlSafety";
 import { upload, persistSmallUpload, discardUpload } from "./uploads";
@@ -295,7 +296,7 @@ router.post("/", requirePermission("attachments.upload"), asyncHandler(async (re
 router.post(
   "/upload",
   requirePermission("attachments.upload"),
-  asyncHandler(async (req, _res, next) => {
+  tagGuard(asyncHandler(async (req, _res, next) => {
     const { entityType, entityId } = req.query as Record<string, string>;
     if (!entityType || !entityId) throw createError("entityType and entityId are required in the query", 400);
     if (!isValidUUID(entityId)) throw createError("Invalid entityId format", 400);
@@ -303,8 +304,8 @@ router.post(
     await assertEntityAccess(req, normalizedType, entityId);
     (req as any).attachTarget = { entityType: normalizedType, entityId };
     next();
-  }),
-  upload.single("file"),
+  }), { kind: "helper", name: "attachTarget" }),
+  tagGuard(upload.single("file"), { kind: "helper", name: "upload" }),
   asyncHandler(async (req, res) => {
     const file = req.file;
     if (!file) throw createError("No file uploaded", 400);

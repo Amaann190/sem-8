@@ -1,5 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { hasPermission, isManagerRole, requirePermission } from "../middleware/auth";
+import { tagGuard } from "../middleware/guardMeta";
 import { isRootRequest } from "./payrollAccess";
 
 /**
@@ -23,12 +24,12 @@ export function canApproveOvertime(req: Request): boolean {
   return Array.isArray(configured) && configured.some((m) => String(m).trim().toLowerCase() === "attendance");
 }
 
-const denyUnlessOvertimeApprover: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+const denyUnlessOvertimeApprover: RequestHandler = tagGuard((req: Request, res: Response, next: NextFunction) => {
   if (!canApproveOvertime(req)) {
     return res.status(403).json({ error: "Forbidden: only a manager (or someone with attendance manage access) can review overtime" });
   }
   return next();
-};
+}, { kind: "check", name: "overtimeApprover" });
 
 /** Every employee holds attendance.view; the approver rule above is what actually gates the action. */
 export const requireOvertimeApprover: RequestHandler[] = [requirePermission("attendance.view"), denyUnlessOvertimeApprover];

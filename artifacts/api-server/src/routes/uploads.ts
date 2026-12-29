@@ -7,6 +7,7 @@ import { db } from "@workspace/db";
 import { storedFilesTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { requirePermission } from "../middleware/auth";
+import { tagGuard } from "../middleware/guardMeta";
 import { logger } from "../lib/logger";
 import { createError } from "../middleware/errorHandler";
 import { resolveUploadExtension, mimeForExtension, uploadResponseHeaders } from "../lib/uploadPolicy";
@@ -138,7 +139,7 @@ export async function discardUpload(filename: string): Promise<void> {
 }
 
 // POST /api/uploads
-router.post("/", requirePermission("attachments.upload"), upload.single("file"), async (req, res) => {
+router.post("/", requirePermission("attachments.upload"), tagGuard(upload.single("file"), { kind: "helper", name: "upload" }), async (req, res) => {
   if (!req.file) {
     res.status(400).json({ error: "No file uploaded" });
     return;

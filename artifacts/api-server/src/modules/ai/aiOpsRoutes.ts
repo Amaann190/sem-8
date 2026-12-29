@@ -17,6 +17,7 @@ import { logger } from "../../lib/logger";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { createError } from "../../middleware/errorHandler";
 import { isManagerRole } from "../../middleware/auth";
+import { tagGuard } from "../../middleware/guardMeta";
 import { checkOllamaHealth, getAiSettings } from "./aiProvider";
 import {
   approveAndExecuteBatch,
@@ -62,10 +63,15 @@ router.get(
   })
 );
 
+// Every route below this line is for managers only. Add new routes below it.
+router.use(tagGuard((req, _res, next) => {
+  assertAiManager(req);
+  next();
+}, { kind: "check", name: "aiManager" }));
+
 router.patch(
   "/settings",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     const {
       killSwitchEnabled,
       shadowModeEnabled,
@@ -119,7 +125,6 @@ router.patch(
 router.post(
   "/chat",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     const { message, conversationId } = req.body || {};
     if (!message || String(message).trim().length === 0) {
       throw createError("Message is required", 400);
@@ -139,7 +144,6 @@ router.post(
 router.get(
   "/conversations/:id/messages",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     const [conv] = await db
       .select({ id: aiConversationsTable.id, userId: aiConversationsTable.userId })
       .from(aiConversationsTable)
@@ -158,8 +162,7 @@ router.get(
 
 router.get(
   "/batches",
-  asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
+  asyncHandler(async (_req, res) => {
     const batches = await db
       .select()
       .from(aiActionBatchesTable)
@@ -190,7 +193,6 @@ router.get(
 router.post(
   "/batches/:id/approve",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     try {
       const result = await approveAndExecuteBatch({
         batchId: String(req.params.id),
@@ -212,7 +214,6 @@ router.post(
 router.post(
   "/batches/:id/reject",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     const reason = String(req.body?.reason || "Rejected by manager");
     const batchId = String(req.params.id);
     // Only a batch still waiting for approval can be rejected; an EXECUTED batch must be rolled back instead.
@@ -243,7 +244,6 @@ router.post(
 router.post(
   "/batches/:id/rollback",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     const reason = String(req.body?.reason || "Manager rollback");
     const result = await rollbackBatchExecution(String(req.params.id), req.userId, reason);
     res.json(result);
@@ -252,8 +252,7 @@ router.post(
 
 router.get(
   "/employee-intelligence",
-  asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
+  asyncHandler(async (_req, res) => {
     const profiles = await db.select().from(aiEmployeeProfilesTable);
     const users = await db.select({ id: usersTable.id, name: usersTable.name, role: usersTable.role, department: usersTable.department }).from(usersTable);
     const userMap = new Map(users.map((u) => [u.id, u]));
@@ -275,8 +274,7 @@ router.get(
 
 router.post(
   "/employee-intelligence/recompute",
-  asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
+  asyncHandler(async (_req, res) => {
     const profiles = await recomputeEmployeeIntelligenceProfiles();
     res.json({ recomputed: profiles.length, profiles });
   })
@@ -285,7 +283,6 @@ router.post(
 router.get(
   "/memory",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const rows = await searchAgencyMemory(q);
     res.json(rows);
@@ -295,7 +292,6 @@ router.get(
 router.get(
   "/insights",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     const insights = await getAiBusinessInsights(await financeAccessFor(req.userId));
     res.json(insights);
   })
@@ -303,8 +299,7 @@ router.get(
 
 router.get(
   "/rules",
-  asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
+  asyncHandler(async (_req, res) => {
     const rows = await db.select().from(aiWorkflowRulesTable).orderBy(desc(aiWorkflowRulesTable.createdAt));
     res.json(rows);
   })
@@ -313,7 +308,6 @@ router.get(
 router.post(
   "/rules",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     const { name, triggerEvent = "DEADLINE_RISK_48H", conditionText, actionText } = req.body || {};
     if (!name || !conditionText || !actionText) {
       throw createError("name, conditionText, and actionText are required", 400);
@@ -337,7 +331,6 @@ router.post(
 router.patch(
   "/rules/:id",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     const [updated] = await db
       .update(aiWorkflowRulesTable)
       .set({ isActive: Boolean(req.body?.isActive) })
@@ -350,8 +343,7 @@ router.patch(
 
 router.post(
   "/rules/evaluate",
-  asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
+  asyncHandler(async (_req, res) => {
     const result = await evaluateActiveWorkflowRules();
     res.json(result);
   })
@@ -360,7 +352,6 @@ router.post(
 router.delete(
   "/rules/:id",
   asyncHandler(async (req: any, res) => {
-    assertAiManager(req);
     await db.delete(aiWorkflowRulesTable).where(eq(aiWorkflowRulesTable.id, String(req.params.id)));
     res.json({ ok: true });
   })

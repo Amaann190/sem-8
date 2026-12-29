@@ -14,6 +14,7 @@ import { createError } from "../middleware/errorHandler";
 import { logger } from "../lib/logger";
 import { isValidTimeZone, todayIST } from "../lib/ist";
 import { requirePermission, isManagerRole } from "../middleware/auth";
+import { tagGuard } from "../middleware/guardMeta";
 import {
   calculateDailyOpsData,
   generateAndSaveDailySnapshot,
@@ -82,10 +83,10 @@ function assertReportInputs(input: { timezone?: unknown; reportingDate?: unknown
 
 // Middleware: require authentication + management authorization on all Daily Ops routes
 router.use(requirePermission("reports.view"));
-router.use((req, _res, next) => {
+router.use(tagGuard((req, _res, next) => {
   assertDailyOpsManagementAccess(req);
   next();
-});
+}, { kind: "check", name: "dailyOpsManager" }));
 
 // GET /api/daily-ops/live — deterministic live calculation up to cutoff
 router.get(

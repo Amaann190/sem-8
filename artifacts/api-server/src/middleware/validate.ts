@@ -1,6 +1,7 @@
 import type { Request, RequestHandler } from "express";
 import type { ZodTypeAny, output } from "zod";
 import { buildErrorBody } from "./errorHandler";
+import { tagGuard } from "./guardMeta";
 
 /**
  * Request validation with the zod schemas generated from lib/api-spec/openapi.yaml (@workspace/api-zod).
@@ -31,15 +32,15 @@ function check(schema: ZodTypeAny, value: unknown, where: string, res: any, next
 
 /** `message` replaces the generic "field: reason" text with a friendlier one; `details` still lists every issue. */
 export function validateBody(schema: ZodTypeAny, message?: string): RequestHandler {
-  return (req, res, next) => check(schema, req.body ?? {}, "body", res, next, message);
+  return tagGuard<RequestHandler>((req, res, next) => check(schema, req.body ?? {}, "body", res, next, message), { kind: "helper", name: "validateBody" });
 }
 
 export function validateQuery(schema: ZodTypeAny): RequestHandler {
-  return (req, res, next) => check(schema, req.query, "query", res, next);
+  return tagGuard<RequestHandler>((req, res, next) => check(schema, req.query, "query", res, next), { kind: "helper", name: "validateQuery" });
 }
 
 export function validateParams(schema: ZodTypeAny): RequestHandler {
-  return (req, res, next) => check(schema, req.params, "params", res, next);
+  return tagGuard<RequestHandler>((req, res, next) => check(schema, req.params, "params", res, next), { kind: "helper", name: "validateParams" });
 }
 
 /** For handlers that want the parsed value themselves. Throws a ZodError (errorHandler turns it into a 400). */

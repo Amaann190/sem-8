@@ -18,6 +18,7 @@ import { eq, desc, and, or, gte, lt, sql, isNull, isNotNull } from "drizzle-orm"
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission, isManagerRole, hasPermission } from "../middleware/auth";
+import { tagGuard } from "../middleware/guardMeta";
 import { parseConfiguredModules } from "../middleware/moduleAccess";
 import { sendSandboxedHtml, safeHttpUrl } from "../lib/htmlSafety";
 import { getCompanySettings } from "../lib/companySettings";
@@ -133,7 +134,7 @@ function assertNotOwnReport(report: WorkReportRow, user: any, what: string): voi
 // ---------------------------------------------------------------------------
 
 // Hydrate req.user from req.userId. Fails closed: no user row means no access.
-router.use(asyncHandler(async (req: any, _res, next) => {
+router.use(tagGuard(asyncHandler(async (req: any, _res, next) => {
   const userId = req.userId || req.user?.id;
   if (!userId) throw createError("Unauthorized", 401);
 
@@ -154,7 +155,7 @@ router.use(asyncHandler(async (req: any, _res, next) => {
   if (!u || u.isActive === false) throw createError("Unauthorized", 401);
   req.user = u;
   next();
-}));
+}), { kind: "helper", name: "reportUser" }));
 
 // Who may SEE everyone's reports: managers, delegated admins and holders of the Reports module. Changing or
 // deleting someone else's report needs reports.approve (see mayManage); the module alone only grants viewing.

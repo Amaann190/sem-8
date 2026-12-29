@@ -8,6 +8,7 @@ import {
   canManageEnabledSection,
   canManageMeetingWorkspace,
 } from "../middleware/auth";
+import { tagGuard } from "../middleware/guardMeta";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
@@ -109,7 +110,7 @@ function parseStoredShootDetails(description: string | null) {
 
 // The Meetings section is needed for everything except opening ONE meeting: invited people and shoot crew must be
 // able to open the meeting their notification points at. `GET /:id` itself allows only the organizer and invitees.
-router.use((req, res, next): void => {
+router.use(tagGuard((req, res, next): void => {
   if (req.method === "GET" && isValidUUID(req.path.slice(1))) return next();
   if (!canManageMeetingWorkspace(
     (req as any).userSystemRole,
@@ -119,7 +120,7 @@ router.use((req, res, next): void => {
     return;
   }
   next();
-});
+}, { kind: "check", name: "meetingsSection", except: ["GET /:id"] }));
 
 // GET /meetings - List meetings with filters. Optional: `from` and `to` (YYYY-MM-DD, IST days, both included, by start
 // time) and `limit`/`offset`/`page` (at most 200 rows, with X-Total-Count). Without them every meeting comes back.

@@ -5,6 +5,7 @@ import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
+import { tagGuard } from "./guardMeta";
 import {
   getEffectiveModules,
   getModulePermissions,
@@ -68,7 +69,7 @@ export function canManageMeetingWorkspace(systemRole?: string | null, allowedMod
  */
 export type UserRole = "ADMIN" | "EMPLOYEE";
 
-export const requireAuth = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+export const requireAuth = tagGuard(asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) {
     return res.status(401).json({ error: "Unauthorized" });
@@ -119,13 +120,13 @@ export const requireAuth = asyncHandler(async (req: Request, res: Response, next
   // It lives only on this request, so a role or module change is always seen by the next request.
   (req as any).authUserRow = user;
   return next();
-});
+}), { kind: "auth" });
 
 function authorizePermissions(
   requiredPermissions: Permission[],
   forbiddenMessage: string,
 ) {
-  return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+  return tagGuard(asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = (req as any).userId;
     if (!userId) {
       return res.status(401).json({ error: "Unauthorized" });
@@ -214,7 +215,7 @@ function authorizePermissions(
     (req as any).userConfiguredModules = configuredModulesList ?? [];
 
     return next();
-  });
+  }), { kind: "permission", anyOf: requiredPermissions });
 }
 
 /** True when the permission middleware resolved this permission for the current request. */
@@ -238,7 +239,7 @@ export function requireAnyPermission(...permissions: Permission[]) {
  * @workspace/permissions (SUPER_ADMIN_PERMISSIONS, MANAGER_DEFAULT_PERMISSIONS, DEFAULT_EMPLOYEE_PERMISSIONS).
  */
 export function requireRole(allowedRole: UserRole) {
-  return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+  return tagGuard(asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = (req as any).userId;
     if (!userId) {
       return res.status(401).json({ error: "Unauthorized" });
@@ -275,5 +276,6 @@ export function requireRole(allowedRole: UserRole) {
     (req as any).userIsDelegatedAdmin = Boolean(user.isDelegatedAdmin);
 
     return next();
-  });
+    // "EMPLOYEE" lets every active account through, so it is only a sign-in check.
+  }), allowedRole === "ADMIN" ? { kind: "check", name: "root" } : { kind: "auth" });
 }

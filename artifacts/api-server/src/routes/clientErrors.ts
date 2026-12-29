@@ -3,18 +3,19 @@ import { rateLimit } from "express-rate-limit";
 import { logger } from "../lib/logger";
 import { maskPath } from "../lib/maskPath";
 import { createError } from "../middleware/errorHandler";
+import { tagGuard } from "../middleware/guardMeta";
 
 const router = Router();
 
 // Public on purpose: the login page and the shared client pages can crash too. So the limits are small.
-const clientErrorLimiter = rateLimit({
+const clientErrorLimiter = tagGuard(rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || "900000", 10) || 900_000,
   max: Math.max(1, parseInt(process.env.CLIENT_ERROR_RATE_LIMIT_MAX || "20", 10) || 20),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many error reports, please try again later." },
   validate: { trustProxy: false },
-});
+}), { kind: "helper", name: "clientErrorLimiter" });
 
 const HOUR_MS = 60 * 60 * 1000;
 /** Reports written to the log in one hour, from everybody together, so nobody can fill the log. */

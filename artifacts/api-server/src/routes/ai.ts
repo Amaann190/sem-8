@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { hasPermission, requireAnyPermission, requirePermission, type Permission } from "../middleware/auth";
+import { tagGuard } from "../middleware/guardMeta";
 import { CONTENT_PLATFORMS, CONTENT_POST_TYPES } from "../lib/contentStages";
 import { assertClientAccess } from "../lib/clientAccess";
 import { logger } from "../lib/logger";
@@ -14,7 +15,7 @@ import { logger } from "../lib/logger";
 const router = Router();
 
 // Per-user quota (the route is behind requireAuth, so req.userId is always set).
-const aiLimiter = rateLimit({
+const aiLimiter = tagGuard(rateLimit({
   windowMs: 15 * 60 * 1000,
   max: Math.max(1, parseInt(process.env.AI_RATE_LIMIT_MAX || "40", 10) || 40),
   keyGenerator: (req) => String((req as any).userId || "anonymous"),
@@ -22,7 +23,7 @@ const aiLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "AI rate limit reached. Please wait a few minutes before generating more content." },
   validate: { trustProxy: false },
-});
+}), { kind: "helper", name: "aiLimiter" });
 
 // Every AI endpoint spends paid tokens. Form filling needs the permission to create that form's record; anything that
 // reads client brand data or writes content needs content.create.
