@@ -5,6 +5,8 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
+import { LogTimeEntryBody, StartTimerBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -13,9 +15,9 @@ const MAX_ENTRY_MINUTES = 24 * 60;
 const MAX_TIMER_MINUTES = 12 * 60;
 
 // POST /api/time/timer — save a completed time entry from the frontend widget
-router.post("/timer", requirePermission("time.log"), asyncHandler(async (req, res) => {
+router.post("/timer", requirePermission("time.log"), validateBody(LogTimeEntryBody), asyncHandler(async (req, res) => {
   const { description, projectId, minutes, billable, startedAt, endedAt } =
-    req.body as {
+    (req.body ?? {}) as {
       description?: string;
       projectId?: string;
       minutes?: number | string;
@@ -136,7 +138,7 @@ router.get("/active", requirePermission("time.view"), asyncHandler(async (req, r
 }));
 
 // POST /api/time/start — 1-click start live task timer
-router.post("/start", requirePermission("time.log"), asyncHandler(async (req, res) => {
+router.post("/start", requirePermission("time.log"), validateBody(StartTimerBody), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   if (!userId) throw createError("Unauthorized", 401);
 

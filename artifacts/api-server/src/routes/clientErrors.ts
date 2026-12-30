@@ -1,9 +1,11 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
+import { ReportClientErrorBody } from "@workspace/api-zod";
 import { logger } from "../lib/logger";
 import { maskPath } from "../lib/maskPath";
 import { createError } from "../middleware/errorHandler";
 import { tagGuard } from "../middleware/guardMeta";
+import { validateBody } from "../middleware/validate";
 
 const router = Router();
 
@@ -59,12 +61,14 @@ function cleanText(value: unknown, max: number): string | undefined {
   return withoutSecrets(value.slice(0, max) + rest).slice(0, max);
 }
 
+const BAD_ID = "errorId must look like ERR-ABC123";
+
 /** Records a crash of the web app, so the ERR- id a user quotes can be found in the server log. */
-router.post("/client-errors", clientErrorLimiter, (req, res) => {
+router.post("/client-errors", clientErrorLimiter, validateBody(ReportClientErrorBody, BAD_ID), (req, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const { errorId, path } = body;
   if (typeof errorId !== "string" || !/^ERR-[A-Z0-9]{1,12}$/.test(errorId)) {
-    throw createError("errorId must look like ERR-ABC123", 400, "INVALID_VALUE", "errorId");
+    throw createError(BAD_ID, 400, "INVALID_VALUE", "errorId");
   }
   if (mayLog()) {
     // Always a warning, never an error: anybody can call this route, and errors send alerts.

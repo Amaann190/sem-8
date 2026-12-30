@@ -7,6 +7,8 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate } from "../lib/validation";
 import { hasPermission, requirePermission } from "../middleware/auth";
 import { isValidDateString } from "../lib/payroll-calc";
+import { validateBody } from "../middleware/validate";
+import { CreateHolidayBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -37,7 +39,7 @@ router.get("/access", requirePermission("attendance.view"), asyncHandler(async (
 }));
 
 // POST /api/holidays — create new holiday
-router.post("/", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("attendance.manage"), validateBody(CreateHolidayBody), asyncHandler(async (req, res) => {
   const { name, date, type = "COMPANY", isPaid = true } = req.body || {};
 
   if (!name || typeof name !== "string" || !name.trim()) {

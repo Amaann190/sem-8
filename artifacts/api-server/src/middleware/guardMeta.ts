@@ -18,7 +18,8 @@ export type GuardMeta =
   // `except` lists routes the check lets through, such as "GET /:id", relative to the router it is used on.
   | { kind: "check"; name: CheckName; except?: readonly string[] }
   // Not an access rule: body validation, a rate limiter, a loader.
-  | { kind: "helper"; name: string };
+  // `schema` is the zod schema a validator checks with (see middleware/validate.ts).
+  | { kind: "helper"; name: string; schema?: unknown };
 
 const GUARD_KEY: unique symbol = Symbol.for("agencyos.guard");
 

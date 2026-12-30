@@ -17,7 +17,7 @@ import { notificationLogger } from "../lib/logger";
 import { addDays, todayIST } from "../lib/ist";
 import { assertMonthsOpen, auditLeave, BALANCE_COLUMNS, cutLeave, lockOpenMonths, lockUserLeave, planLeaveCut, workingDaysFor } from "../services/leaveDays";
 import { validateBody } from "../middleware/validate";
-import { CreateLeaveRequestBody } from "@workspace/api-zod";
+import { CancelLeaveBody, CreateLeaveRequestBody, CutLeaveShortBody, RejectLeaveRequestBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -82,6 +82,8 @@ router.post("/leaves", requirePermission("leave.apply"), validateBody(CreateLeav
     }
   );
   const leaveType = sanitized.type as LeaveType;
+  // Blank text became null above, and the list check skips null.
+  if (!leaveType) throw createError(`type must be one of: ${LEAVE_TYPES.join(", ")}`, 400, "INVALID_VALUE", "type");
   const start = sanitized.startDate as string;
   const end = sanitized.endDate as string;
 
@@ -315,7 +317,7 @@ router.post("/leaves/:id/approve", requirePermission("leave.approve"), asyncHand
   return res.json({ ...updated, createdAt: updated.createdAt?.toISOString() ?? null });
 }));
 
-router.post("/leaves/:id/reject", requirePermission("leave.approve"), asyncHandler(async (req, res) => {
+router.post("/leaves/:id/reject", requirePermission("leave.approve"), validateBody(RejectLeaveRequestBody), asyncHandler(async (req, res) => {
   if (!isValidUUID(req.params.id as string)) {
     throw createError("Invalid leave request ID format", 400);
   }
@@ -493,12 +495,12 @@ async function endLeave(req: any, res: any, action: "LEAVE_CANCELLED" | "LEAVE_C
 }
 
 // POST /api/leaves/:id/cancel { reason? }: gives back every unused day of approved leave
-router.post("/leaves/:id/cancel", requirePermission("leave.approve"), asyncHandler(async (req, res) => {
+router.post("/leaves/:id/cancel", requirePermission("leave.approve"), validateBody(CancelLeaveBody), asyncHandler(async (req, res) => {
   return endLeave(req, res, "LEAVE_CANCELLED");
 }));
 
 // POST /api/leaves/:id/cut-short { lastDay, reason? }: the leave ends on lastDay
-router.post("/leaves/:id/cut-short", requirePermission("leave.approve"), asyncHandler(async (req, res) => {
+router.post("/leaves/:id/cut-short", requirePermission("leave.approve"), validateBody(CutLeaveShortBody), asyncHandler(async (req, res) => {
   return endLeave(req, res, "LEAVE_CUT_SHORT");
 }));
 

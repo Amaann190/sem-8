@@ -2,7 +2,9 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { agencySettings } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
+import { UpdateCompanySettingsBody, UpdateSettingsBody } from "@workspace/api-zod";
 import { requireAuth, requirePermission, requireAnyPermission } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
 import { asyncHandler } from "../lib/asyncHandler";
 import { sanitizeAndValidate } from "../lib/validation";
 import { getCompanySettings, parseCompanyInput, saveCompanySettings } from "../lib/companySettings";
@@ -42,7 +44,7 @@ router.get(
   }),
 );
 
-router.put("/settings/company", requirePermission("settings.update"), asyncHandler(async (req, res) => {
+router.put("/settings/company", requirePermission("settings.update"), validateBody(UpdateCompanySettingsBody), asyncHandler(async (req, res) => {
   const patch = parseCompanyInput(req.body);
   return res.json(await saveCompanySettings(patch));
 }));
@@ -52,9 +54,10 @@ router.get("/settings", requirePermission("settings.view"), asyncHandler(async (
   return res.json({ ...settings, updatedAt: settings.updatedAt?.toISOString() ?? null });
 }));
 
-router.patch("/settings", requirePermission("settings.update"), asyncHandler(async (req, res) => {
+router.patch("/settings", requirePermission("settings.update"), validateBody(UpdateSettingsBody), asyncHandler(async (req, res) => {
   await ensureSettings();
-  const { id: _id, ...body } = req.body;
+  // Only the Telegram poller writes its offset, and updatedAt is set below.
+  const { id: _id, telegramUpdateOffset: _offset, updatedAt: _updatedAt, ...body } = req.body ?? {};
   // Issuer / bank fields are only written through PUT /settings/company (validated there).
   for (const key of ["legalName", "companyCity", "companyState", "companyStateCode", "companyPincode", "bankName", "bankAccountName", "bankAccountNumber", "bankIfsc", "upiId"]) delete (body as any)[key];
   // GSTIN and PAN still accepted here for older clients, but validated like the company endpoint.

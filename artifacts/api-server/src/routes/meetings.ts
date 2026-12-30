@@ -9,6 +9,8 @@ import {
   canManageMeetingWorkspace,
 } from "../middleware/auth";
 import { tagGuard } from "../middleware/guardMeta";
+import { validateBody } from "../middleware/validate";
+import { CreateMeetingBody, UpdateMeetingBody, UpdateMeetingStatusBody } from "@workspace/api-zod";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
@@ -318,7 +320,7 @@ router.get("/:id", asyncHandler(async (req, res) => {
 }));
 
 // POST /meetings - Schedule a new meeting
-router.post("/", requirePermission("meetings.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("meetings.create"), validateBody(CreateMeetingBody), asyncHandler(async (req, res) => {
   const userId = (req as any).userId;
   const userRole = (req as any).userSystemRole;
   const configuredModules = (req as any).userConfiguredModules;
@@ -544,7 +546,7 @@ router.post("/", requirePermission("meetings.create"), asyncHandler(async (req, 
 }));
 
 // PUT /meetings/:id - Update an existing meeting
-router.put("/:id", requirePermission("meetings.edit"), asyncHandler(async (req, res) => {
+router.put("/:id", requirePermission("meetings.edit"), validateBody(UpdateMeetingBody), asyncHandler(async (req, res) => {
   const id = String(req.params.id ?? "");
   const userId = (req as any).userId;
   const userRole = (req as any).userSystemRole;
@@ -783,7 +785,7 @@ router.put("/:id", requirePermission("meetings.edit"), asyncHandler(async (req, 
 }));
 
 // PATCH /meetings/:id/status - Quick status change (e.g. COMPLETED, CANCELLED)
-router.patch("/:id/status", requirePermission("meetings.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id/status", requirePermission("meetings.edit"), validateBody(UpdateMeetingStatusBody), asyncHandler(async (req, res) => {
   const id = String(req.params.id ?? "");
   const { status } = req.body;
   const userId = (req as any).userId;

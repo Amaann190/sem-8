@@ -19,6 +19,8 @@ import {
   assertApprovalEntityExists,
   consumeApprovalOutbox,
 } from "../lib/approvalOutbox";
+import { validateBody } from "../middleware/validate";
+import { CreateApprovalBody, DecideApprovalBody, DelegateApprovalBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -126,7 +128,7 @@ router.get("/", requirePermission("approvals.view"), asyncHandler(async (req, re
 }));
 
 // POST /api/approvals — Create an approval request (idempotent via idempotencyKey)
-router.post("/", requirePermission("approvals.view"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("approvals.view"), validateBody(CreateApprovalBody), asyncHandler(async (req, res) => {
   const requesterId = (req as any).userId;
   const { entityType, entityId, title, approverId, dueDate, idempotencyKey, metadata } = req.body ?? {};
 
@@ -226,7 +228,7 @@ router.post("/", requirePermission("approvals.view"), asyncHandler(async (req, r
 }));
 
 // POST /api/approvals/:id/decide — Optimistic-concurrency & self-approval-safe decision endpoint
-router.post("/:id/decide", requirePermission("approvals.approve"), asyncHandler(async (req, res) => {
+router.post("/:id/decide", requirePermission("approvals.approve"), validateBody(DecideApprovalBody), asyncHandler(async (req, res) => {
   const approvalId = req.params.id as string;
   if (!isValidUUID(approvalId)) throw createError("Invalid approval ID format", 400);
 
@@ -329,7 +331,7 @@ router.post("/:id/decide", requirePermission("approvals.approve"), asyncHandler(
 }));
 
 // POST /api/approvals/:id/delegate — Authorized delegation to another approver
-router.post("/:id/delegate", requirePermission("approvals.approve"), asyncHandler(async (req, res) => {
+router.post("/:id/delegate", requirePermission("approvals.approve"), validateBody(DelegateApprovalBody), asyncHandler(async (req, res) => {
   const approvalId = req.params.id as string;
   const { delegatedToId } = req.body ?? {};
   if (!isValidUUID(approvalId) || !isValidUUID(String(delegatedToId))) {

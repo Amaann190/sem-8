@@ -19,6 +19,15 @@ import { logger, notificationLogger } from "../lib/logger";
 import { istDate } from "../lib/ist";
 import { isManagerOrAdmin, syncPostFromTask } from "../lib/contentMoves";
 import { parsePagination, setTotalCount, selectListFields } from "../lib/pagination";
+import { validateBody } from "../middleware/validate";
+import {
+  AddTaskChecklistItemBody,
+  AddTaskDependencyBody,
+  CreateTaskBody,
+  OverrideTaskDependencyBody,
+  UpdateTaskBody,
+  UpdateTaskChecklistItemBody,
+} from "@workspace/api-zod";
 import { hideItemForUser, getHiddenEntityIds, deleteHiddenItemsForEntity } from "../services/hiddenItemsService";
 
 const requesterTable = alias(usersTable, "requester_users");
@@ -140,6 +149,15 @@ function sanitizeTask(body: any, isUpdate = false) {
   if (body.assignmentNote !== undefined) result.assignmentNote = String(body.assignmentNote || "").slice(0, 2000);
   if (body.coAssignees !== undefined) result.coAssignees = Array.isArray(body.coAssignees) ? body.coAssignees : [];
   return result;
+}
+
+/** Set by the server only: a body that holds them (such as a row that was read and sent back) does not change them. */
+const SERVER_OWNED_FIELDS = ["createdBy", "updatedBy", "updatedAt", "deletedAt", "deletedBy"];
+/** The decision on a task request. Only a task manager may send these with a new task. */
+const DECISION_FIELDS = ["approvedBy", "approvedAt", "managerApprovedBy", "managerApprovedAt", "rejectionReason"];
+
+function dropFields(values: Record<string, unknown>, fields: readonly string[]): void {
+  for (const field of fields) delete values[field];
 }
 
 /** True when `next` is a real change from `current`: both dates compared by instant, null/undefined = no date. */
@@ -315,7 +333,7 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
   return res.json(selectListFields(req, rowsWithAttachments));
 }));
 
-router.post("/", requirePermission("tasks.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("tasks.create"), validateBody(CreateTaskBody), asyncHandler(async (req, res) => {
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeTask(body, false);
   const requesterId = (req as any).userId;
@@ -331,7 +349,8 @@ router.post("/", requirePermission("tasks.create"), asyncHandler(async (req, res
     ) {
       throw createError("Enable the Projects section before linking a task to a project", 403);
     }
-    // Employees create a task request for themselves
+    // Employees create a task request for themselves. It cannot arrive already decided.
+    dropFields(sanitized, DECISION_FIELDS);
     sanitized.approvalStatus = "PENDING";
     // A request always starts as work to be done. Completion must happen
     // after approval and then go through IN_REVIEW for manager review.
@@ -351,6 +370,7 @@ router.post("/", requirePermission("tasks.create"), asyncHandler(async (req, res
     }
   }
 
+  dropFields(sanitized, SERVER_OWNED_FIELDS);
   const [row] = await db.insert(tasksTable).values({ ...sanitized, createdBy: requesterId }).returning();
 
   logger.info({
@@ -512,8 +532,8 @@ router.get("/:id", requirePermission("tasks.view"), asyncHandler(async (req, res
   return res.json({ ...scopedRow, attachments });
 }));
 
-router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
-  const { id: _id, createdAt: _ts, ...body } = req.body;
+router.patch("/:id", requirePermission("tasks.edit"), validateBody(UpdateTaskBody), asyncHandler(async (req, res) => {
+  const { id: _id, createdAt: _ts, ...body } = req.body ?? {};
   const sanitized = sanitizeTask(body, true);
 
   const [task] = await db.select().from(tasksTable).where(and(eq(tasksTable.id, req.params.id as string), liveTask));
@@ -644,6 +664,8 @@ router.patch("/:id", requirePermission("tasks.edit"), asyncHandler(async (req, r
       );
     }
   }
+
+  dropFields(sanitized, SERVER_OWNED_FIELDS);
 
   // The linked content post moves in the same transaction; a move its stage does not allow refuses the whole change.
   // `before` is the task as it was when this change got its turn: history and notices compare with it, because somebody
@@ -1126,7 +1148,7 @@ router.get("/:id/dependencies", requirePermission("tasks.view"), asyncHandler(as
   return res.json(rows);
 }));
 
-router.post("/:id/dependencies", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/dependencies", requirePermission("tasks.edit"), validateBody(AddTaskDependencyBody, "Valid taskId and dependsOnTaskId are required"), asyncHandler(async (req, res) => {
   const taskId = req.params.id as string;
   const { dependsOnTaskId } = req.body ?? {};
   if (!isValidUUID(taskId) || !isValidUUID(String(dependsOnTaskId))) {
@@ -1166,7 +1188,7 @@ router.post("/:id/dependencies", requirePermission("tasks.edit"), asyncHandler(a
   return res.status(201).json(created);
 }));
 
-router.post("/:id/dependencies/:depId/override", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/dependencies/:depId/override", requirePermission("tasks.edit"), validateBody(OverrideTaskDependencyBody, "A recorded override reason is required"), asyncHandler(async (req, res) => {
   if (!checkIsPrivileged(req)) {
     throw createError("Forbidden: Only authorized managers can override task dependencies", 403);
   }
@@ -1199,7 +1221,7 @@ router.get("/:id/checklists", requirePermission("tasks.view"), asyncHandler(asyn
   return res.json(items);
 }));
 
-router.post("/:id/checklists", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/checklists", requirePermission("tasks.edit"), validateBody(AddTaskChecklistItemBody), asyncHandler(async (req, res) => {
   const taskId = req.params.id as string;
   const title = String(req.body?.title || "").trim().slice(0, 300);
   if (!isValidUUID(taskId) || !title) throw createError("Valid taskId and checklist title are required", 400);
@@ -1216,7 +1238,7 @@ router.post("/:id/checklists", requirePermission("tasks.edit"), asyncHandler(asy
   return res.status(201).json(created);
 }));
 
-router.patch("/:id/checklists/:itemId", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id/checklists/:itemId", requirePermission("tasks.edit"), validateBody(UpdateTaskChecklistItemBody), asyncHandler(async (req, res) => {
   const itemId = req.params.itemId as string;
   if (!isValidUUID(itemId)) throw createError("Invalid checklist item ID", 400);
   await loadTaskForRequester(req, req.params.id as string);

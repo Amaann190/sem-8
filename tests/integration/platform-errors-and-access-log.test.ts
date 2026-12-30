@@ -72,7 +72,7 @@ describe("a NUL character in the request", () => {
     const deep = `{"title":${"[".repeat(200_000)}${"]".repeat(200_000)}}`;
     const res = await request(app).post(`/api/public/calendar/${shareToken}/ideas`).set("Content-Type", "application/json").send(deep);
     expect(res.status).toBe(400);
-    expect(res.body.message).toBe("Idea title is required");
+    expect(res.body.message).toMatch(/^title: /);
   });
 
   it("directly in a list, or in a key inside a list, answers 400", async () => {

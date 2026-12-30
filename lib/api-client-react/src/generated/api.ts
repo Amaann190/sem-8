@@ -14814,7 +14814,7 @@ export const createApproval = async (approvalCreateInput: ApprovalCreateInput, o
 
 
 
-export const getCreateApprovalMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>,
+export const getCreateApprovalMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createApproval>>, TError,{data: BodyType<ApprovalCreateInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createApproval>>, TError,{data: BodyType<ApprovalCreateInput>}, TContext> => {
 
@@ -14843,12 +14843,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateApprovalMutationResult = NonNullable<Awaited<ReturnType<typeof createApproval>>>
     export type CreateApprovalMutationBody = BodyType<ApprovalCreateInput>
-    export type CreateApprovalMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>
+    export type CreateApprovalMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>
 
     /**
  * @summary Create an approval request
  */
-export const useCreateApproval = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>,
+export const useCreateApproval = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createApproval>>, TError,{data: BodyType<ApprovalCreateInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof createApproval>>,
@@ -19523,7 +19523,7 @@ export const getReportClientErrorUrl = () => {
 }
 
 /**
- * Public, because the login page and the shared client pages can crash too. Writes one warning to the server log, so the ERR- id a user quotes can be found; it stores nothing and never sends an alert. Rate limited per IP. Query strings and tokens are removed, long texts are cut, and an optional field of the wrong type is ignored. 400 INVALID_VALUE when errorId is missing or malformed.
+ * Public, because the login page and the shared client pages can crash too. Writes one warning to the server log, so the ERR- id a user quotes can be found; it stores nothing and never sends an alert. Rate limited per IP. Query strings and tokens are removed, long texts are cut, and an optional field of the wrong type is ignored. 400 VALIDATION_ERROR when errorId is missing or not text, 400 INVALID_VALUE when it is malformed.
  * @summary Report a crash of the web app
  */
 export const reportClientError = async (clientErrorInput: ClientErrorInput, options?: RequestInit): Promise<void> => {

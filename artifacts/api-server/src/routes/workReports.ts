@@ -19,6 +19,14 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission, isManagerRole, hasPermission } from "../middleware/auth";
 import { tagGuard } from "../middleware/guardMeta";
+import { validateBody } from "../middleware/validate";
+import {
+  CreateWorkReportBody,
+  RequestWorkReportChangesBody,
+  RequestWorkReportReopenBody,
+  ReviewWorkReportReopenBody,
+  UpdateWorkReportBody,
+} from "@workspace/api-zod";
 import { parseConfiguredModules } from "../middleware/moduleAccess";
 import { sendSandboxedHtml, safeHttpUrl } from "../lib/htmlSafety";
 import { getCompanySettings } from "../lib/companySettings";
@@ -577,6 +585,7 @@ router.get(
  */
 router.post(
   "/",
+  validateBody(CreateWorkReportBody),
   asyncHandler(async (req: any, res) => {
     const user = req.user;
     const body = req.body || {};
@@ -629,6 +638,7 @@ router.post(
  */
 router.put(
   "/:id",
+  validateBody(UpdateWorkReportBody),
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
@@ -841,6 +851,7 @@ router.post(
 router.post(
   "/:id/request-changes",
   requirePermission("reports.approve"),
+  validateBody(RequestWorkReportChangesBody),
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
@@ -967,6 +978,7 @@ router.post(
  */
 router.post(
   "/:id/request-reopen",
+  validateBody(RequestWorkReportReopenBody, "A valid reason for reopening the report is required."),
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;
@@ -1040,6 +1052,7 @@ router.post(
 router.post(
   "/:id/review-reopen",
   requirePermission("reports.approve"),
+  validateBody(ReviewWorkReportReopenBody),
   asyncHandler(async (req: any, res) => {
     const { id } = req.params;
     const user = req.user;

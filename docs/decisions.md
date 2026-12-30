@@ -4,7 +4,7 @@
 
 Code comments that cite "decisions.md" or `.claude/plans/decisions.md` mean this file.
 
-This page records the choices that shaped Agency OS and that the code alone does not explain. It was edited from the team's working notes, and every record was checked against the code at commit d421135 and the start-up checks added after it. Records 30 to 37, and the older records they changed, were checked on 2026-12-29. Where the code has moved on, the record describes what the code does now and its status says "Superseded".
+This page records the choices that shaped Agency OS and that the code alone does not explain. It was edited from the team's working notes, and every record was checked against the code at commit d421135 and the start-up checks added after it. Records 30 to 37, and the older records they changed, were checked on 2026-12-29, and Record 21 on 2026-12-30. Where the code has moved on, the record describes what the code does now and its status says "Superseded".
 
 How to read it:
 
@@ -233,11 +233,13 @@ These are the agreements about the database schema, the API contract and permiss
 
 ### Record 21. The OpenAPI file is the API contract
 
-**Status:** In force.
+**Status:** In force. The check of the request bodies and the check in CI were added at the end of December 2026.
 
-**Choice.** `lib/api-spec/openapi.yaml` is the source. The request validators in `lib/api-zod` and the web client in `lib/api-client-react` are generated from it. Existing operation names are kept stable, so that regenerating does not force changes in the web app.
+**Choice.** `lib/api-spec/openapi.yaml` is the source. The request validators in `lib/api-zod` and the web client in `lib/api-client-react` are generated from it. Existing operation names are kept stable, so that regenerating does not force changes in the web app. Every route whose JSON body is described in the file checks it with the validator generated for that route. The only route that reads a body the file does not describe is `POST /api/attendance/check-in`. The validator only checks: the route goes on with the body as it was sent.
 
-**Consequence.** Generated files are not edited by hand. A test checks that the file and the server's routes agree.
+**Alternatives considered.** Saving only the fields that the file lists was left out, because a field missing from the file would be lost without a message. That would affect many fields of a content post today. Refusing fields that the file does not list was left out too. Fixed word lists and formats are not used for request fields, with two exceptions, because the routes accept words in any case and with extra spaces.
+
+**Consequence.** Generated files are not edited by hand. CI generates them again and fails when the result differs. `tests/unit/openapi-contract.test.ts` checks that the file and the server's routes agree. It also fails when a route whose body is described does not have exactly one `validateBody`, with its own validator and after its access guards, and it prints the line to write. A new route that reads a body the file does not describe fails too. When a screen starts to send something new, describe it in the file first: a value of a type that the file does not allow is refused. What a caller notices is in the [API notes](api.md#request-bodies).
 
 ### Record 22. One permission registry
 

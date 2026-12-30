@@ -54,6 +54,11 @@ const postsOf = (clientId: string) => db.select().from(contentPostsTable).where(
 
 const open = (path: string) => request(app).get(`/api/public/${path}`);
 const send = (path: string, body: object = {}) => request(app).post(`/api/public/${path}`).set(API_ORIGIN_HEADERS).send(body);
+/** A missing field or one of the wrong type is refused by the body check, which names the field; an unusable text by the route. */
+const expectRefused = (res: request.Response, field: string, sent: unknown, message: string) => {
+  const text = expect.stringMatching(sent === undefined ? new RegExp(`^${field} is required$`) : new RegExp(`^${field}: `));
+  expect([res.status, res.body.error?.message], String(sent)).toEqual([400, typeof sent === "string" ? message : text]);
+};
 const manage = (method: "post" | "patch", path: string, body: object = {}) =>
   request(app)[method](`/api/content/shares/${path}`).set(bearer(root.token)).set(API_ORIGIN_HEADERS).send(body);
 
@@ -337,7 +342,7 @@ describe("request-changes with an attachment", () => {
     const ask = (attachmentUrl: unknown) => send(`calendar/${shareToken}/request-changes/${post.id}`, { subject: "Logo", attachmentUrl });
     for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "not a link", { url: "https://example.com" }]) {
       const res = await ask(bad);
-      expect([res.status, res.body.error?.message], String(bad)).toEqual([400, "attachmentUrl must be a valid http(s) URL"]);
+      expectRefused(res, "attachmentUrl", bad, "attachmentUrl must be a valid http(s) URL");
     }
     expect(await postRow(post.id)).toEqual(post);
 
@@ -352,7 +357,7 @@ describe("an idea from the client", () => {
     const { shareToken } = await newShare(id);
     for (const title of [undefined, null, "", "   ", 5, ["Idea"]]) {
       const res = await send(`calendar/${shareToken}/ideas`, { title, description: "Something" });
-      expect([res.status, res.body.error?.message], String(title)).toEqual([400, "Idea title is required"]);
+      expectRefused(res, "title", title, "Idea title is required");
     }
     expect(await postsOf(id)).toEqual([]);
   });
@@ -416,7 +421,7 @@ describe("a comment pinned to a post", () => {
     const post = await newPost(id);
     for (const comment of [undefined, null, "", "   ", 5, { text: "Hi" }]) {
       const res = await send(`calendar/${shareToken}/posts/${post.id}/pin-comment`, { comment, timestampSec: 3 });
-      expect([res.status, res.body.error?.message], String(comment)).toEqual([400, "Comment text is required"]);
+      expectRefused(res, "comment", comment, "Comment text is required");
     }
     expect(await postRow(post.id)).toEqual(post);
   });
@@ -514,7 +519,7 @@ describe("signing a proposal", () => {
     const proposal = await newProposal();
     for (const name of [null, "", "   ", 5, ["Asha"]]) {
       const res = await sign(proposal.shareToken, name);
-      expect([res.status, res.body.error?.message], String(name)).toEqual([400, "Full signature name is required to accept"]);
+      expectRefused(res, "signatureName", name, "Full signature name is required to accept");
     }
     expect((await send(`proposals/${proposal.shareToken}/accept`)).status).toBe(400);
     expect(await proposalRow(proposal.id)).toEqual(proposal);

@@ -11,6 +11,8 @@ import { getCompanySettings } from "../lib/companySettings";
 import { allocateDocumentNumber, isUniqueViolation } from "../lib/documentNumbers";
 import { childRows, cleanText, extractItems, normalizeGstin, pickFields, requireIsoDate, runTotals } from "../lib/financeDocs";
 import { financialYearOf, lineItemsJson, resolveGstType, round2, todayIST, toMoney, toNumber, type DocumentTotals } from "../lib/money";
+import { validateBody } from "../middleware/validate";
+import { CreatePurchaseOrderBody, ReceivePurchaseOrderBody, UpdatePurchaseOrderBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -169,7 +171,7 @@ router.get("/:id", requirePermission("purchase_orders.view"), asyncHandler(async
   return res.json(row);
 }));
 
-router.post("/", requirePermission("purchase_orders.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("purchase_orders.create"), validateBody(CreatePurchaseOrderBody), asyncHandler(async (req, res) => {
   const body = req.body ?? {};
   validateLineItems(body, "PurchaseOrders");
   const fields = readFields(body);
@@ -215,7 +217,7 @@ router.post("/", requirePermission("purchase_orders.create"), asyncHandler(async
   }
 }));
 
-router.patch("/:id", requirePermission("purchase_orders.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("purchase_orders.edit"), validateBody(UpdatePurchaseOrderBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid purchase order ID format", 400);
   const body = req.body ?? {};
@@ -284,7 +286,7 @@ router.patch("/:id", requirePermission("purchase_orders.edit"), asyncHandler(asy
 
 // Record the goods receipt. Only an ordered (not draft / cancelled) PO can be received; ITC is claimed only when
 // the caller marks it eligible here (the default is not eligible).
-router.patch("/:id/receipt", requirePermission("purchase_orders.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id/receipt", requirePermission("purchase_orders.edit"), validateBody(ReceivePurchaseOrderBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid purchase order ID format", 400);
   const { receiptNumber, receiptUrl, receiptDate, itcEligible, paymentMode, vendorGstin, vendorNameSnapshot } = req.body ?? {};

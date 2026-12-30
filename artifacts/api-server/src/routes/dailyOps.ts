@@ -8,6 +8,13 @@ import {
   auditLogsTable,
   schedulerLocksTable,
 } from "@workspace/db/schema";
+import {
+  CreateDailyOpsRecipientBody,
+  GenerateDailyOpsReportBody,
+  TestDailyOpsTelegramBody,
+  UpdateDailyOpsRecipientBody,
+  UpdateDailyOpsSettingsBody,
+} from "@workspace/api-zod";
 import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
@@ -15,6 +22,7 @@ import { logger } from "../lib/logger";
 import { isValidTimeZone, todayIST } from "../lib/ist";
 import { requirePermission, isManagerRole } from "../middleware/auth";
 import { tagGuard } from "../middleware/guardMeta";
+import { validateBody } from "../middleware/validate";
 import {
   calculateDailyOpsData,
   generateAndSaveDailySnapshot,
@@ -210,6 +218,7 @@ router.get(
 // POST /api/daily-ops/reports/generate — manual generation or explicit corrected version
 router.post(
   "/reports/generate",
+  validateBody(GenerateDailyOpsReportBody),
   asyncHandler(async (req, res) => {
     const { reportingDate, timezone, cutoffTime, correctionReason, deliverNow } = req.body || {};
     assertReportInputs({ timezone, reportingDate, cutoffTime });
@@ -284,6 +293,7 @@ router.get(
 // PATCH /api/daily-ops/settings
 router.patch(
   "/settings",
+  validateBody(UpdateDailyOpsSettingsBody),
   asyncHandler(async (req, res) => {
     const {
       timezone,
@@ -343,6 +353,7 @@ router.get(
 
 router.post(
   "/recipients",
+  validateBody(CreateDailyOpsRecipientBody),
   asyncHandler(async (req, res) => {
     const {
       name,
@@ -389,6 +400,7 @@ router.post(
 
 router.patch(
   "/recipients/:id",
+  validateBody(UpdateDailyOpsRecipientBody),
   asyncHandler(async (req, res) => {
     const { isActive, receiveConsolidated, receiveEmployeeReports, telegramChatId, whatsappPhone, channel } =
       req.body || {};
@@ -434,6 +446,7 @@ router.delete(
 // POST /api/daily-ops/test-telegram — quick test message via AgencyBot
 router.post(
   "/test-telegram",
+  validateBody(TestDailyOpsTelegramBody, "Valid Telegram chatId is required"),
   asyncHandler(async (req, res) => {
     const { chatId } = req.body || {};
     if (!isValidTelegramChatId(chatId)) {

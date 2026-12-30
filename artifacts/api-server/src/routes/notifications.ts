@@ -9,6 +9,8 @@ import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { assertOneOf } from "../lib/stateMachine";
 import { parsePagination, setTotalCount, MAX_PAGE_SIZE } from "../lib/pagination";
+import { validateBody } from "../middleware/validate";
+import { SendAnnouncementBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -151,7 +153,7 @@ router.delete("/:id", asyncHandler(async (req, res) => {
 }));
 
 // POST /notifications/announcement - Broadcast announcement (Admin/Manager only)
-router.post("/announcement", requirePermission("users.manage"), asyncHandler(async (req, res) => {
+router.post("/announcement", requirePermission("users.manage"), validateBody(SendAnnouncementBody), asyncHandler(async (req, res) => {
   const requesterId = (req as any).userId;
 
   const { title, message, priority = "HIGH", targetRole = null } = req.body ?? {};

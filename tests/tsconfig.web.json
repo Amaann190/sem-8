@@ -39,6 +39,7 @@
     "unit/viva-content.test.ts",
     "unit/viva-hr.test.ts",
     "unit/viva-work.test.ts",
+    "unit/web-request-bodies.test.ts",
     "unit/work-report-logic.test.ts"
   ],
   "references": [

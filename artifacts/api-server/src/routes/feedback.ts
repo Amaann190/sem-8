@@ -5,6 +5,8 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
+import { CreateClientFeedbackBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -13,7 +15,7 @@ export const MAX_FEEDBACK_COMMENT_LENGTH = 2000;
 
 // POST /api/client/feedback — store content post feedback/comment
 // Only users who can see content posts (`content.view`) may comment, and only on a post whose client still exists.
-router.post("/feedback", requirePermission("content.view"), asyncHandler(async (req, res) => {
+router.post("/feedback", requirePermission("content.view"), validateBody(CreateClientFeedbackBody, "postId and comment are required"), asyncHandler(async (req, res) => {
   const { postId, comment } = (req.body ?? {}) as { postId?: unknown; comment?: unknown };
   if (typeof postId !== "string" || typeof comment !== "string" || !postId || !comment.trim()) {
     throw createError("postId and comment are required", 400);

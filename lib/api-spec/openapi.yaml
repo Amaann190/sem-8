@@ -5332,6 +5332,12 @@ paths:
             schema:
               $ref: "#/components/schemas/ApprovalCreateInput"
       responses:
+        "200":
+          description: The request that already has this idempotencyKey
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
         "201":
           description: Created
           content:
@@ -5344,6 +5350,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /approvals/{id}/decide:
     post:
       operationId: decideApproval
@@ -7110,7 +7120,7 @@ paths:
       tags:
         - health
       summary: Report a crash of the web app
-      description: Public, because the login page and the shared client pages can crash too. Writes one warning to the server log, so the ERR- id a user quotes can be found; it stores nothing and never sends an alert. Rate limited per IP. Query strings and tokens are removed, long texts are cut, and an optional field of the wrong type is ignored. 400 INVALID_VALUE when errorId is missing or malformed.
+      description: Public, because the login page and the shared client pages can crash too. Writes one warning to the server log, so the ERR- id a user quotes can be found; it stores nothing and never sends an alert. Rate limited per IP. Query strings and tokens are removed, long texts are cut, and an optional field of the wrong type is ignored. 400 VALIDATION_ERROR when errorId is missing or not text, 400 INVALID_VALUE when it is malformed.
       security: []
       requestBody:
         required: true
@@ -9539,20 +9549,15 @@ components:
           type: string
           description: The id shown on the crash screen, "ERR-" and 1 to 12 capital letters or digits.
         name:
-          type: string
-          description: Error name; cut to 100 characters.
+          description: Error name; cut to 100 characters. Ignored when it is not text.
         message:
-          type: string
-          description: Error message; cut to 500 characters.
+          description: Error message; cut to 500 characters. Ignored when it is not text.
         stack:
-          type: string
-          description: Stack trace; cut to 4000 characters.
+          description: Stack trace; cut to 4000 characters. Ignored when it is not text.
         componentStack:
-          type: string
-          description: React component stack; cut to 4000 characters.
+          description: React component stack; cut to 4000 characters. Ignored when it is not text.
         path:
-          type: string
-          description: Path of the page, without the query string; cut to 300 characters. Ids and tokens in it are masked.
+          description: Path of the page, without the query string; cut to 300 characters. Ids and tokens in it are masked. Ignored when it is not text.
       required:
         - errorId
     LoginInput:
@@ -9986,7 +9991,9 @@ components:
               permissionId:
                 type: string
               scope:
-                type: string
+                type:
+                  - string
+                  - "null"
                 description: OWN, ASSIGNED, TEAM, DEPARTMENT, PROJECT or ORG (default ORG).
             required:
               - permissionId
@@ -9997,20 +10004,28 @@ components:
       type: object
       properties:
         roleIds:
-          type: array
+          type:
+            - array
+            - "null"
           items:
             type: string
         overrides:
-          type: array
+          type:
+            - array
+            - "null"
           items:
             type: object
             properties:
               permissionId:
                 type: string
               scope:
-                type: string
+                type:
+                  - string
+                  - "null"
               effect:
-                type: string
+                type:
+                  - string
+                  - "null"
                 description: ALLOW (default) or DENY.
             required:
               - permissionId
@@ -11139,6 +11154,15 @@ components:
             - string
             - "null"
           description: Date or ISO timestamp (plain string; the server validates it).
+        completionPercentage:
+          type:
+            - number
+            - "null"
+          description: Whole number from 0 to 100.
+        completionNotes:
+          type:
+            - string
+            - "null"
       required:
         - name
     ProjectUpdate:
@@ -11217,6 +11241,15 @@ components:
             - string
             - "null"
           description: Date or ISO timestamp (plain string; the server validates it).
+        completionPercentage:
+          type:
+            - number
+            - "null"
+          description: Whole number from 0 to 100.
+        completionNotes:
+          type:
+            - string
+            - "null"
     CompleteProjectInput:
       type: object
       properties:
@@ -15504,13 +15537,21 @@ components:
         agencyName:
           type: string
         email:
-          type: string
+          type:
+            - string
+            - "null"
         phone:
-          type: string
+          type:
+            - string
+            - "null"
         address:
-          type: string
+          type:
+            - string
+            - "null"
         website:
-          type: string
+          type:
+            - string
+            - "null"
         primaryColor:
           type: string
         currency:
@@ -15520,7 +15561,9 @@ components:
         taxPercent:
           type: number
         logoUrl:
-          type: string
+          type:
+            - string
+            - "null"
         workDayStart:
           type: string
         workDayEnd:
@@ -15905,7 +15948,7 @@ components:
           type:
             - string
             - "null"
-          description: YYYY-MM-DD; defaults to yesterday.
+          description: YYYY-MM-DD; defaults to today.
     OvertimeAccess:
       type: object
       properties:
@@ -16060,7 +16103,7 @@ components:
           type: [string, "null"]
           description: HH:MM, India time.
         checkOutNextDay:
-          type: boolean
+          type: [boolean, "null"]
           description: The shift ended after midnight.
         status:
           type: [string, "null"]
@@ -16086,7 +16129,7 @@ components:
           type: [string, "null"]
           description: HH:MM, India time.
         checkOutNextDay:
-          type: boolean
+          type: [boolean, "null"]
           description: The shift ended after midnight.
         status:
           type: [string, "null"]
@@ -16097,7 +16140,7 @@ components:
       type: object
       properties:
         note:
-          type: string
+          type: [string, "null"]
     AttendanceDayValues:
       type: object
       properties:
@@ -16309,7 +16352,7 @@ components:
       type: object
       properties:
         reason:
-          type: string
+          type: [string, "null"]
     LeaveCutShortInput:
       type: object
       required:
@@ -16319,7 +16362,7 @@ components:
           type: string
           description: YYYY-MM-DD
         reason:
-          type: string
+          type: [string, "null"]
     LeaveEndResult:
       allOf:
         - $ref: "#/components/schemas/LeaveRequest"
@@ -16781,8 +16824,9 @@ components:
         monthlySalary:
           type:
             - number
+            - string
             - "null"
-          description: Zero or more. Null clears it (stored as 0).
+          description: Zero or more, as a number or as plain text such as "42000.50". Null clears it (stored as 0).
         bankAccountNo:
           type:
             - string
@@ -17422,7 +17466,7 @@ components:
           type:
             - string
             - "null"
-          description: LOW, MEDIUM or HIGH (default HIGH).
+          description: LOW, MEDIUM, HIGH or URGENT (default HIGH).
         targetRole:
           type:
             - string
@@ -17882,8 +17926,8 @@ components:
           type: string
           description: TO_PRODUCTION.
         editorId:
-          type: string
-          description: TO_PRODUCTION. Becomes the new owner.
+          type: [string, "null"]
+          description: TO_PRODUCTION. Becomes the new owner. Null or empty keeps the editor already on the post.
         approverId:
           type: string
           description: TO_IN_REVIEW. Becomes the new owner.
@@ -18389,11 +18433,9 @@ components:
           type: string
           description: Up to 2000 characters. Stored as caption and ideation.
         platform:
-          type: string
-          description: INSTAGRAM, FACEBOOK, LINKEDIN, X, TIKTOK, YOUTUBE, PINTEREST or TWITTER; anything else becomes INSTAGRAM.
+          description: INSTAGRAM, FACEBOOK, LINKEDIN, X, TIKTOK, YOUTUBE, PINTEREST or TWITTER; anything else, of any type, becomes INSTAGRAM.
         contentType:
-          type: string
-          description: POST, REEL, STORY, CAROUSEL, VIDEO or SHORTS; anything else becomes POST.
+          description: POST, REEL, STORY, CAROUSEL, VIDEO or SHORTS; anything else, of any type, becomes POST.
         category:
           type: string
           description: Up to 50 characters, stored as the post format (default CLIENT_IDEA).
@@ -18406,11 +18448,11 @@ components:
           type: string
           description: Up to 2000 characters.
         timestampSec:
-          type: [number, "null"]
+          description: Position in the video in seconds. A number, or a number as text; anything else, of any type, is stored as null.
         frameCoordX:
-          type: [number, "null"]
+          description: Horizontal position on the frame. Read like timestampSec.
         frameCoordY:
-          type: [number, "null"]
+          description: Vertical position on the frame. Read like timestampSec.
         authorName:
           type: string
           description: Up to 80 characters. Defaults to "Client Reviewer".
@@ -18672,13 +18714,15 @@ components:
           type: string
           description: Full name typed as the signature (trimmed, up to 120 characters).
         selectedTierId:
-          type: string
+          type: [string, "null"]
           description: Required when the proposal has pricing tiers (unless one was already saved on it). Must be one of its tier ids.
         selectedAddOnIds:
-          type: array
+          type: [array, "null"]
           description: Ids of the optional add-ons to include; each must exist on the proposal. Defaults to none.
+          # No type for the entries: the check reports every wrong entry, so without a login one long list could block
+          # the server. The route stops at the first entry it does not know.
           items:
-            type: string
+            description: An add-on id. Anything else is refused as an unknown add-on.
       required:
         - signatureName
     PublicProposalAcceptResult:
@@ -19059,7 +19103,7 @@ components:
       properties:
         userId:
           type: string
-          description: ID of an existing user. (The server also accepts a bare user ID string instead of an object.)
+          description: ID of an existing user.
         role:
           type: string
           description: Videographer, Director, Editor, Photographer, Assistant (default), Model / Creator or any text up to 60 characters.
@@ -19201,9 +19245,12 @@ components:
           description: PLANNED (default), CONFIRMED, COMPLETED or CANCELLED.
         crewAssignees:
           type: array
-          description: At most 100 entries; blank entries are dropped.
+          description: At most 100 entries. A plain user ID is accepted in place of an object; blank and null entries are dropped.
           items:
-            $ref: "#/components/schemas/CreativeShootCrewInput"
+            anyOf:
+              - $ref: "#/components/schemas/CreativeShootCrewInput"
+              - type: string
+              - type: "null"
         equipmentList:
           type: array
           description: At most 200 entries.
@@ -19211,9 +19258,11 @@ components:
             type: string
         shotList:
           type: array
-          description: At most 300 entries.
+          description: At most 300 entries. An entry that is plain text is accepted but not stored.
           items:
-            $ref: "#/components/schemas/CreativeShootShot"
+            anyOf:
+              - $ref: "#/components/schemas/CreativeShootShot"
+              - type: string
         callSheetNotes:
           type: [string, "null"]
         allowCrewConflicts:
@@ -19252,17 +19301,23 @@ components:
           description: PLANNED, CONFIRMED, COMPLETED or CANCELLED.
         crewAssignees:
           type: array
-          description: Replaces the crew.
+          description: Replaces the crew. A plain user ID is accepted in place of an object; blank and null entries are dropped.
           items:
-            $ref: "#/components/schemas/CreativeShootCrewInput"
+            anyOf:
+              - $ref: "#/components/schemas/CreativeShootCrewInput"
+              - type: string
+              - type: "null"
         equipmentList:
           type: array
           items:
             type: string
         shotList:
           type: array
+          description: Replaces the shot list. An entry that is plain text is accepted but not stored.
           items:
-            $ref: "#/components/schemas/CreativeShootShot"
+            anyOf:
+              - $ref: "#/components/schemas/CreativeShootShot"
+              - type: string
         callSheetNotes:
           type: [string, "null"]
         allowCrewConflicts:
@@ -19427,6 +19482,9 @@ components:
       properties:
         id:
           type: string
+        projectId:
+          type: [string, "null"]
+          description: The project this line is about; the web app sends "none" when no project is chosen.
         projectName:
           type: string
         clientName:
@@ -20003,26 +20061,44 @@ components:
         - subject
     InvoiceExportInput:
       type: object
-      description: An invoice-shaped object (the same keys as Invoice, including lineItems), rendered as posted without being saved. The server only checks that a JSON object was sent.
+      description: An invoice-shaped object (the same keys as Invoice, including lineItems), rendered as posted without being saved. Every field may be left out or null, as in a saved invoice.
       properties:
         number:
-          type: string
+          type:
+            - string
+            - "null"
         clientName:
-          type: string
+          type:
+            - string
+            - "null"
         invoiceDate:
-          type: string
+          type:
+            - string
+            - "null"
         dueDate:
-          type: string
+          type:
+            - string
+            - "null"
         currency:
-          type: string
+          type:
+            - string
+            - "null"
         notes:
-          type: string
+          type:
+            - string
+            - "null"
         termsAndConditions:
-          type: string
+          type:
+            - string
+            - "null"
         discount:
-          type: number
+          type:
+            - number
+            - "null"
         lineItems:
-          type: array
+          type:
+            - array
+            - "null"
           items:
             $ref: "#/components/schemas/LineItemInput"
     AiFillFormInput:

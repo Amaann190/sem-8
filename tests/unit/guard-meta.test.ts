@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import { z } from "zod";
 import { guardOf, tagGuard, type GuardMeta } from "../../artifacts/api-server/src/middleware/guardMeta";
+import { validateBody, validateParams, validateQuery } from "../../artifacts/api-server/src/middleware/validate";
 
 const KEY = Symbol.for("agencyos.guard");
 
@@ -45,5 +47,16 @@ describe("guard marks", () => {
     });
     expect(Object.keys(handler)).toEqual([]);
     expect(Object.getOwnPropertySymbols({ ...handler })).toEqual([]);
+  });
+
+  it.each([
+    ["validateBody", validateBody],
+    ["validateQuery", validateQuery],
+    ["validateParams", validateParams],
+  ])("%s marks itself with the schema it was given, out of sight when the mark is compared or printed", (name, validate) => {
+    const schema = z.object({ id: z.string() });
+    const meta = guardOf(validate(schema)) as Extract<GuardMeta, { kind: "helper" }>;
+    expect(meta.schema).toBe(schema);
+    expect(JSON.stringify(meta)).toBe(JSON.stringify({ kind: "helper", name }));
   });
 });

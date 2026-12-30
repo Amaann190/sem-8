@@ -1,13 +1,21 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import OpenAI from "openai";
 import { db } from "@workspace/db";
 import { clientsTable, contentPostsTable, tasksTable, projectsTable } from "@workspace/db/schema";
+import {
+  AiFillFormBody,
+  AiGenerateCalendarBody,
+  AiGenerateClauseBody,
+  AiGenerateTemplateBody,
+  AiGenerateTextBody,
+} from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { hasPermission, requireAnyPermission, requirePermission, type Permission } from "../middleware/auth";
 import { tagGuard } from "../middleware/guardMeta";
+import { validateBody } from "../middleware/validate";
 import { CONTENT_PLATFORMS, CONTENT_POST_TYPES } from "../lib/contentStages";
 import { assertClientAccess } from "../lib/clientAccess";
 import { logger } from "../lib/logger";
@@ -303,6 +311,7 @@ router.post(
   "/fill-form",
   anyFormPermission,
   aiLimiter,
+  validateBody(AiFillFormBody),
   asyncHandler(async (req, res) => {
     const { prompt, context, clientId } = req.body as { prompt?: string; context?: string; clientId?: string };
 
@@ -343,6 +352,7 @@ router.post(
 router.post(
   "/generate",
   ...contentAi,
+  validateBody(AiGenerateTextBody),
   asyncHandler(async (req, res) => {
     const { prompt, context, existingText, clientId } = req.body as { prompt?: string; context?: string; existingText?: string; clientId?: string };
 
@@ -370,6 +380,7 @@ router.post(
 router.post(
   "/generate-template",
   ...contentAi,
+  validateBody(AiGenerateTemplateBody),
   asyncHandler(async (req, res) => {
     const { type, prompt } = req.body as { type?: string; prompt?: string };
 
@@ -400,6 +411,7 @@ router.post(
 router.post(
   "/generate-clause",
   ...contentAi,
+  validateBody(AiGenerateClauseBody),
   asyncHandler(async (req, res) => {
     const { prompt, existingContent } = req.body as { prompt?: string; existingContent?: string };
 
@@ -423,6 +435,7 @@ Output ONLY the markdown clause text. Do not write any conversational intro or o
 router.post(
   "/generate-calendar",
   ...contentAi,
+  validateBody(AiGenerateCalendarBody),
   asyncHandler(async (req, res) => {
     const {
       clientId,

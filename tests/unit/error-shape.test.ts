@@ -3,7 +3,7 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { ZodError, z } from "zod";
 import { createError, errorHandler, errorShape, mapPgError, normalizeErrorBody } from "../../artifacts/api-server/src/middleware/errorHandler";
-import { validateBody } from "../../artifacts/api-server/src/middleware/validate";
+import { validateBody, validateQuery } from "../../artifacts/api-server/src/middleware/validate";
 
 function makeApp() {
   const app = express();
@@ -21,6 +21,9 @@ function makeApp() {
   app.get("/pg-input", () => { throw Object.assign(new Error("invalid input syntax for type uuid"), { code: "22P02", severity: "ERROR", routine: "string_to_uuid" }); });
   app.get("/pg-check", () => { throw Object.assign(new Error("check"), { code: "23514", severity: "ERROR" }); });
   app.post("/validated", validateBody(z.object({ name: z.string(), qty: z.number() })), (_req, res) => res.json({ ok: true }));
+  app.post("/validated-lines", validateBody(z.object({ items: z.array(z.object({ description: z.string() })) })), (_req, res) => res.json({ ok: true }));
+  app.post("/validated-login", validateBody(z.object({ email: z.string() }), "Email and password are required"), (_req, res) => res.json({ ok: true }));
+  app.get("/validated-query", validateQuery(z.object({ limit: z.coerce.number() })), (_req, res) => res.json({ ok: true }));
   app.use(errorHandler);
   return app;
 }
@@ -75,6 +78,60 @@ describe("error shape", () => {
     expect(bad.body.error.field).toBe("qty");
     const good = await request(app).post("/validated").send({ name: "a", qty: 3, extra: true });
     expect(good.status).toBe(200);
+  });
+
+  it("says that a missing field is required, and leaves details as zod gave them", async () => {
+    const issue = (path: string) => ({ in: "body", path, message: expect.stringMatching(/received undefined/), code: "invalid_type" });
+    const one = await request(app).post("/validated").send({ qty: 3 });
+    expect(one.status).toBe(400);
+    expect(one.body.error).toEqual({ code: "VALIDATION_ERROR", message: "name is required", field: "name", details: [issue("name")] });
+    expect(one.body.message).toBe("name is required");
+
+    const nothing = await request(app).post("/validated");
+    expect(nothing.body.error).toEqual({ code: "VALIDATION_ERROR", message: "name is required", field: "name", details: [issue("name"), issue("qty")] });
+
+    const nested = await request(app).post("/validated-lines").send({ items: [{ description: "a" }, {}] });
+    expect(nested.body.error).toEqual({ code: "VALIDATION_ERROR", message: "items.1.description is required", field: "items", details: [issue("items.1.description")] });
+
+    const query = await request(app).get("/validated-query");
+    expect(query.body.error).toMatchObject({ code: "VALIDATION_ERROR", message: "limit is required", field: "limit" });
+  });
+
+  it.each([
+    ["a wrong type", "/validated", { name: "a", qty: "3" }, "qty: "],
+    ["null", "/validated", { name: null, qty: 3 }, "name: "],
+    ["a wrong type in a list", "/validated-lines", { items: [{ description: 5 }] }, "items.0.description: "],
+    ["a wrong type before a missing field", "/validated", { name: 1 }, "name: "],
+    ["a list instead of a body", "/validated", [], ""],
+  ])("keeps the reason zod gives for %s", async (_what, url, body, start) => {
+    const res = await request(app).post(url).send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toBe(start + res.body.error.details[0].message);
+    expect(res.body.error.message).not.toMatch(/is required/);
+  });
+
+  it("lists only the first 20 problems, so a body full of mistakes gets a short answer", async () => {
+    const details = (count: number, path: (i: number) => string) => Array.from({ length: count }, (_, i) => expect.objectContaining({ in: "body", path: path(i) }));
+    const send = (items: unknown[]) => request(app).post("/validated-lines").send({ items });
+
+    const many = await send(Array(1000).fill(5));
+    expect(many.status).toBe(400);
+    expect(many.body.error).toMatchObject({ code: "VALIDATION_ERROR", field: "items", message: `items.0: ${many.body.error.details[0].message}` });
+    expect(many.body.error.details).toEqual(details(20, (i) => `items.${i}`));
+    expect(many.text.length).toBeLessThan(4000);
+
+    const twenty = await send(Array(20).fill({}));
+    expect(twenty.body.error.message).toBe("items.0.description is required");
+    expect(twenty.body.error.details).toEqual(details(20, (i) => `items.${i}.description`));
+  });
+
+  it("answers with the route's own message when it has one", async () => {
+    for (const body of [{}, { email: 5 }]) {
+      const res = await request(app).post("/validated-login").send(body);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatchObject({ code: "VALIDATION_ERROR", message: "Email and password are required", field: "email" });
+      expect(res.body.error.details).toHaveLength(1);
+    }
   });
 
   it("maps Postgres errors to client errors without SQL detail", async () => {

@@ -7,6 +7,8 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
+import { CreateVendorBody, UpdateVendorBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -113,7 +115,7 @@ router.get("/:id", requirePermission("purchase_orders.view"), asyncHandler(async
 }));
 
 // POST /api/vendors — create vendor or creator
-router.post("/", requirePermission("purchase_orders.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("purchase_orders.create"), validateBody(CreateVendorBody), asyncHandler(async (req, res) => {
   const sanitized = sanitizeVendor(req.body, false);
   const userId = (req as any).userId;
 
@@ -129,7 +131,7 @@ router.post("/", requirePermission("purchase_orders.create"), asyncHandler(async
 }));
 
 // PATCH /api/vendors/:id — update vendor
-router.patch("/:id", requirePermission("purchase_orders.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("purchase_orders.edit"), validateBody(UpdateVendorBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid vendor ID format", 400);
 

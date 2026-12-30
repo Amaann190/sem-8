@@ -125,7 +125,8 @@ describe("rules inside handlers, behind a permission the caller has", () => {
     const [permission] = await db.select({ id: permissionsTable.id }).from(permissionsTable).where(eq(permissionsTable.code, code));
     await db.insert(userPermissionOverridesTable).values({ userId: viewer.id, permissionId: permission.id, effect: "ALLOW" });
 
-    const res = await call("PATCH /projects/requests/:requestId/status", viewer.token);
+    // A valid body: the body is checked before this rule, which sits inside the handler.
+    const res = await request(app).patch(`/api/projects/requests/${crypto.randomUUID()}/status`).set(bearer(viewer.token)).send({ status: "APPROVED" });
     expect([res.status, messageOf(res)]).toEqual([403, "Forbidden: Only administrators can approve or reject project requests"]);
   });
 });

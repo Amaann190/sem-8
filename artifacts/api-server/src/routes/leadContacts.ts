@@ -7,6 +7,8 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
 import { loadAccessibleLead } from "../lib/leadAccess";
+import { validateBody } from "../middleware/validate";
+import { CreateLeadContactBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -24,7 +26,7 @@ router.get("/:id/contacts", requirePermission("sales.view"), asyncHandler(async 
   return res.json(rows);
 }));
 
-router.post("/:id/contacts", requirePermission("sales.create"), asyncHandler(async (req, res) => {
+router.post("/:id/contacts", requirePermission("sales.create"), validateBody(CreateLeadContactBody), asyncHandler(async (req, res) => {
   const { id } = req.params as { id: string };
   if (!isValidUUID(id)) {
     throw createError("Invalid lead ID format", 400);

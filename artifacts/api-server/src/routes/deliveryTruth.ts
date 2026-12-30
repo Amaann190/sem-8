@@ -12,10 +12,12 @@ import {
   workflowOutboxTable,
   usersTable,
 } from "@workspace/db/schema";
+import { CreateDeliveryTruthSnapshotBody } from "@workspace/api-zod";
 import { and, asc, desc, eq, inArray, isNull, lt, notInArray, sql, type AnyColumn } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requireAnyPermission, requirePermission } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
 import { isValidUUID } from "../lib/validation";
 import { accessibleClientIds, canViewAllClients, assertClientAccess } from "../lib/clientAccess";
 import { addDays, istDate, monthIST, startOfDayIST, todayIST } from "../lib/ist";
@@ -522,7 +524,7 @@ router.get("/snapshots", requireAnyPermission("reports.view", "content.view"), a
 }));
 
 // POST /api/delivery-truth/snapshots — Freeze an immutable monthly snapshot
-router.post("/snapshots", requirePermission("approvals.manage"), asyncHandler(async (req, res) => {
+router.post("/snapshots", requirePermission("approvals.manage"), validateBody(CreateDeliveryTruthSnapshotBody), asyncHandler(async (req, res) => {
   const { month, clientId } = req.body ?? {};
   const targetMonth = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))
     ? String(month)

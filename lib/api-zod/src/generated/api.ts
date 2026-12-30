@@ -344,7 +344,7 @@ export const SetRolePermissionsParams = zod.object({
 export const SetRolePermissionsBody = zod.object({
   "permissions": zod.array(zod.object({
   "permissionId": zod.string(),
-  "scope": zod.string().optional().describe('OWN, ASSIGNED, TEAM, DEPARTMENT, PROJECT or ORG (default ORG).')
+  "scope": zod.string().nullish().describe('OWN, ASSIGNED, TEAM, DEPARTMENT, PROJECT or ORG (default ORG).')
 }))
 }).describe('Replaces the whole permission set of the role.')
 
@@ -381,12 +381,12 @@ export const SetUserRolesParams = zod.object({
 })
 
 export const SetUserRolesBody = zod.object({
-  "roleIds": zod.array(zod.string()).optional(),
+  "roleIds": zod.array(zod.string()).nullish(),
   "overrides": zod.array(zod.object({
   "permissionId": zod.string(),
-  "scope": zod.string().optional(),
-  "effect": zod.string().optional().describe('ALLOW (default) or DENY.')
-})).optional()
+  "scope": zod.string().nullish(),
+  "effect": zod.string().nullish().describe('ALLOW (default) or DENY.')
+})).nullish()
 })
 
 export const SetUserRolesResponse = zod.object({
@@ -1337,7 +1337,9 @@ export const CreateProjectBody = zod.object({
   "assignmentActionAt": zod.string().nullish().describe('Date or ISO timestamp (plain string; the server validates it).'),
   "endDate": zod.string().nullish().describe('Alias of dueDate.'),
   "startedAt": zod.string().nullish().describe('Date or ISO timestamp (plain string; the server validates it).'),
-  "completedAt": zod.string().nullish().describe('Date or ISO timestamp (plain string; the server validates it).')
+  "completedAt": zod.string().nullish().describe('Date or ISO timestamp (plain string; the server validates it).'),
+  "completionPercentage": zod.number().nullish().describe('Whole number from 0 to 100.'),
+  "completionNotes": zod.string().nullish()
 })
 
 
@@ -1399,7 +1401,9 @@ export const UpdateProjectBody = zod.object({
   "assignmentActionAt": zod.string().nullish().describe('Date or ISO timestamp (plain string; the server validates it).'),
   "endDate": zod.string().nullish().describe('Alias of dueDate.'),
   "startedAt": zod.string().nullish().describe('Date or ISO timestamp (plain string; the server validates it).'),
-  "completedAt": zod.string().nullish().describe('Date or ISO timestamp (plain string; the server validates it).')
+  "completedAt": zod.string().nullish().describe('Date or ISO timestamp (plain string; the server validates it).'),
+  "completionPercentage": zod.number().nullish().describe('Whole number from 0 to 100.'),
+  "completionNotes": zod.string().nullish()
 })
 
 export const UpdateProjectResponse = zod.object({
@@ -4846,15 +4850,15 @@ export const GetSettingsResponse = zod.object({
  */
 export const UpdateSettingsBody = zod.object({
   "agencyName": zod.string().optional(),
-  "email": zod.string().optional(),
-  "phone": zod.string().optional(),
-  "address": zod.string().optional(),
-  "website": zod.string().optional(),
+  "email": zod.string().nullish(),
+  "phone": zod.string().nullish(),
+  "address": zod.string().nullish(),
+  "website": zod.string().nullish(),
   "primaryColor": zod.string().optional(),
   "currency": zod.string().optional(),
   "taxLabel": zod.string().optional(),
   "taxPercent": zod.number().optional(),
-  "logoUrl": zod.string().optional(),
+  "logoUrl": zod.string().nullish(),
   "workDayStart": zod.string().optional(),
   "workDayEnd": zod.string().optional(),
   "workingDays": zod.string().optional(),
@@ -5222,7 +5226,7 @@ export const EndBreakResponse = zod.object({
  * @summary Mark absentees for a day (managers)
  */
 export const ProcessAbsentBody = zod.object({
-  "date": zod.string().nullish().describe('YYYY-MM-DD; defaults to yesterday.')
+  "date": zod.string().nullish().describe('YYYY-MM-DD; defaults to today.')
 })
 
 export const ProcessAbsentResponse = zod.record(zod.string(), zod.unknown())
@@ -5462,7 +5466,7 @@ export const RequestAttendanceCorrectionBody = zod.object({
   "date": zod.string().describe('YYYY-MM-DD, today or earlier.'),
   "checkIn": zod.string().nullish().describe('HH:MM, India time.'),
   "checkOut": zod.string().nullish().describe('HH:MM, India time.'),
-  "checkOutNextDay": zod.boolean().optional().describe('The shift ended after midnight.'),
+  "checkOutNextDay": zod.boolean().nullish().describe('The shift ended after midnight.'),
   "status": zod.string().nullish().describe('PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.'),
   "reason": zod.string()
 })
@@ -5477,7 +5481,7 @@ export const CorrectAttendanceDayBody = zod.object({
   "date": zod.string().describe('YYYY-MM-DD, today or earlier.'),
   "checkIn": zod.string().nullish().describe('HH:MM, India time.'),
   "checkOut": zod.string().nullish().describe('HH:MM, India time.'),
-  "checkOutNextDay": zod.boolean().optional().describe('The shift ended after midnight.'),
+  "checkOutNextDay": zod.boolean().nullish().describe('The shift ended after midnight.'),
   "status": zod.string().nullish().describe('PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.'),
   "reason": zod.string()
 })
@@ -5492,7 +5496,7 @@ export const ApproveAttendanceCorrectionParams = zod.object({
 })
 
 export const ApproveAttendanceCorrectionBody = zod.object({
-  "note": zod.string().optional()
+  "note": zod.string().nullish()
 })
 
 export const ApproveAttendanceCorrectionResponse = zod.object({
@@ -5584,7 +5588,7 @@ export const RejectAttendanceCorrectionParams = zod.object({
 })
 
 export const RejectAttendanceCorrectionBody = zod.object({
-  "note": zod.string().optional()
+  "note": zod.string().nullish()
 })
 
 export const RejectAttendanceCorrectionResponse = zod.object({
@@ -5795,7 +5799,7 @@ export const CancelLeaveParams = zod.object({
 })
 
 export const CancelLeaveBody = zod.object({
-  "reason": zod.string().optional()
+  "reason": zod.string().nullish()
 })
 
 export const CancelLeaveResponse = zod.object({
@@ -5828,7 +5832,7 @@ export const CutLeaveShortParams = zod.object({
 
 export const CutLeaveShortBody = zod.object({
   "lastDay": zod.string().describe('YYYY-MM-DD'),
-  "reason": zod.string().optional()
+  "reason": zod.string().nullish()
 })
 
 export const CutLeaveShortResponse = zod.object({
@@ -6076,7 +6080,7 @@ export const UpdatePayDetailsParams = zod.object({
 })
 
 export const UpdatePayDetailsBody = zod.object({
-  "monthlySalary": zod.number().nullish().describe('Zero or more. Null clears it (stored as 0).'),
+  "monthlySalary": zod.union([zod.number().describe('Zero or more, as a number or as plain text such as \"42000.50\". Null clears it (stored as 0).'),zod.string().describe('Zero or more, as a number or as plain text such as \"42000.50\". Null clears it (stored as 0).')]).nullish(),
   "bankAccountNo": zod.string().nullish().describe('6 to 34 letters and digits, never the masked value.'),
   "bankIfsc": zod.string().nullish().describe('11-character IFSC.'),
   "panNumber": zod.string().nullish().describe('10-character PAN.')
@@ -6575,7 +6579,7 @@ export const DeleteNotificationResponse = zod.object({
 export const SendAnnouncementBody = zod.object({
   "title": zod.string(),
   "message": zod.string(),
-  "priority": zod.string().nullish().describe('LOW, MEDIUM or HIGH (default HIGH).'),
+  "priority": zod.string().nullish().describe('LOW, MEDIUM, HIGH or URGENT (default HIGH).'),
   "targetRole": zod.string().nullish()
 })
 
@@ -6628,6 +6632,26 @@ export const CreateApprovalBody = zod.object({
   "dueDate": zod.string().nullish(),
   "idempotencyKey": zod.string().nullish().describe('A repeat with the same key returns the first request (200).'),
   "metadata": zod.record(zod.string(), zod.unknown()).nullish()
+})
+
+export const CreateApprovalResponse = zod.object({
+  "id": zod.string(),
+  "entityType": zod.string(),
+  "entityId": zod.string(),
+  "title": zod.string(),
+  "requesterId": zod.string(),
+  "approverId": zod.string().nullish(),
+  "delegatedToId": zod.string().nullish(),
+  "status": zod.string().nullable().describe('PENDING, APPROVED, REJECTED or CHANGES_REQUESTED.'),
+  "decisionComment": zod.string().nullish(),
+  "decidedBy": zod.string().nullish(),
+  "decidedAt": zod.string().nullish().describe('ISO 8601 timestamp.'),
+  "dueDate": zod.string().nullish(),
+  "version": zod.number().optional(),
+  "idempotencyKey": zod.string().nullish(),
+  "metadata": zod.record(zod.string(), zod.unknown()).nullish(),
+  "createdAt": zod.string().optional(),
+  "updatedAt": zod.string().optional()
 })
 
 
@@ -6990,7 +7014,7 @@ export const HandoffContentPostBody = zod.object({
   "trendingAudioUrl": zod.string().optional(),
   "rawFootageUrl": zod.string().optional().describe('TO_PRODUCTION.'),
   "videographerNotes": zod.string().optional().describe('TO_PRODUCTION.'),
-  "editorId": zod.string().optional().describe('TO_PRODUCTION. Becomes the new owner.'),
+  "editorId": zod.string().nullish().describe('TO_PRODUCTION. Becomes the new owner. Null or empty keeps the editor already on the post.'),
   "approverId": zod.string().optional().describe('TO_IN_REVIEW. Becomes the new owner.'),
   "assetsLink": zod.string().optional().describe('TO_IN_REVIEW. With mediaFiles, adds a new asset version.'),
   "mediaFiles": zod.array(zod.string()).optional(),
@@ -7971,8 +7995,8 @@ export const SubmitPublicCalendarIdeaParams = zod.object({
 export const SubmitPublicCalendarIdeaBody = zod.object({
   "title": zod.string().describe('Up to 200 characters.'),
   "description": zod.string().optional().describe('Up to 2000 characters. Stored as caption and ideation.'),
-  "platform": zod.string().optional().describe('INSTAGRAM, FACEBOOK, LINKEDIN, X, TIKTOK, YOUTUBE, PINTEREST or TWITTER; anything else becomes INSTAGRAM.'),
-  "contentType": zod.string().optional().describe('POST, REEL, STORY, CAROUSEL, VIDEO or SHORTS; anything else becomes POST.'),
+  "platform": zod.unknown().optional().describe('INSTAGRAM, FACEBOOK, LINKEDIN, X, TIKTOK, YOUTUBE, PINTEREST or TWITTER; anything else, of any type, becomes INSTAGRAM.'),
+  "contentType": zod.unknown().optional().describe('POST, REEL, STORY, CAROUSEL, VIDEO or SHORTS; anything else, of any type, becomes POST.'),
   "category": zod.string().optional().describe('Up to 50 characters, stored as the post format (default CLIENT_IDEA).')
 })
 
@@ -7988,9 +8012,9 @@ export const PinPublicCalendarCommentParams = zod.object({
 
 export const PinPublicCalendarCommentBody = zod.object({
   "comment": zod.string().describe('Up to 2000 characters.'),
-  "timestampSec": zod.number().nullish(),
-  "frameCoordX": zod.number().nullish(),
-  "frameCoordY": zod.number().nullish(),
+  "timestampSec": zod.unknown().optional().describe('Position in the video in seconds. A number, or a number as text; anything else, of any type, is stored as null.'),
+  "frameCoordX": zod.unknown().optional().describe('Horizontal position on the frame. Read like timestampSec.'),
+  "frameCoordY": zod.unknown().optional().describe('Vertical position on the frame. Read like timestampSec.'),
   "authorName": zod.string().optional().describe('Up to 80 characters. Defaults to \"Client Reviewer\".')
 })
 
@@ -8141,8 +8165,8 @@ export const AcceptPublicProposalParams = zod.object({
 
 export const AcceptPublicProposalBody = zod.object({
   "signatureName": zod.string().describe('Full name typed as the signature (trimmed, up to 120 characters).'),
-  "selectedTierId": zod.string().optional().describe('Required when the proposal has pricing tiers (unless one was already saved on it). Must be one of its tier ids.'),
-  "selectedAddOnIds": zod.array(zod.string()).optional().describe('Ids of the optional add-ons to include; each must exist on the proposal. Defaults to none.')
+  "selectedTierId": zod.string().nullish().describe('Required when the proposal has pricing tiers (unless one was already saved on it). Must be one of its tier ids.'),
+  "selectedAddOnIds": zod.array(zod.unknown().describe('An add-on id. Anything else is refused as an unknown add-on.')).nullish().describe('Ids of the optional add-ons to include; each must exist on the proposal. Defaults to none.')
 })
 
 export const AcceptPublicProposalResponse = zod.object({
@@ -8644,18 +8668,18 @@ export const CreateShootBody = zod.object({
   "locationName": zod.string().nullish().describe('Defaults to Studio A.'),
   "googleMapsUrl": zod.string().nullish().describe('Must be an http(s) URL.'),
   "status": zod.string().optional().describe('PLANNED (default), CONFIRMED, COMPLETED or CANCELLED.'),
-  "crewAssignees": zod.array(zod.object({
-  "userId": zod.string().describe('ID of an existing user. (The server also accepts a bare user ID string instead of an object.)'),
+  "crewAssignees": zod.array(zod.union([zod.object({
+  "userId": zod.string().describe('ID of an existing user.'),
   "role": zod.string().optional().describe('Videographer, Director, Editor, Photographer, Assistant (default), Model \/ Creator or any text up to 60 characters.')
-})).optional().describe('At most 100 entries; blank entries are dropped.'),
+}),zod.string(),zod.null()])).optional().describe('At most 100 entries. A plain user ID is accepted in place of an object; blank and null entries are dropped.'),
   "equipmentList": zod.array(zod.string()).optional().describe('At most 200 entries.'),
-  "shotList": zod.array(zod.object({
+  "shotList": zod.array(zod.union([zod.object({
   "sceneNo": zod.number().optional(),
   "description": zod.string().optional(),
   "format": zod.string().optional(),
   "durationSec": zod.number().optional(),
   "isShot": zod.boolean().optional()
-})).optional().describe('At most 300 entries.'),
+}),zod.string()])).optional().describe('At most 300 entries. An entry that is plain text is accepted but not stored.'),
   "callSheetNotes": zod.string().nullish(),
   "allowCrewConflicts": zod.boolean().optional().describe('Book even when a crew member is already on another live shoot at that time (otherwise 409 CREW_CONFLICT).')
 })
@@ -8718,18 +8742,18 @@ export const UpdateShootBody = zod.object({
   "locationName": zod.string().nullish(),
   "googleMapsUrl": zod.string().nullish().describe('Must be an http(s) URL.'),
   "status": zod.string().optional().describe('PLANNED, CONFIRMED, COMPLETED or CANCELLED.'),
-  "crewAssignees": zod.array(zod.object({
-  "userId": zod.string().describe('ID of an existing user. (The server also accepts a bare user ID string instead of an object.)'),
+  "crewAssignees": zod.array(zod.union([zod.object({
+  "userId": zod.string().describe('ID of an existing user.'),
   "role": zod.string().optional().describe('Videographer, Director, Editor, Photographer, Assistant (default), Model \/ Creator or any text up to 60 characters.')
-})).optional().describe('Replaces the crew.'),
+}),zod.string(),zod.null()])).optional().describe('Replaces the crew. A plain user ID is accepted in place of an object; blank and null entries are dropped.'),
   "equipmentList": zod.array(zod.string()).optional(),
-  "shotList": zod.array(zod.object({
+  "shotList": zod.array(zod.union([zod.object({
   "sceneNo": zod.number().optional(),
   "description": zod.string().optional(),
   "format": zod.string().optional(),
   "durationSec": zod.number().optional(),
   "isShot": zod.boolean().optional()
-})).optional(),
+}),zod.string()])).optional().describe('Replaces the shot list. An entry that is plain text is accepted but not stored.'),
   "callSheetNotes": zod.string().nullish(),
   "allowCrewConflicts": zod.boolean().optional().describe('Skip the crew conflict check (otherwise 409 CREW_CONFLICT).')
 }).describe('Every field is optional; only the fields sent are changed.')
@@ -9029,16 +9053,16 @@ export const ReadinessCheckResponse = zod.object({
 
 
 /**
- * Public, because the login page and the shared client pages can crash too. Writes one warning to the server log, so the ERR- id a user quotes can be found; it stores nothing and never sends an alert. Rate limited per IP. Query strings and tokens are removed, long texts are cut, and an optional field of the wrong type is ignored. 400 INVALID_VALUE when errorId is missing or malformed.
+ * Public, because the login page and the shared client pages can crash too. Writes one warning to the server log, so the ERR- id a user quotes can be found; it stores nothing and never sends an alert. Rate limited per IP. Query strings and tokens are removed, long texts are cut, and an optional field of the wrong type is ignored. 400 VALIDATION_ERROR when errorId is missing or not text, 400 INVALID_VALUE when it is malformed.
  * @summary Report a crash of the web app
  */
 export const ReportClientErrorBody = zod.object({
   "errorId": zod.string().describe('The id shown on the crash screen, \"ERR-\" and 1 to 12 capital letters or digits.'),
-  "name": zod.string().optional().describe('Error name; cut to 100 characters.'),
-  "message": zod.string().optional().describe('Error message; cut to 500 characters.'),
-  "stack": zod.string().optional().describe('Stack trace; cut to 4000 characters.'),
-  "componentStack": zod.string().optional().describe('React component stack; cut to 4000 characters.'),
-  "path": zod.string().optional().describe('Path of the page, without the query string; cut to 300 characters. Ids and tokens in it are masked.')
+  "name": zod.unknown().optional().describe('Error name; cut to 100 characters. Ignored when it is not text.'),
+  "message": zod.unknown().optional().describe('Error message; cut to 500 characters. Ignored when it is not text.'),
+  "stack": zod.unknown().optional().describe('Stack trace; cut to 4000 characters. Ignored when it is not text.'),
+  "componentStack": zod.unknown().optional().describe('React component stack; cut to 4000 characters. Ignored when it is not text.'),
+  "path": zod.unknown().optional().describe('Path of the page, without the query string; cut to 300 characters. Ids and tokens in it are masked. Ignored when it is not text.')
 })
 
 
@@ -9125,6 +9149,7 @@ export const ListWorkReportsResponseItem = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9167,6 +9192,7 @@ export const CreateWorkReportBody = zod.object({
   "clientHandled": zod.string().optional(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9208,6 +9234,7 @@ export const GetWorkReportResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9295,6 +9322,7 @@ export const UpdateWorkReportBody = zod.object({
   "clientHandled": zod.string().optional(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9327,6 +9355,7 @@ export const UpdateWorkReportResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9391,6 +9420,7 @@ export const SubmitWorkReportResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9442,6 +9472,7 @@ export const MarkWorkReportUnderReviewResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9505,6 +9536,7 @@ export const RequestWorkReportChangesResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9556,6 +9588,7 @@ export const ApproveWorkReportResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9611,6 +9644,7 @@ export const RequestWorkReportReopenResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9667,6 +9701,7 @@ export const ReviewWorkReportReopenResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9718,6 +9753,7 @@ export const ArchiveWorkReportResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -9769,6 +9805,7 @@ export const RestoreWorkReportResponse = zod.object({
   "clientHandled": zod.string().nullish(),
   "projects": zod.array(zod.object({
   "id": zod.string().optional(),
+  "projectId": zod.string().nullish().describe('The project this line is about; the web app sends \"none\" when no project is chosen.'),
   "projectName": zod.string().optional(),
   "clientName": zod.string().optional(),
   "taskDescription": zod.string().optional(),
@@ -10087,14 +10124,14 @@ export const ListAllSubprojectsResponse = zod.array(ListAllSubprojectsResponseIt
  * @summary Export an invoice from the posted data as Excel
  */
 export const ExportInvoiceExcelBody = zod.object({
-  "number": zod.string().optional(),
-  "clientName": zod.string().optional(),
-  "invoiceDate": zod.string().optional(),
-  "dueDate": zod.string().optional(),
-  "currency": zod.string().optional(),
-  "notes": zod.string().optional(),
-  "termsAndConditions": zod.string().optional(),
-  "discount": zod.number().optional(),
+  "number": zod.string().nullish(),
+  "clientName": zod.string().nullish(),
+  "invoiceDate": zod.string().nullish(),
+  "dueDate": zod.string().nullish(),
+  "currency": zod.string().nullish(),
+  "notes": zod.string().nullish(),
+  "termsAndConditions": zod.string().nullish(),
+  "discount": zod.number().nullish(),
   "lineItems": zod.array(zod.object({
   "itemName": zod.string().nullish(),
   "description": zod.string().optional().describe('Required to issue a document.'),
@@ -10104,8 +10141,8 @@ export const ExportInvoiceExcelBody = zod.object({
   "taxPercent": zod.number().nullish().describe('0 to 100. 0 is kept as 0.'),
   "discount": zod.number().nullish(),
   "discountType": zod.string().nullish().describe('FIXED, AMOUNT or PERCENT.')
-}).describe('Totals are never accepted: the server computes them.')).optional()
-}).describe('An invoice-shaped object (the same keys as Invoice, including lineItems), rendered as posted without being saved. The server only checks that a JSON object was sent.')
+}).describe('Totals are never accepted: the server computes them.')).nullish()
+}).describe('An invoice-shaped object (the same keys as Invoice, including lineItems), rendered as posted without being saved. Every field may be left out or null, as in a saved invoice.')
 
 
 /**
@@ -10113,14 +10150,14 @@ export const ExportInvoiceExcelBody = zod.object({
  * @summary Export an invoice from the posted data as PDF
  */
 export const ExportInvoicePdfBody = zod.object({
-  "number": zod.string().optional(),
-  "clientName": zod.string().optional(),
-  "invoiceDate": zod.string().optional(),
-  "dueDate": zod.string().optional(),
-  "currency": zod.string().optional(),
-  "notes": zod.string().optional(),
-  "termsAndConditions": zod.string().optional(),
-  "discount": zod.number().optional(),
+  "number": zod.string().nullish(),
+  "clientName": zod.string().nullish(),
+  "invoiceDate": zod.string().nullish(),
+  "dueDate": zod.string().nullish(),
+  "currency": zod.string().nullish(),
+  "notes": zod.string().nullish(),
+  "termsAndConditions": zod.string().nullish(),
+  "discount": zod.number().nullish(),
   "lineItems": zod.array(zod.object({
   "itemName": zod.string().nullish(),
   "description": zod.string().optional().describe('Required to issue a document.'),
@@ -10130,8 +10167,8 @@ export const ExportInvoicePdfBody = zod.object({
   "taxPercent": zod.number().nullish().describe('0 to 100. 0 is kept as 0.'),
   "discount": zod.number().nullish(),
   "discountType": zod.string().nullish().describe('FIXED, AMOUNT or PERCENT.')
-}).describe('Totals are never accepted: the server computes them.')).optional()
-}).describe('An invoice-shaped object (the same keys as Invoice, including lineItems), rendered as posted without being saved. The server only checks that a JSON object was sent.')
+}).describe('Totals are never accepted: the server computes them.')).nullish()
+}).describe('An invoice-shaped object (the same keys as Invoice, including lineItems), rendered as posted without being saved. Every field may be left out or null, as in a saved invoice.')
 
 
 /**

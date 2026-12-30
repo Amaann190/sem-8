@@ -27,6 +27,19 @@ jobs:
       # npm ci also installs the optional @embedded-postgres/linux-x64 binary used by the tests.
       - run: npm ci
 
+      # The old files are deleted first, so a codegen that writes nothing cannot pass. A command that fails stops the step.
+      - name: Generated API code matches openapi.yaml
+        run: |
+          rm -rf lib/api-zod/src/generated lib/api-client-react/src/generated
+          npm run codegen
+          changed=$(git status --porcelain -- lib/api-zod/src lib/api-client-react/src)
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            git --no-pager diff --stat -- lib/api-zod/src lib/api-client-react/src
+            echo "::error::The generated code does not match lib/api-spec/openapi.yaml. Run \"npm run codegen\" and commit the result."
+            exit 1
+          fi
+
       - name: Typecheck (libs, web, api)
         run: npm run typecheck
 

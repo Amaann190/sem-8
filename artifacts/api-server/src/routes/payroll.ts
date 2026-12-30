@@ -37,7 +37,7 @@ import {
 import { parsePayDetailsInput, toPayDetails, writePayAudit, type PayDetails, type PayDetailsField } from "../lib/payDetails";
 import { isProtectedAccount } from "../lib/userGuards";
 import { validateBody } from "../middleware/validate";
-import { ReopenPayrollRunBody } from "@workspace/api-zod";
+import { ReopenPayrollRunBody, UpdatePayDetailsBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -412,7 +412,7 @@ router.get("/:userId/pay-details", requirePayrollManage, asyncHandler(async (req
 }));
 
 // PATCH /api/payroll/:userId/pay-details — set them (payroll manage; salary Super Admin only). Finalized months are snapshots and do not change.
-router.patch("/:userId/pay-details", requirePayrollManage, asyncHandler(async (req, res) => {
+router.patch("/:userId/pay-details", requirePayrollManage, validateBody(UpdatePayDetailsBody), asyncHandler(async (req, res) => {
   const userId = req.params.userId as string;
   if (!isValidUUID(userId)) throw createError("Invalid user ID format", 400);
   const actorId = (req as any).userId as string;

@@ -256,7 +256,7 @@ Each entry says what is limited, why it was left that way, and what to do about 
 
 ### Screens have few automated tests
 
-- **Limit:** The tests cover the API, the calculations, some components and a few whole pages, such as attendance, leaves, content and the client's calendar. The page tests run in a simulated browser with prepared server answers. No test clicks through the app in a real browser.
+- **Limit:** The tests cover the API, the calculations, some components and a few whole pages, such as attendance, leaves, content and the client's calendar. The page tests run in a simulated browser with prepared server answers. The tests in a real browser open every page in the menu, but they fill in and save only a few forms, such as those for a task, an invoice, a payment and a client's idea.
 - **Why:** Reason not recorded.
 - **What to do:** Check the main screens by hand before a release.
 

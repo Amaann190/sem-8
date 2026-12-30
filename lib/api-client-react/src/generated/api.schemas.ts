@@ -51,16 +51,16 @@ export interface HealthStatus {
 export interface ClientErrorInput {
   /** The id shown on the crash screen, "ERR-" and 1 to 12 capital letters or digits. */
   errorId: string;
-  /** Error name; cut to 100 characters. */
-  name?: string;
-  /** Error message; cut to 500 characters. */
-  message?: string;
-  /** Stack trace; cut to 4000 characters. */
-  stack?: string;
-  /** React component stack; cut to 4000 characters. */
-  componentStack?: string;
-  /** Path of the page, without the query string; cut to 300 characters. Ids and tokens in it are masked. */
-  path?: string;
+  /** Error name; cut to 100 characters. Ignored when it is not text. */
+  name?: unknown;
+  /** Error message; cut to 500 characters. Ignored when it is not text. */
+  message?: unknown;
+  /** Stack trace; cut to 4000 characters. Ignored when it is not text. */
+  stack?: unknown;
+  /** React component stack; cut to 4000 characters. Ignored when it is not text. */
+  componentStack?: unknown;
+  /** Path of the page, without the query string; cut to 300 characters. Ids and tokens in it are masked. Ignored when it is not text. */
+  path?: unknown;
 }
 
 export interface LoginInput {
@@ -311,8 +311,11 @@ export interface RoleInput {
 
 export type RolePermissionsInputPermissionsItem = {
   permissionId: string;
-  /** OWN, ASSIGNED, TEAM, DEPARTMENT, PROJECT or ORG (default ORG). */
-  scope?: string;
+  /**
+     * OWN, ASSIGNED, TEAM, DEPARTMENT, PROJECT or ORG (default ORG).
+     * @nullable
+     */
+  scope?: string | null;
 };
 
 /**
@@ -324,14 +327,20 @@ export interface RolePermissionsInput {
 
 export type UserRoleAssignmentOverridesItem = {
   permissionId: string;
-  scope?: string;
-  /** ALLOW (default) or DENY. */
-  effect?: string;
+  /** @nullable */
+  scope?: string | null;
+  /**
+     * ALLOW (default) or DENY.
+     * @nullable
+     */
+  effect?: string | null;
 };
 
 export interface UserRoleAssignment {
-  roleIds?: string[];
-  overrides?: UserRoleAssignmentOverridesItem[];
+  /** @nullable */
+  roleIds?: string[] | null;
+  /** @nullable */
+  overrides?: UserRoleAssignmentOverridesItem[] | null;
 }
 
 export type UserRoleAssignmentResponseOverridesItem = {
@@ -1063,6 +1072,13 @@ export interface ProjectInput {
      * @nullable
      */
   completedAt?: string | null;
+  /**
+     * Whole number from 0 to 100.
+     * @nullable
+     */
+  completionPercentage?: number | null;
+  /** @nullable */
+  completionNotes?: string | null;
 }
 
 export interface ProjectUpdate {
@@ -1124,6 +1140,13 @@ export interface ProjectUpdate {
      * @nullable
      */
   completedAt?: string | null;
+  /**
+     * Whole number from 0 to 100.
+     * @nullable
+     */
+  completionPercentage?: number | null;
+  /** @nullable */
+  completionNotes?: string | null;
 }
 
 export interface CompleteProjectInput {
@@ -3953,15 +3976,20 @@ export interface AgencySettings {
  */
 export interface AgencySettingsUpdate {
   agencyName?: string;
-  email?: string;
-  phone?: string;
-  address?: string;
-  website?: string;
+  /** @nullable */
+  email?: string | null;
+  /** @nullable */
+  phone?: string | null;
+  /** @nullable */
+  address?: string | null;
+  /** @nullable */
+  website?: string | null;
   primaryColor?: string;
   currency?: string;
   taxLabel?: string;
   taxPercent?: number;
-  logoUrl?: string;
+  /** @nullable */
+  logoUrl?: string | null;
   workDayStart?: string;
   workDayEnd?: string;
   workingDays?: string;
@@ -4195,7 +4223,7 @@ export interface TodayAttendance {
 
 export interface ProcessAbsentInput {
   /**
-     * YYYY-MM-DD; defaults to yesterday.
+     * YYYY-MM-DD; defaults to today.
      * @nullable
      */
   date?: string | null;
@@ -4316,8 +4344,11 @@ export interface AttendanceCorrectionInput {
      * @nullable
      */
   checkOut?: string | null;
-  /** The shift ended after midnight. */
-  checkOutNextDay?: boolean;
+  /**
+     * The shift ended after midnight.
+     * @nullable
+     */
+  checkOutNextDay?: boolean | null;
   /**
      * PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.
      * @nullable
@@ -4340,8 +4371,11 @@ export interface AttendanceDirectCorrectionInput {
      * @nullable
      */
   checkOut?: string | null;
-  /** The shift ended after midnight. */
-  checkOutNextDay?: boolean;
+  /**
+     * The shift ended after midnight.
+     * @nullable
+     */
+  checkOutNextDay?: boolean | null;
   /**
      * PRESENT, HALF_DAY or ABSENT. Without it the status follows from the check-in time.
      * @nullable
@@ -4351,7 +4385,8 @@ export interface AttendanceDirectCorrectionInput {
 }
 
 export interface AttendanceCorrectionDecisionInput {
-  note?: string;
+  /** @nullable */
+  note?: string | null;
 }
 
 export interface AttendanceDayValues {
@@ -4457,13 +4492,15 @@ export interface UnusedLeaveDays {
 }
 
 export interface LeaveCancelInput {
-  reason?: string;
+  /** @nullable */
+  reason?: string | null;
 }
 
 export interface LeaveCutShortInput {
   /** YYYY-MM-DD */
   lastDay: string;
-  reason?: string;
+  /** @nullable */
+  reason?: string | null;
 }
 
 export interface LeaveRequest {
@@ -4738,10 +4775,10 @@ export interface PayDetails {
 
 export interface PayDetailsInput {
   /**
-     * Zero or more. Null clears it (stored as 0).
+     * Zero or more, as a number or as plain text such as "42000.50". Null clears it (stored as 0).
      * @nullable
      */
-  monthlySalary?: number | null;
+  monthlySalary?: number | string | null;
   /**
      * 6 to 34 letters and digits, never the masked value.
      * @nullable
@@ -5162,7 +5199,7 @@ export interface AnnouncementInput {
   title: string;
   message: string;
   /**
-     * LOW, MEDIUM or HIGH (default HIGH).
+     * LOW, MEDIUM, HIGH or URGENT (default HIGH).
      * @nullable
      */
   priority?: string | null;
@@ -5462,8 +5499,11 @@ export interface ContentHandoffPayload {
   rawFootageUrl?: string;
   /** TO_PRODUCTION. */
   videographerNotes?: string;
-  /** TO_PRODUCTION. Becomes the new owner. */
-  editorId?: string;
+  /**
+     * TO_PRODUCTION. Becomes the new owner. Null or empty keeps the editor already on the post.
+     * @nullable
+     */
+  editorId?: string | null;
   /** TO_IN_REVIEW. Becomes the new owner. */
   approverId?: string;
   /** TO_IN_REVIEW. With mediaFiles, adds a new asset version. */
@@ -5807,10 +5847,10 @@ export interface PublicCalendarIdeaInput {
   title: string;
   /** Up to 2000 characters. Stored as caption and ideation. */
   description?: string;
-  /** INSTAGRAM, FACEBOOK, LINKEDIN, X, TIKTOK, YOUTUBE, PINTEREST or TWITTER; anything else becomes INSTAGRAM. */
-  platform?: string;
-  /** POST, REEL, STORY, CAROUSEL, VIDEO or SHORTS; anything else becomes POST. */
-  contentType?: string;
+  /** INSTAGRAM, FACEBOOK, LINKEDIN, X, TIKTOK, YOUTUBE, PINTEREST or TWITTER; anything else, of any type, becomes INSTAGRAM. */
+  platform?: unknown;
+  /** POST, REEL, STORY, CAROUSEL, VIDEO or SHORTS; anything else, of any type, becomes POST. */
+  contentType?: unknown;
   /** Up to 50 characters, stored as the post format (default CLIENT_IDEA). */
   category?: string;
 }
@@ -5818,12 +5858,12 @@ export interface PublicCalendarIdeaInput {
 export interface PublicCalendarPinCommentInput {
   /** Up to 2000 characters. */
   comment: string;
-  /** @nullable */
-  timestampSec?: number | null;
-  /** @nullable */
-  frameCoordX?: number | null;
-  /** @nullable */
-  frameCoordY?: number | null;
+  /** Position in the video in seconds. A number, or a number as text; anything else, of any type, is stored as null. */
+  timestampSec?: unknown;
+  /** Horizontal position on the frame. Read like timestampSec. */
+  frameCoordX?: unknown;
+  /** Vertical position on the frame. Read like timestampSec. */
+  frameCoordY?: unknown;
   /** Up to 80 characters. Defaults to "Client Reviewer". */
   authorName?: string;
 }
@@ -6009,10 +6049,16 @@ export interface PublicProposal {
 export interface PublicProposalAcceptInput {
   /** Full name typed as the signature (trimmed, up to 120 characters). */
   signatureName: string;
-  /** Required when the proposal has pricing tiers (unless one was already saved on it). Must be one of its tier ids. */
-  selectedTierId?: string;
-  /** Ids of the optional add-ons to include; each must exist on the proposal. Defaults to none. */
-  selectedAddOnIds?: string[];
+  /**
+     * Required when the proposal has pricing tiers (unless one was already saved on it). Must be one of its tier ids.
+     * @nullable
+     */
+  selectedTierId?: string | null;
+  /**
+     * Ids of the optional add-ons to include; each must exist on the proposal. Defaults to none.
+     * @nullable
+     */
+  selectedAddOnIds?: unknown[] | null;
 }
 
 export type PublicProposalAcceptResultProposal = {
@@ -6362,7 +6408,7 @@ export interface CreativeShootCrewMember {
 }
 
 export interface CreativeShootCrewInput {
-  /** ID of an existing user. (The server also accepts a bare user ID string instead of an object.) */
+  /** ID of an existing user. */
   userId: string;
   /** Videographer, Director, Editor, Photographer, Assistant (default), Model / Creator or any text up to 60 characters. */
   role?: string;
@@ -6481,12 +6527,12 @@ export interface CreativeShootInput {
   googleMapsUrl?: string | null;
   /** PLANNED (default), CONFIRMED, COMPLETED or CANCELLED. */
   status?: string;
-  /** At most 100 entries; blank entries are dropped. */
-  crewAssignees?: CreativeShootCrewInput[];
+  /** At most 100 entries. A plain user ID is accepted in place of an object; blank and null entries are dropped. */
+  crewAssignees?: (CreativeShootCrewInput | string | null)[];
   /** At most 200 entries. */
   equipmentList?: string[];
-  /** At most 300 entries. */
-  shotList?: CreativeShootShot[];
+  /** At most 300 entries. An entry that is plain text is accepted but not stored. */
+  shotList?: (CreativeShootShot | string)[];
   /** @nullable */
   callSheetNotes?: string | null;
   /** Book even when a crew member is already on another live shoot at that time (otherwise 409 CREW_CONFLICT). */
@@ -6518,10 +6564,11 @@ export interface CreativeShootUpdateInput {
   googleMapsUrl?: string | null;
   /** PLANNED, CONFIRMED, COMPLETED or CANCELLED. */
   status?: string;
-  /** Replaces the crew. */
-  crewAssignees?: CreativeShootCrewInput[];
+  /** Replaces the crew. A plain user ID is accepted in place of an object; blank and null entries are dropped. */
+  crewAssignees?: (CreativeShootCrewInput | string | null)[];
   equipmentList?: string[];
-  shotList?: CreativeShootShot[];
+  /** Replaces the shot list. An entry that is plain text is accepted but not stored. */
+  shotList?: (CreativeShootShot | string)[];
   /** @nullable */
   callSheetNotes?: string | null;
   /** Skip the crew conflict check (otherwise 409 CREW_CONFLICT). */
@@ -6667,6 +6714,11 @@ export interface DailyOpsCronResult {
  */
 export interface WorkReportProjectLine {
   id?: string;
+  /**
+     * The project this line is about; the web app sends "none" when no project is chosen.
+     * @nullable
+     */
+  projectId?: string | null;
   projectName?: string;
   clientName?: string;
   taskDescription?: string;
@@ -7096,18 +7148,27 @@ export interface LeadContactInput {
 }
 
 /**
- * An invoice-shaped object (the same keys as Invoice, including lineItems), rendered as posted without being saved. The server only checks that a JSON object was sent.
+ * An invoice-shaped object (the same keys as Invoice, including lineItems), rendered as posted without being saved. Every field may be left out or null, as in a saved invoice.
  */
 export interface InvoiceExportInput {
-  number?: string;
-  clientName?: string;
-  invoiceDate?: string;
-  dueDate?: string;
-  currency?: string;
-  notes?: string;
-  termsAndConditions?: string;
-  discount?: number;
-  lineItems?: LineItemInput[];
+  /** @nullable */
+  number?: string | null;
+  /** @nullable */
+  clientName?: string | null;
+  /** @nullable */
+  invoiceDate?: string | null;
+  /** @nullable */
+  dueDate?: string | null;
+  /** @nullable */
+  currency?: string | null;
+  /** @nullable */
+  notes?: string | null;
+  /** @nullable */
+  termsAndConditions?: string | null;
+  /** @nullable */
+  discount?: number | null;
+  /** @nullable */
+  lineItems?: LineItemInput[] | null;
 }
 
 export interface AiFillFormInput {

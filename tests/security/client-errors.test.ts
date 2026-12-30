@@ -146,17 +146,31 @@ describe("browser error reports", () => {
   });
 
   it.each([
-    ["no id", {}],
     ["an id in small letters", { errorId: "ERR-abc" }],
     ["a long id", { errorId: "ERR-ABCDEFGHIJKLM" }],
     ["an id with a second line", { errorId: "ERR-ABC\nfake log line" }],
-    ["an id that is not text", { errorId: ["ERR-ABC"] }],
-    ["a list as body", [{ errorId: "ERR-ABC" }]],
-    ["no body", undefined],
   ])("answers 400 in the standard shape for %s", async (_what, body) => {
     const res = await server.send(body);
     expect(res.status).toBe(400);
     expect(res.body.error).toEqual({ code: "INVALID_VALUE", message: "errorId must look like ERR-ABC123", field: "errorId" });
+    expect(server.entries()).toHaveLength(0);
+  });
+
+  // The body check answers these. Its details give the place and the type, never what was sent.
+  it.each([
+    ["no id", {}, "errorId", "expected string, received undefined"],
+    ["an id that is not text", { errorId: ["ERR-ABC"] }, "errorId", "expected string, received array"],
+    ["a list as body", [{ errorId: "ERR-ABC" }], undefined, "expected object, received array"],
+    ["no body", undefined, "errorId", "expected string, received undefined"],
+  ])("answers 400 in the standard shape for %s", async (_what, body, field, reason) => {
+    const res = await server.send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toEqual({
+      code: "VALIDATION_ERROR",
+      message: "errorId must look like ERR-ABC123",
+      ...(field ? { field } : {}),
+      details: [{ in: "body", path: field ?? "", message: `Invalid input: ${reason}`, code: "invalid_type" }],
+    });
     expect(server.entries()).toHaveLength(0);
   });
 

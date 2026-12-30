@@ -1,10 +1,17 @@
 // DB-free contract check for lib/api-spec/openapi.yaml: the spec must parse cleanly, resolve its own $refs and
-// describe only operations the Express server really registers. Run: npx vitest run --config vitest.unit.config.ts tests/unit/openapi-contract.test.ts
-import { describe, expect, it } from "vitest";
+// describe only operations the Express server really registers, and every route with a JSON body must check it with the
+// schema generated for it. Run: npx vitest run --config vitest.unit.config.ts tests/unit/openapi-contract.test.ts
+import { beforeAll, describe, expect, it } from "vitest";
+import express, { Router, type RequestHandler } from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { z } from "zod";
+import * as generatedSchemas from "@workspace/api-zod";
+import { tagGuard, type GuardMeta } from "../../artifacts/api-server/src/middleware/guardMeta";
+import { validateBody } from "../../artifacts/api-server/src/middleware/validate";
+import { collectRoutes, type WalkedRoute } from "../helpers/route-walker";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const SPEC_FILE = path.join(ROOT, "lib/api-spec/openapi.yaml");
@@ -70,12 +77,19 @@ function scanServerRoutes(): Set<string> {
   return found;
 }
 
+/** The text of the registration that starts at `start`: everything up to the next line that is not indented. */
+function registrationText(src: string, start: number): string {
+  const lines = src.slice(start).split("\n");
+  const end = lines.findIndex((line, i) => i > 0 && /^\S/.test(line));
+  return lines.slice(0, end === -1 ? undefined : end).join("\n");
+}
+
 /**
- * One `method path` per route registration, using only the FIRST path of an array registration (the rest are
+ * One `method path` per route registration, with its source text, using only the FIRST path of an array registration (the rest are
  * aliases, named in the operation descriptions), and including the routers mounted outside routes/index.ts:
  * the public router (/public), the cron trigger and the readiness probe.
  */
-function scanPrimaryRoutes(): Set<string> {
+function scanPrimaryRoutes(): Map<string, string> {
   const indexSrc = fs.readFileSync(path.join(ROUTES_DIR, "index.ts"), "utf8");
   const imports = new Map<string, string>();
   for (const m of indexSrc.matchAll(/import (\w+) from "(\.\/[\w-]+|\.\.\/modules\/[\w/]+)"/g)) imports.set(m[1], m[2]);
@@ -84,21 +98,21 @@ function scanPrimaryRoutes(): Set<string> {
     const spec = imports.get(m[2]);
     if (spec) mounts.push({ prefix: m[1] ?? "", file: path.resolve(ROUTES_DIR, spec + ".ts") });
   }
-  const found = new Set<string>();
+  const found = new Map<string, string>();
   for (const { prefix, file } of mounts) {
     const src = fs.readFileSync(file, "utf8");
     for (const m of src.matchAll(/\brouter\.(get|post|put|patch|delete)\(\s*(\[[^\]]*\]|"[^"]*"|`[^`]*`|'[^']*')/g)) {
       const first = firstArgPaths(m[2])[0];
-      if (first !== undefined) found.add(`${m[1]} ${toSpecPath(joinPath(prefix, first))}`);
+      if (first !== undefined) found.set(`${m[1]} ${toSpecPath(joinPath(prefix, first))}`, registrationText(src, m.index));
     }
   }
   // routes/index.ts: router.route("/daily-ops/cron").get(...).post(...)
   for (const m of indexSrc.matchAll(/router\.route\(\s*"([^"]+)"\s*\)([^;]*);/g)) {
-    for (const mm of m[2].matchAll(/\.(get|post|put|patch|delete)\(/g)) found.add(`${mm[1]} ${toSpecPath(m[1])}`);
+    for (const mm of m[2].matchAll(/\.(get|post|put|patch|delete)\(/g)) found.set(`${mm[1]} ${toSpecPath(m[1])}`, m[0]);
   }
-  found.add("get /readyz"); // answered in app.ts
+  found.set("get /readyz", ""); // answered in app.ts
   // the content router is mounted at /content-posts (primary, in the spec) and /content (alias)
-  return new Set([...found].map((r) => r.replace(" /content/", " /content-posts/").replace(/ \/content$/, " /content-posts")));
+  return new Map([...found].map(([r, text]) => [r.replace(" /content/", " /content-posts/").replace(/ \/content$/, " /content-posts"), text]));
 }
 
 function collectRefs(node: unknown, out: string[]): void {
@@ -153,7 +167,7 @@ describe("openapi.yaml contract", () => {
   });
 
   it("describes only operations the server registers (no phantom operations)", () => {
-    const server = new Set([...scanServerRoutes(), ...scanPrimaryRoutes()]);
+    const server = new Set([...scanServerRoutes(), ...scanPrimaryRoutes().keys()]);
     const phantoms = specOps
       .filter(({ method, path: p }) => !server.has(`${method} ${p}`))
       .map(({ method, path: p, op }) => `${method.toUpperCase()} /api${p} (${op.operationId})`);
@@ -164,7 +178,7 @@ describe("openapi.yaml contract", () => {
     const have = new Set(specOps.map(({ method, path: p }) => `${method} ${p}`));
     const server = scanPrimaryRoutes();
     expect(server.size).toBeGreaterThan(250);
-    const missing = [...server].filter((r) => !have.has(r)).sort();
+    const missing = [...server.keys()].filter((r) => !have.has(r)).sort();
     expect(missing, `Server routes missing from lib/api-spec/openapi.yaml:\n${missing.join("\n")}`).toEqual([]);
   });
 
@@ -245,6 +259,188 @@ describe("openapi.yaml contract", () => {
       }
     }
     expect(problems, problems.join("\n")).toEqual([]);
+  });
+
+  it("gives the entries of a list no type where no login is needed", () => {
+    // The check reports every wrong entry, so with typed entries anyone could hold up the server with one long list.
+    const typed: string[] = [];
+    const walk = (node: any, where: string): void => {
+      if (!node || typeof node !== "object") return;
+      if (typeof node.$ref === "string") return walk(resolvePointer(node.$ref), where);
+      for (const entry of [node.items, node.additionalProperties]) {
+        if (entry && typeof entry === "object" && Object.keys(entry).some((key) => key !== "description")) typed.push(where);
+      }
+      for (const [name, property] of Object.entries(node.properties ?? {})) walk(property, `${where}.${name}`);
+      for (const part of [...(node.allOf ?? []), ...(node.anyOf ?? []), ...(node.oneOf ?? [])]) walk(part, where);
+    };
+    for (const { op } of specOps) {
+      if (Array.isArray(op.security) && op.security.length === 0) walk(op.requestBody?.content?.["application/json"]?.schema, op.operationId);
+    }
+    expect(typed, `Remove the type of the entries in lib/api-spec/openapi.yaml: ${typed.join(", ")}`).toEqual([]);
+  });
+});
+
+// ───────── every JSON body is checked ─────────
+
+const guardName = (guard: GuardMeta) =>
+  guard.kind === "auth" ? "sign-in" : guard.kind === "permission" ? guard.anyOf.join(" or ") : guard.name;
+
+/**
+ * Every route whose body check is not the one the spec asks for, each as one readable text. The routes come from the
+ * route walker, so this looks at what really runs before the handler, in order, and not at the source text.
+ */
+function bodyCheckProblems(operations: Op[], routes: WalkedRoute[], schemas: Record<string, unknown>): string[] {
+  const operationIds = new Map<string, string>(operations
+    .filter(({ op }) => op.requestBody?.content?.["application/json"])
+    .map(({ method, path: p, op }) => [`${method.toUpperCase()} ${p.replace(/\{(\w+)\}/g, ":$1")}`, op.operationId]));
+  const schemaName = (schema: unknown) => Object.keys(schemas).find((name) => schemas[name] === schema) ?? "a schema of its own";
+
+  const problems = [...operationIds.keys()]
+    .filter((key) => !routes.some((route) => route.key === key))
+    .map((key) => `${key} has a JSON body in the spec, but the server has no such route.`);
+  for (const { key, guards } of routes) {
+    const checks = guards.flatMap((guard, position) =>
+      guard.kind === "helper" && guard.name === "validateBody" ? [{ position, schema: guard.schema }] : []);
+    const operationId = operationIds.get(key);
+    if (!operationId) {
+      if (checks.length) {
+        problems.push(`${key} checks its body with ${schemaName(checks[0].schema)}, but the spec has no JSON body for it. Describe the body in lib/api-spec/openapi.yaml and run "npm run codegen", or remove validateBody.`);
+      }
+      continue;
+    }
+
+    const expected = `${operationId[0].toUpperCase()}${operationId.slice(1)}Body`;
+    const line = `validateBody(${expected}),`;
+    if (!schemas[expected]) {
+      problems.push(`${key}: @workspace/api-zod does not export ${expected}. Run "npm run codegen".`);
+    } else if (checks.length === 0) {
+      problems.push(`${key} does not check its body. Import ${expected} from "@workspace/api-zod" and write this after the access guards, before the handler:\n  ${line}`);
+    } else if (checks.length > 1) {
+      problems.push(`${key} checks its body ${checks.length} times, with ${checks.map((check) => schemaName(check.schema)).join(" and ")}. Keep only this one, after the access guards:\n  ${line}`);
+    } else {
+      const [check] = checks;
+      if (check.schema !== schemas[expected]) {
+        problems.push(`${key} checks its body with ${schemaName(check.schema)} instead of ${expected}. Write:\n  ${line}`);
+      }
+      const later = guards.slice(check.position).filter((guard) => guard.kind !== "helper");
+      if (later.length) {
+        problems.push(`${key} checks its body before an access guard (${later.map(guardName).join(", ")}), so someone without access gets 400 instead of 401 or 403. Move this line after it:\n  ${line}`);
+      }
+    }
+  }
+  return problems;
+}
+
+describe("every JSON body is checked with the schema of its own operation", () => {
+  let routes: WalkedRoute[];
+  beforeAll(async () => {
+    const { default: app } = await import("../../artifacts/api-server/src/app");
+    routes = collectRoutes(app).routes;
+  }, 180_000); // importing the whole app is slow on a busy machine
+
+  it("has one validateBody after the last access guard, and none on a route without a JSON body", () => {
+    const found = bodyCheckProblems(specOps, routes, generatedSchemas);
+    expect(found, `lib/api-spec/openapi.yaml and the body checks of the routes differ:\n${found.join("\n")}\n`).toEqual([]);
+  });
+
+  it("leaves out only the two file uploads", () => {
+    // multer reads these forms, after every validator would have run. Any other operation with a body must be JSON.
+    const notJson = specOps.filter(({ op }) => op.requestBody && !op.requestBody.content?.["application/json"]);
+    expect(notJson.map(({ op }) => op.operationId).sort()).toEqual(["uploadAttachment", "uploadFile"]);
+    expect(specOps.filter(({ op }) => op.requestBody).length).toBeGreaterThan(130);
+  });
+
+  it("only check-in reads a body that the spec does not describe", () => {
+    // Such a body is checked by nobody. Check-in is named in docs/api.md and in Record 21 of docs/decisions.md. The
+    // scan sees `req.body` in the route itself, not in a function that the route passes `req` to.
+    const described = new Set(specOps.filter(({ op }) => op.requestBody).map(({ method, path: p }) => `${method} ${p}`));
+    const undescribed = [...scanPrimaryRoutes()].filter(([route, text]) => /\breq\.body\b/.test(text) && !described.has(route)).map(([route]) => route);
+    expect(undescribed, `Describe the body of these routes in lib/api-spec/openapi.yaml, run "npm run codegen" and add validateBody:\n${undescribed.join("\n")}`)
+      .toEqual(["post /attendance/check-in"]);
+  });
+});
+
+describe("the rule for body checks itself, on made-up routes", () => {
+  const schemas = { CreateThingBody: z.object({ title: z.string() }), UpdateThingBody: z.object({ title: z.string() }) };
+  const operation = (method: string, p: string, operationId: string, type?: string): Op =>
+    ({ method, path: p, op: { operationId, ...(type && { requestBody: { content: { [type]: {} } } }) } });
+  const operations = [
+    operation("get", "/things", "listThings"),
+    operation("post", "/things", "createThing", "application/json"),
+    operation("patch", "/things/{id}", "updateThing", "application/json"),
+    operation("post", "/things/{id}/file", "uploadThing", "multipart/form-data"),
+  ];
+
+  const pass = (meta: GuardMeta) => tagGuard<RequestHandler>((_req, _res, next) => next(), meta);
+  const permission = pass({ kind: "permission", anyOf: ["clients.edit"] });
+  const root = pass({ kind: "check", name: "root" });
+  const limiter = pass({ kind: "helper", name: "rateLimit" });
+  const own = validateBody(schemas.CreateThingBody);
+  const answer: RequestHandler = (_req, res) => {
+    res.json({ ok: true });
+  };
+
+  /** The routes of a small API that is right, except for what is given here to run before the handler. */
+  function routesWith(before: { create?: RequestHandler[]; list?: RequestHandler[]; upload?: RequestHandler[] }): WalkedRoute[] {
+    const things = Router();
+    things.use(pass({ kind: "auth" }));
+    things.get("/", ...(before.list ?? []), answer);
+    things.post("/", ...(before.create ?? [permission, own]), answer);
+    things.patch("/:id", permission, validateBody(schemas.UpdateThingBody), answer);
+    things.post("/:id/file", ...(before.upload ?? [permission]), answer);
+    const api = Router();
+    api.use("/things", things);
+    const app = express();
+    app.use("/api", api);
+    return collectRoutes(app).routes;
+  }
+  const problemsWith = (before: Parameters<typeof routesWith>[0]) => bodyCheckProblems(operations, routesWith(before), schemas);
+
+  it("reports nothing when every route is right, with a helper before or after the check", () => {
+    expect(problemsWith({})).toEqual([]);
+    expect(problemsWith({ create: [permission, limiter, own] })).toEqual([]);
+    expect(problemsWith({ create: [permission, own, limiter] })).toEqual([]);
+  });
+
+  it("reports a missing check and prints the line to write", () => {
+    expect(problemsWith({ create: [permission] })).toEqual([
+      'POST /things does not check its body. Import CreateThingBody from "@workspace/api-zod" and write this after the access guards, before the handler:\n  validateBody(CreateThingBody),',
+    ]);
+  });
+
+  it.each<[string, RequestHandler[], string]>([
+    ["the schema of another operation, also when it looks the same", [permission, validateBody(schemas.UpdateThingBody)],
+      "POST /things checks its body with UpdateThingBody instead of CreateThingBody. Write:"],
+    ["a schema written by hand", [permission, validateBody(z.object({ title: z.string() }))],
+      "POST /things checks its body with a schema of its own instead of CreateThingBody. Write:"],
+    ["a check before the permission guard", [own, permission],
+      "POST /things checks its body before an access guard (clients.edit), so someone without access gets 400 instead of 401 or 403. Move this line after it:"],
+    ["a check between two access guards", [permission, own, root],
+      "POST /things checks its body before an access guard (root), so someone without access gets 400 instead of 401 or 403. Move this line after it:"],
+    ["two checks", [permission, own, validateBody(schemas.UpdateThingBody)],
+      "POST /things checks its body 2 times, with CreateThingBody and UpdateThingBody. Keep only this one, after the access guards:"],
+    ["the same check twice", [permission, own, own],
+      "POST /things checks its body 2 times, with CreateThingBody and CreateThingBody. Keep only this one, after the access guards:"],
+  ])("reports %s", (_what, create, message) => {
+    expect(problemsWith({ create })).toEqual([`${message}\n  validateBody(CreateThingBody),`]);
+  });
+
+  it.each([
+    ["without a body", "GET /things", { list: [own] }],
+    ["that takes a file", "POST /things/:id/file", { upload: [permission, own] }],
+  ])("reports a check on a route %s", (_what, key, before) => {
+    expect(problemsWith(before)).toEqual([
+      `${key} checks its body with CreateThingBody, but the spec has no JSON body for it. Describe the body in lib/api-spec/openapi.yaml and run "npm run codegen", or remove validateBody.`,
+    ]);
+  });
+
+  it("reports an operation without a route, and a schema that was not generated", () => {
+    expect(bodyCheckProblems([...operations, operation("put", "/things/{id}", "replaceThing", "application/json")], routesWith({}), schemas)).toEqual([
+      "PUT /things/:id has a JSON body in the spec, but the server has no such route.",
+    ]);
+    expect(bodyCheckProblems(operations, routesWith({}), { UpdateThingBody: schemas.UpdateThingBody })).toEqual([
+      'POST /things: @workspace/api-zod does not export CreateThingBody. Run "npm run codegen".',
+    ]);
   });
 });
 

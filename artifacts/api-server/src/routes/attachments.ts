@@ -11,6 +11,7 @@ import {
   proposalsTable,
   purchaseOrdersTable,
 } from "@workspace/db/schema";
+import { CreateAttachmentBody } from "@workspace/api-zod";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { logger } from "../lib/logger";
@@ -23,6 +24,7 @@ import {
   isManagerRole,
 } from "../middleware/auth";
 import { tagGuard } from "../middleware/guardMeta";
+import { validateBody } from "../middleware/validate";
 import { canEmployeeAccessTask } from "../middleware/taskAccess";
 import { safeHttpUrl } from "../lib/htmlSafety";
 import { upload, persistSmallUpload, discardUpload } from "./uploads";
@@ -264,7 +266,7 @@ async function createAttachment(
 }
 
 // POST /api/attachments
-router.post("/", requirePermission("attachments.upload"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("attachments.upload"), validateBody(CreateAttachmentBody), asyncHandler(async (req, res) => {
   const { entityType, entityId, filename, url } = req.body as {
     entityType: string;
     entityId: string;

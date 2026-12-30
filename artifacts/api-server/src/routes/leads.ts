@@ -28,6 +28,8 @@ import { logger } from "../lib/logger";
 import { parseOptInPage, setTotalCount, countWhere } from "../lib/pagination";
 import { addDays } from "../lib/ist";
 import { auditPortalLink, withoutPortalToken } from "./clients";
+import { validateBody } from "../middleware/validate";
+import { CreateLeadBody, UpdateLeadBody, ConvertLeadBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -102,7 +104,7 @@ router.get("/pipeline-summary", requirePermission("sales.view"), asyncHandler(as
   return res.json(summary);
 }));
 
-router.post("/", requirePermission("sales.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("sales.create"), validateBody(CreateLeadBody), asyncHandler(async (req, res) => {
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeLead(body, false);
   const requesterId = (req as any).userId;
@@ -113,7 +115,7 @@ router.post("/", requirePermission("sales.create"), asyncHandler(async (req, res
   return res.status(201).json(row);
 }));
 
-router.patch("/:id", requirePermission("sales.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("sales.edit"), validateBody(UpdateLeadBody), asyncHandler(async (req, res) => {
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeLead(body, true);
   const requesterId = (req as any).userId;
@@ -201,7 +203,7 @@ router.get("/scheduled-calls", requirePermission("sales.view"), asyncHandler(asy
 }));
 
 // POST /api/leads/:id/convert — 1-Click Convert Won Lead to Client + Project + SOP Tasks + Document
-router.post("/:id/convert", requirePermission("sales.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/convert", requirePermission("sales.edit"), validateBody(ConvertLeadBody), asyncHandler(async (req, res) => {
   const leadId = req.params.id as string;
   const requesterId = (req as any).userId;
 

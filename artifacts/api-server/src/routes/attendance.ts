@@ -20,7 +20,10 @@ import { notificationLogger } from "../lib/logger";
 import { todayIST, istDate, addDays } from "../lib/ist";
 import { validateBody } from "../middleware/validate";
 import { parseOptInPage, setTotalCount } from "../lib/pagination";
-import { ApproveOvertimeBody, RejectOvertimeBody } from "@workspace/api-zod";
+import {
+  ApproveAttendanceCorrectionBody, ApproveOvertimeBody, CorrectAttendanceDayBody, ProcessAbsentBody, RejectAttendanceCorrectionBody, RejectOvertimeBody,
+  RequestAttendanceCorrectionBody,
+} from "@workspace/api-zod";
 
 const router = Router();
 
@@ -323,7 +326,7 @@ export async function processAbsentForDate(date?: string) {
   return processAutomaticAbsentMarking(date);
 }
 
-router.post("/attendance/process-absent", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
+router.post("/attendance/process-absent", requirePermission("attendance.manage"), validateBody(ProcessAbsentBody, "date must be a YYYY-MM-DD string"), asyncHandler(async (req, res) => {
   if (!attendanceAccess(req).canViewAll) {
     throw createError("Forbidden: Only managers and admins can trigger absent processing", 403);
   }
@@ -812,7 +815,7 @@ router.get("/attendance/corrections", requirePermission("attendance.view"), asyn
 }));
 
 // POST /api/attendance/corrections { date, checkIn?, checkOut?, checkOutNextDay?, status?, reason }: ask for your own day
-router.post("/attendance/corrections", requirePermission("attendance.record"), asyncHandler(async (req, res) => {
+router.post("/attendance/corrections", requirePermission("attendance.record"), validateBody(RequestAttendanceCorrectionBody), asyncHandler(async (req, res) => {
   const userId = (req as any).userId as string;
   const ask = parseCorrection(req.body);
 
@@ -907,7 +910,7 @@ async function notifyCorrected(userId: string, actorId: string, correctionId: st
 }
 
 // POST /api/attendance/corrections/direct { userId, date, ..., reason }: a manager corrects someone else's day
-router.post("/attendance/corrections/direct", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
+router.post("/attendance/corrections/direct", requirePermission("attendance.manage"), validateBody(CorrectAttendanceDayBody), asyncHandler(async (req, res) => {
   const actorId = (req as any).userId as string;
   const userId = req.body?.userId;
   if (typeof userId !== "string" || !isValidUUID(userId)) throw createError("userId must be a valid ID", 400, undefined, "userId");
@@ -984,12 +987,12 @@ async function decideCorrection(req: any, res: any, decision: "APPROVED" | "REJE
 }
 
 // POST /api/attendance/corrections/:id/approve { note? }  (attendance.manage; never your own)
-router.post("/attendance/corrections/:id/approve", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
+router.post("/attendance/corrections/:id/approve", requirePermission("attendance.manage"), validateBody(ApproveAttendanceCorrectionBody), asyncHandler(async (req, res) => {
   return decideCorrection(req, res, "APPROVED");
 }));
 
 // POST /api/attendance/corrections/:id/reject { note? }  (attendance.manage; never your own)
-router.post("/attendance/corrections/:id/reject", requirePermission("attendance.manage"), asyncHandler(async (req, res) => {
+router.post("/attendance/corrections/:id/reject", requirePermission("attendance.manage"), validateBody(RejectAttendanceCorrectionBody), asyncHandler(async (req, res) => {
   return decideCorrection(req, res, "REJECTED");
 }));
 

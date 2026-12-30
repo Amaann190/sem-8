@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { proposalsTable, proposalItemsTable, clientsTable } from "@workspace/db/schema";
-import { eq, desc, and, isNull, inArray, sql } from "drizzle-orm";
+import { eq, desc, and, getTableColumns, isNull, inArray, sql } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { parseOptInPage, setTotalCount } from "../lib/pagination";
 import { createError } from "../middleware/errorHandler";
@@ -10,9 +10,14 @@ import { sanitizeAndValidate, validateLineItems, isValidUUID } from "../lib/vali
 import { requirePermission } from "../middleware/auth";
 import crypto from "crypto";
 import { round2, sumMoney } from "../lib/money";
+import { validateBody } from "../middleware/validate";
+import { CreateProposalBody, UpdateProposalBody } from "@workspace/api-zod";
 
-// Columns that the request body must never set: the share token and signature are server-controlled.
-const PROTECTED_PROPOSAL_FIELDS = ["shareToken", "signatureName", "signedAt", "deletedAt", "createdBy", "updatedBy"] as const;
+// Columns that the request body must never set: the share token is server-controlled, and only the client's signature
+// writes the name, the time and what the client chose.
+const PROTECTED_PROPOSAL_FIELDS = [
+  "shareToken", "signatureName", "signedAt", "selectedTierId", "selectedAddOnIds", "deletedAt", "createdBy", "updatedBy", "updatedAt",
+] as const;
 
 const router = Router();
 
@@ -173,7 +178,7 @@ router.get("/:id", requirePermission("proposals.view"), asyncHandler(async (req,
   });
 }));
 
-router.post("/", requirePermission("proposals.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("proposals.create"), validateBody(CreateProposalBody), asyncHandler(async (req, res) => {
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeProposal(body, false);
   // Random, unguessable link credential (the proposal id is never a credential).
@@ -183,7 +188,7 @@ router.post("/", requirePermission("proposals.create"), asyncHandler(async (req,
   return res.status(201).json(row);
 }));
 
-router.patch("/:id", requirePermission("proposals.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("proposals.edit"), validateBody(UpdateProposalBody), asyncHandler(async (req, res) => {
   if (!isValidUUID(req.params.id as string)) {
     throw createError("Invalid proposal ID format", 400);
   }
@@ -191,7 +196,10 @@ router.patch("/:id", requirePermission("proposals.edit"), asyncHandler(async (re
   const sanitized = sanitizeProposal(body, true);
   applyItemsValue(sanitized, req.body);
   await assertUnsigned(req.params.id as string);
-  const row = await syncParentUpdate(proposalSyncConfig, req.params.id as string, sanitized, req.body);
+  // Nothing left to change (only protected fields were sent): answer with the proposal as it is.
+  const row = Object.keys(getTableColumns(proposalsTable)).some((column) => sanitized[column] !== undefined)
+    ? await syncParentUpdate(proposalSyncConfig, req.params.id as string, sanitized, req.body)
+    : (await db.select().from(proposalsTable).where(eq(proposalsTable.id, req.params.id as string)))[0];
   if (!row) throw createError("Not found", 404);
   return res.json(row);
 }));

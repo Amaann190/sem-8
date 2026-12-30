@@ -45,6 +45,7 @@ Faster web iteration (hot reload): run the API (`PORT=8080 npm run dev`) and, in
 | `npm run test:coverage` | Full suite with a V8 coverage report in `coverage/` |
 | `npm run test:e2e` | Build, then run the browser tests (see [Browser tests](#browser-tests)) |
 | `npm run test:e2e:only` | Run the browser tests on the existing build in `dist/` |
+| `npm run codegen` | After editing `lib/api-spec/openapi.yaml`, write the zod schemas and the web client again (see [API contract](#api-contract)) |
 | `npm run db:dev` | Persistent local Postgres on port 55433 |
 | `npm run db:migrate` | Apply the SQL migrations in `lib/db/drizzle` to `DATABASE_URL` (fresh DB: baseline; existing DB: guarded converge). Runs automatically when the API starts |
 | `npm run db:demo` | Fill an empty local database with example data (see [Demo data](#demo-data)) |
@@ -53,9 +54,15 @@ Faster web iteration (hot reload): run the API (`PORT=8080 npm run dev`) and, in
 
 All pending migrations run in one transaction, and Postgres cannot use a new enum value in the transaction that adds it. Migration 0006 adds the leave status `CANCELLED`, so no later migration may write or compare that value. The same goes for any enum value a new migration adds.
 
+## API contract
+
+`lib/api-spec/openapi.yaml` describes every API route. The zod schemas in `lib/api-zod/src/generated` and the web client in `lib/api-client-react/src/generated` are written from it. To change the API, edit the YAML file, run `npm run codegen` and commit the file and the result together. Never edit a generated file by hand. After a merge conflict in one, merge the YAML file and run the command again.
+
+CI runs the same command and fails when the result differs from what is committed.
+
 ## Tests
 
-`npm test` starts its own embedded Postgres on `127.0.0.1:55432`, rebuilds the schema, seeds a test admin and runs everything. It refuses to run against any non-local database. It ignores `.env` files, so your development database is never touched. Details are in [`tests/README.md`](../tests/README.md). CI (`.github/workflows/ci.yml`) runs typecheck, lint, tests and build on every push and pull request.
+`npm test` starts its own embedded Postgres on `127.0.0.1:55432`, rebuilds the schema, seeds a test admin and runs everything. It refuses to run against any non-local database. It ignores `.env` files, so your development database is never touched. Details are in [`tests/README.md`](../tests/README.md). CI (`.github/workflows/ci.yml`) checks the generated API code, then runs typecheck, lint, tests and build on every push and pull request.
 
 ### Browser tests
 

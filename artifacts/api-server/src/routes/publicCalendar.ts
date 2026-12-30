@@ -1,6 +1,14 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import {
+  AcceptPublicProposalBody,
+  ApprovePublicCalendarPostBody,
+  PinPublicCalendarCommentBody,
+  RejectPublicCalendarPostBody,
+  RequestPublicCalendarChangesBody,
+  SubmitPublicCalendarIdeaBody,
+} from "@workspace/api-zod";
+import {
   clientCalendarSharesTable,
   contentPostsTable,
   clientsTable,
@@ -15,6 +23,7 @@ import {
 } from "@workspace/db/schema";
 import { eq, and, desc, asc, inArray, notInArray, isNull, sql } from "drizzle-orm";
 import { NotificationService } from "../services/notificationService";
+import { validateBody } from "../middleware/validate";
 import { logger, notificationLogger } from "../lib/logger";
 import { safeHttpUrl } from "../lib/htmlSafety";
 import { getCompanySettings } from "../lib/companySettings";
@@ -220,8 +229,11 @@ router.get(["/calendar/:shareToken", "/content/:shareToken", "/content-calendar/
   }
 });
 
+// Every POST below checks the body before the token is looked up, so a refused body gets the same answer whether the
+// link exists or not.
+
 // ─── Approve Post ──────────────────────────────────────────────
-router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/approve/:postId", "/content-calendar/:shareToken/approve/:postId"], async (req, res, next) => {
+router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/approve/:postId", "/content-calendar/:shareToken/approve/:postId"], validateBody(ApprovePublicCalendarPostBody, BAD_VERSION), async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
@@ -280,7 +292,7 @@ router.post(["/calendar/:shareToken/approve/:postId", "/content/:shareToken/appr
 });
 
 // ─── Reject Post ──────────────────────────────────────────────
-router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/reject/:postId", "/content-calendar/:shareToken/reject/:postId"], async (req, res, next) => {
+router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/reject/:postId", "/content-calendar/:shareToken/reject/:postId"], validateBody(RejectPublicCalendarPostBody), async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
@@ -354,7 +366,7 @@ router.post(["/calendar/:shareToken/reject/:postId", "/content/:shareToken/rejec
 });
 
 // ─── Request Changes ──────────────────────────────────────────
-router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareToken/request-changes/:postId", "/content-calendar/:shareToken/request-changes/:postId"], async (req, res, next) => {
+router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareToken/request-changes/:postId", "/content-calendar/:shareToken/request-changes/:postId"], validateBody(RequestPublicCalendarChangesBody), async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
@@ -463,7 +475,7 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
 });
 
 // ─── Submit Content Idea ─────────────────────────────────────
-router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/content-calendar/:shareToken/ideas"], async (req, res, next) => {
+router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/content-calendar/:shareToken/ideas"], validateBody(SubmitPublicCalendarIdeaBody), async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const queryToken = getQueryParam(req.query.token);
@@ -525,7 +537,7 @@ router.post(["/calendar/:shareToken/ideas", "/content/:shareToken/ideas", "/cont
 });
 
 // ─── Public Frame.io-Style Pin Comment on Video/Image ───────────
-router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:shareToken/posts/:postId/pin-comment", "/content-calendar/:shareToken/posts/:postId/pin-comment"], async (req, res, next) => {
+router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:shareToken/posts/:postId/pin-comment", "/content-calendar/:shareToken/posts/:postId/pin-comment"], validateBody(PinPublicCalendarCommentBody), async (req, res, next) => {
   try {
     const shareToken = getParam(req.params.shareToken);
     const postId = getParam(req.params.postId);
@@ -775,7 +787,7 @@ router.get(["/proposals/:token", "/proposal/:token"], async (req, res, next) => 
   }
 });
 
-router.post(["/proposals/:token/accept", "/proposals/:token/sign"], async (req, res, next) => {
+router.post(["/proposals/:token/accept", "/proposals/:token/sign"], validateBody(AcceptPublicProposalBody), async (req, res, next) => {
   try {
     const { signatureName, selectedTierId, selectedAddOnIds = [] } = req.body || {};
 

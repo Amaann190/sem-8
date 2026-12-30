@@ -6,8 +6,10 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID, isPastDate } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
+import { CreateSocialAccountBody, IgniteSocialPostsBody, UpdateSocialAccountBody } from "@workspace/api-zod";
 import { assertClientAccess, accessibleClientIds } from "../lib/clientAccess";
-import { safeHttpUrl } from "../lib/htmlSafety";
+import { safeHttpUrl, safeLinkOrUpload } from "../lib/htmlSafety";
 
 const router = Router();
 
@@ -74,7 +76,7 @@ router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res)
   return res.json(rows);
 }));
 
-router.post("/", requirePermission("clients.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("clients.create"), validateBody(CreateSocialAccountBody), asyncHandler(async (req, res) => {
   const sanitized = sanitizeSocialAccount(req.body, false);
   await assertClientAccess(req, sanitized.clientId);
   const [row] = await db
@@ -84,7 +86,7 @@ router.post("/", requirePermission("clients.create"), asyncHandler(async (req, r
   return res.status(201).json(row);
 }));
 
-router.patch("/:id", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("clients.edit"), validateBody(UpdateSocialAccountBody), asyncHandler(async (req, res) => {
   const sanitized = sanitizeSocialAccount(req.body, true);
   const accountId = req.params.id as string;
   if (!isValidUUID(accountId)) throw createError("Invalid social account ID format", 400);
@@ -111,7 +113,7 @@ router.delete("/:id", requirePermission("clients.delete"), asyncHandler(async (r
   return res.status(204).send();
 }));
 
-router.post("/ignite", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
+router.post("/ignite", requirePermission("clients.edit"), validateBody(IgniteSocialPostsBody), asyncHandler(async (req, res) => {
   const { clientId, caption, platforms, scheduledAt, title, assetsLink } = req.body as {
     clientId: string;
     caption: string;
@@ -129,8 +131,8 @@ router.post("/ignite", requirePermission("clients.edit"), asyncHandler(async (re
   await assertClientAccess(req, clientId);
   let safeAssetsLink: string | undefined;
   if (assetsLink) {
-    const url = safeHttpUrl(assetsLink);
-    if (!url) throw createError("assetsLink must be a valid http(s) URL", 400, undefined, "assetsLink");
+    const url = safeLinkOrUpload(assetsLink);
+    if (!url) throw createError("assetsLink must be a web link or an uploaded file", 400, undefined, "assetsLink");
     safeAssetsLink = url;
   }
   for (const plat of platforms) {

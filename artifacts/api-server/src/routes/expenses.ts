@@ -8,6 +8,8 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission, requireAnyPermission, hasPermission } from "../middleware/auth";
 import { round2, toMoney, todayIST } from "../lib/money";
+import { validateBody } from "../middleware/validate";
+import { ApproveExpenseBody, CreateExpenseBody, RejectExpenseBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -145,7 +147,7 @@ router.get("/mine", requireAnyPermission("invoices.view", "expenses.view"), asyn
 router.get("/", requireAnyPermission("invoices.view", "expenses.view"), asyncHandler(async (req, res) => listExpenses(req, res, false)));
 
 // Create expense
-router.post("/", requireAnyPermission("expenses.view", "invoices.view"), asyncHandler(async (req, res) => {
+router.post("/", requireAnyPermission("expenses.view", "invoices.view"), validateBody(CreateExpenseBody), asyncHandler(async (req, res) => {
   const currentUserId = (req as any).userId;
   const { id: _id, createdAt: _ts, ...body } = req.body;
   // Approval state is server-controlled; the submitter cannot pre-approve or file for someone else
@@ -212,7 +214,7 @@ router.post("/", requireAnyPermission("expenses.view", "invoices.view"), asyncHa
 }));
 
 // Approve expense
-router.patch("/:id/approve", requirePermission("expenses.manage"), asyncHandler(async (req, res) => {
+router.patch("/:id/approve", requirePermission("expenses.manage"), validateBody(ApproveExpenseBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
   const currentUserId = (req as any).userId;
@@ -239,7 +241,7 @@ router.patch("/:id/approve", requirePermission("expenses.manage"), asyncHandler(
 }));
 
 // Reject expense
-router.patch("/:id/reject", requirePermission("expenses.manage"), asyncHandler(async (req, res) => {
+router.patch("/:id/reject", requirePermission("expenses.manage"), validateBody(RejectExpenseBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid expense ID", 400);
 

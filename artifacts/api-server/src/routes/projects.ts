@@ -18,6 +18,18 @@ import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission, requireAnyPermission, canManageProjectWorkspace, isManagerRole } from "../middleware/auth";
 import { NotificationService } from "../services/notificationService";
 import { parseOptInPage, setTotalCount, selectListFields } from "../lib/pagination";
+import { validateBody } from "../middleware/validate";
+import {
+  CompleteProjectBody,
+  CreateMilestoneBody,
+  CreateProjectBody,
+  CreateProjectRequestBody,
+  CreateSubprojectBody,
+  UpdateMilestoneBody,
+  UpdateProjectBody,
+  UpdateProjectRequestStatusBody,
+  UpdateSubprojectBody,
+} from "@workspace/api-zod";
 
 const router = Router();
 
@@ -146,7 +158,7 @@ router.get("/", requirePermission("projects.view"), asyncHandler(async (req, res
   return res.json(selectListFields(req, rows));
 }));
 
-router.post("/", requirePermission("projects.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("projects.create"), validateBody(CreateProjectBody), asyncHandler(async (req, res) => {
   const systemRole = (req as any).userSystemRole;
   if (!canManageProjectWorkspace(systemRole, (req as any).userConfiguredModules)) {
     throw createError("Forbidden: Employees cannot create projects", 403);
@@ -154,6 +166,7 @@ router.post("/", requirePermission("projects.create"), asyncHandler(async (req, 
 
   const { id: _id, createdAt: _ts, ...body } = req.body;
   const sanitized = sanitizeProject(body, false);
+  delete sanitized.activityTimeline; // written by the server only
 
   if (sanitized.assignedTo && !sanitized.assignmentStatus) {
     sanitized.assignmentStatus = "PENDING";
@@ -285,7 +298,7 @@ router.get("/requests/all", requirePermission("projects.view"), asyncHandler(asy
 }));
 
 // Approve or Reject a project request (Admin or Super Admin only)
-router.patch("/requests/:requestId/status", requirePermission("projects.view"), asyncHandler(async (req, res) => {
+router.patch("/requests/:requestId/status", requirePermission("projects.view"), validateBody(UpdateProjectRequestStatusBody), asyncHandler(async (req, res) => {
   const { requestId } = req.params;
   const { status, adminNotes } = req.body || {};
   const systemRole = (req as any).userSystemRole;
@@ -354,8 +367,8 @@ router.get("/:id", requirePermission("projects.view"), asyncHandler(async (req, 
   return res.json(row);
 }));
 
-router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req, res) => {
-  const { id: _id, createdAt: _ts, ...body } = req.body;
+router.patch("/:id", requirePermission("projects.edit"), validateBody(UpdateProjectBody), asyncHandler(async (req, res) => {
+  const { id: _id, createdAt: _ts, ...body } = req.body ?? {};
   const sanitized = sanitizeProject(body, true);
 
   const [project] = await db.select().from(projectsTable).where(eq(projectsTable.id, req.params.id as string));
@@ -734,7 +747,7 @@ router.patch("/:id", requirePermission("projects.edit"), asyncHandler(async (req
   return res.json(row);
 }));
 
-router.post("/:id/complete", requirePermission("projects.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/complete", requirePermission("projects.edit"), validateBody(CompleteProjectBody), asyncHandler(async (req, res) => {
   const [project] = await db.select().from(projectsTable).where(eq(projectsTable.id, req.params.id as string));
   if (!project) throw createError("Not found", 404);
 
@@ -910,7 +923,7 @@ router.get("/:id/subprojects", requireAnyPermission("projects.view", "tasks.view
 }));
 
 // Create subproject inside a project
-router.post("/:id/subprojects", requirePermission("projects.create"), asyncHandler(async (req, res) => {
+router.post("/:id/subprojects", requirePermission("projects.create"), validateBody(CreateSubprojectBody), asyncHandler(async (req, res) => {
   const projectId = req.params.id as string;
   
   // Verify project exists
@@ -930,7 +943,7 @@ router.post("/:id/subprojects", requirePermission("projects.create"), asyncHandl
 }));
 
 // Update subproject
-router.patch("/:projectId/subprojects/:subprojectId", requirePermission("projects.edit"), asyncHandler(async (req, res) => {
+router.patch("/:projectId/subprojects/:subprojectId", requirePermission("projects.edit"), validateBody(UpdateSubprojectBody), asyncHandler(async (req, res) => {
   const { subprojectId, projectId } = req.params;
   const { id: _id, createdAt: _ts, projectId: _pid, ...body } = req.body || {};
   const sanitized = sanitizeSubproject(body, true);
@@ -1008,7 +1021,7 @@ router.get("/:id/milestones", requirePermission("projects.view"), asyncHandler(a
 }));
 
 // POST /api/projects/:id/milestones — create milestone
-router.post("/:id/milestones", requirePermission("projects.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/milestones", requirePermission("projects.edit"), validateBody(CreateMilestoneBody), asyncHandler(async (req, res) => {
   const project = await loadProjectOr404(req.params.id as string);
   assertCanEditProject(req, project);
   const { title, description, dueDate, orderIndex = 0 } = req.body || {};
@@ -1035,7 +1048,7 @@ router.post("/:id/milestones", requirePermission("projects.edit"), asyncHandler(
 }));
 
 // PATCH /api/projects/:projectId/milestones/:milestoneId — update milestone
-router.patch("/:projectId/milestones/:milestoneId", requirePermission("projects.edit"), asyncHandler(async (req, res) => {
+router.patch("/:projectId/milestones/:milestoneId", requirePermission("projects.edit"), validateBody(UpdateMilestoneBody), asyncHandler(async (req, res) => {
   const project = await loadProjectOr404(req.params.projectId as string);
   assertCanEditProject(req, project);
   const milestoneId = req.params.milestoneId as string;
@@ -1088,7 +1101,7 @@ router.delete("/:projectId/milestones/:milestoneId", requirePermission("projects
 // ==========================================
 
 // Submit project request (Employee or Admin)
-router.post("/:id/requests", requirePermission("projects.view"), asyncHandler(async (req, res) => {
+router.post("/:id/requests", requirePermission("projects.view"), validateBody(CreateProjectRequestBody), asyncHandler(async (req, res) => {
   const projectId = req.params.id as string;
   const requesterId = (req as any).userId;
 

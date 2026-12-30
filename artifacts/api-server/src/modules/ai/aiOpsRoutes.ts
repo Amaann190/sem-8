@@ -12,12 +12,22 @@ import {
   auditLogsTable,
   usersTable,
 } from "@workspace/db/schema";
+import {
+  AiOpsChatBody,
+  ApproveAiOpsBatchBody,
+  CreateAiOpsRuleBody,
+  RejectAiOpsBatchBody,
+  RollbackAiOpsBatchBody,
+  UpdateAiOpsRuleBody,
+  UpdateAiOpsSettingsBody,
+} from "@workspace/api-zod";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { logger } from "../../lib/logger";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { createError } from "../../middleware/errorHandler";
 import { isManagerRole } from "../../middleware/auth";
 import { tagGuard } from "../../middleware/guardMeta";
+import { validateBody } from "../../middleware/validate";
 import { checkOllamaHealth, getAiSettings } from "./aiProvider";
 import {
   approveAndExecuteBatch,
@@ -71,6 +81,7 @@ router.use(tagGuard((req, _res, next) => {
 
 router.patch(
   "/settings",
+  validateBody(UpdateAiOpsSettingsBody),
   asyncHandler(async (req: any, res) => {
     const {
       killSwitchEnabled,
@@ -124,6 +135,7 @@ router.patch(
 
 router.post(
   "/chat",
+  validateBody(AiOpsChatBody),
   asyncHandler(async (req: any, res) => {
     const { message, conversationId } = req.body || {};
     if (!message || String(message).trim().length === 0) {
@@ -192,6 +204,7 @@ router.get(
 
 router.post(
   "/batches/:id/approve",
+  validateBody(ApproveAiOpsBatchBody),
   asyncHandler(async (req: any, res) => {
     try {
       const result = await approveAndExecuteBatch({
@@ -213,6 +226,7 @@ router.post(
 
 router.post(
   "/batches/:id/reject",
+  validateBody(RejectAiOpsBatchBody),
   asyncHandler(async (req: any, res) => {
     const reason = String(req.body?.reason || "Rejected by manager");
     const batchId = String(req.params.id);
@@ -243,6 +257,7 @@ router.post(
 
 router.post(
   "/batches/:id/rollback",
+  validateBody(RollbackAiOpsBatchBody),
   asyncHandler(async (req: any, res) => {
     const reason = String(req.body?.reason || "Manager rollback");
     const result = await rollbackBatchExecution(String(req.params.id), req.userId, reason);
@@ -307,6 +322,7 @@ router.get(
 
 router.post(
   "/rules",
+  validateBody(CreateAiOpsRuleBody),
   asyncHandler(async (req: any, res) => {
     const { name, triggerEvent = "DEADLINE_RISK_48H", conditionText, actionText } = req.body || {};
     if (!name || !conditionText || !actionText) {
@@ -330,6 +346,7 @@ router.post(
 
 router.patch(
   "/rules/:id",
+  validateBody(UpdateAiOpsRuleBody),
   asyncHandler(async (req: any, res) => {
     const [updated] = await db
       .update(aiWorkflowRulesTable)

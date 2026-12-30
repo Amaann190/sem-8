@@ -45,7 +45,16 @@ import {
 import { buildAgeing, isReceivableOverdue, loadIssuedTaxInvoices } from "../lib/receivables";
 import { logger } from "../lib/logger";
 import { validateBody } from "../middleware/validate";
-import { CreateInvoiceBody, UpdateInvoiceBody, RecordInvoicePaymentBody } from "@workspace/api-zod";
+import {
+  CancelInvoiceBody,
+  CreateInvoiceBody,
+  ExportInvoiceExcelBody,
+  ExportInvoicePdfBody,
+  GenerateRetainerInvoicesBody,
+  RecordInvoicePaymentBody,
+  UpdateInvoiceBody,
+  UpdateInvoicePaymentDetailsBody,
+} from "@workspace/api-zod";
 
 const router = Router();
 
@@ -425,7 +434,7 @@ router.post("/", requirePermission("invoices.create"), validateBody(CreateInvoic
 }));
 
 // 1-Click Generate Monthly Retainer Invoices for all active clients (idempotent per client and month)
-router.post("/generate-retainers", requirePermission("invoices.create"), asyncHandler(async (req, res) => {
+router.post("/generate-retainers", requirePermission("invoices.create"), validateBody(GenerateRetainerInvoicesBody), asyncHandler(async (req, res) => {
   const requested = typeof req.body?.month === "string" ? req.body.month.trim() : "";
   if (requested && !/^\d{4}-(0[1-9]|1[0-2])$/.test(requested)) {
     throw createError("month must be in YYYY-MM format", 400, undefined, "month");
@@ -708,7 +717,7 @@ async function releaseBilledExpenses(tx: any, invoiceId: string) {
 }
 
 // Cancel an invoice (issued invoices are cancelled, never deleted). A reason is required.
-router.post("/:id/cancel", requirePermission("invoices.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/cancel", requirePermission("invoices.edit"), validateBody(CancelInvoiceBody, "A cancellation reason is required"), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid invoice ID format", 400);
   const reason = cleanText(req.body?.reason, 500);
@@ -884,7 +893,7 @@ router.delete("/:id/payments/:paymentId", requirePermission("invoices.delete"), 
 
 // Record payment and track delayed payment behaviour. PAID records a payment for the remaining balance so the
 // payments table stays the single source of paid amounts.
-router.patch("/:id/payment", requirePermission("invoices.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id/payment", requirePermission("invoices.edit"), validateBody(UpdateInvoicePaymentDetailsBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid invoice ID format", 400);
 
@@ -975,7 +984,7 @@ async function sendPdf(res: any, inv: any) {
 }
 
 // POST /api/invoices/export-excel
-router.post("/export-excel", requirePermission("invoices.view"), asyncHandler(async (req, res) => {
+router.post("/export-excel", requirePermission("invoices.view"), validateBody(ExportInvoiceExcelBody), asyncHandler(async (req, res) => {
   if (!req.body || typeof req.body !== "object") throw createError("Missing invoice data", 400);
   return sendExcel(res, req.body);
 }));
@@ -990,7 +999,7 @@ router.get("/:id/excel", requirePermission("invoices.view"), asyncHandler(async 
 }));
 
 // POST /api/invoices/export-pdf
-router.post("/export-pdf", requirePermission("invoices.view"), asyncHandler(async (req, res) => {
+router.post("/export-pdf", requirePermission("invoices.view"), validateBody(ExportInvoicePdfBody), asyncHandler(async (req, res) => {
   if (!req.body || typeof req.body !== "object") throw createError("Missing invoice data", 400);
   return sendPdf(res, req.body);
 }));

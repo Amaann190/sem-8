@@ -18,6 +18,27 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID, isPastDate } from "../lib/validation";
 import { requirePermission, requireAnyPermission } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
+import {
+  ApproveContentPostBody,
+  AutoAssignContentMonthBody,
+  BatchApproveContentPostsBody,
+  BatchUploadContentPostsBody,
+  ClientApproveContentPostBody,
+  CreateCalendarShareBody,
+  CreateContentPostBody,
+  CreateContentVersionBody,
+  CreateContentVersionCommentBody,
+  FinalUploadContentPostBody,
+  GenerateContentScriptBody,
+  HandoffContentPostBody,
+  InternalApproveContentPostBody,
+  PinContentCommentBody,
+  PublishContentPostBody,
+  RejectContentPostBody,
+  UpdateCalendarShareBody,
+  UpdateContentPostBody,
+} from "@workspace/api-zod";
 import { assertClientAccess, accessibleClientIds } from "../lib/clientAccess";
 import { escapeHtml, findUnsafeLinkField, sendSandboxedHtml } from "../lib/htmlSafety";
 import { parseOptInPage, selectListFields, setTotalCount } from "../lib/pagination";
@@ -363,7 +384,7 @@ router.get("/clients", requirePermission("content.view"), asyncHandler(async (_r
 }));
 
 // ─── POST /api/content ────────────────────────────────────────
-router.post("/", requirePermission("content.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("content.create"), validateBody(CreateContentPostBody), asyncHandler(async (req, res) => {
   const requesterSystemRole = (req as any).userSystemRole;
   const requesterRole = (req as any).userRole;
   const isDelegatedAdmin = Boolean((req as any).userIsDelegatedAdmin);
@@ -373,7 +394,7 @@ router.post("/", requirePermission("content.create"), asyncHandler(async (req, r
     throw createError("Forbidden: Only managers and administrators can create content posts", 403);
   }
 
-  const { id: _id, createdAt: _ts, ...body } = req.body;
+  const { id: _id, createdAt: _ts, ...body } = req.body ?? {};
   const sanitized = sanitizeContentPost(body, false);
   assertStartStatus(sanitized.status);
   for (const key of ["approvalStatus", "internalApprovalStatus"] as const) {
@@ -478,7 +499,7 @@ router.post("/", requirePermission("content.create"), asyncHandler(async (req, r
 }));
 
 // ─── POST /api/content/batch-upload (Fast-Track Upload) ───────
-router.post("/batch-upload", requirePermission("content.create"), asyncHandler(async (req, res) => {
+router.post("/batch-upload", requirePermission("content.create"), validateBody(BatchUploadContentPostsBody), asyncHandler(async (req, res) => {
   const { posts } = req.body || {};
   if (!Array.isArray(posts) || posts.length === 0) {
     throw createError("An array of posts is required for batch upload", 400);
@@ -549,7 +570,7 @@ router.post("/batch-upload", requirePermission("content.create"), asyncHandler(a
 }));
 
 // ─── POST /api/content/batch-approve ─────────────────────────
-router.post("/batch-approve", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.post("/batch-approve", requirePermission("content.edit"), validateBody(BatchApproveContentPostsBody), asyncHandler(async (req, res) => {
   const requesterSystemRole = (req as any).userSystemRole;
   const requesterRole = (req as any).userRole;
   const isDelegatedAdmin = Boolean((req as any).userIsDelegatedAdmin);
@@ -616,7 +637,7 @@ router.post("/batch-approve", requirePermission("content.edit"), asyncHandler(as
 }));
 
 // ─── POST /api/content/:id/handoff (Role & Stage Transitions) ─
-router.post("/:id/handoff", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/handoff", requirePermission("content.edit"), validateBody(HandoffContentPostBody), asyncHandler(async (req, res) => {
   const contentId = req.params.id as string;
   if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
   const { action, payload } = req.body || {};
@@ -805,7 +826,7 @@ function templateField(value: unknown, fallback: string): string {
   return trimmed || fallback;
 }
 
-router.post(["/ai-script-generate", "/script-template"], requirePermission("content.view"), asyncHandler(async (req, res) => {
+router.post(["/ai-script-generate", "/script-template"], requirePermission("content.view"), validateBody(GenerateContentScriptBody), asyncHandler(async (req, res) => {
   const { topic, clientName } = req.body || {};
 
   const cleanTopic = templateField(topic, "[your topic]");
@@ -1025,11 +1046,11 @@ router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(a
 }));
 
 // ─── PATCH /api/content/:id ───────────────────────────────────
-router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("content.edit"), validateBody(UpdateContentPostBody), asyncHandler(async (req, res) => {
   const contentId = req.params.id as string;
   if (!isValidUUID(contentId)) throw createError("Invalid content ID format", 400);
   // Comments are added and removed one at a time (see /comments routes); a saved form never replaces the list.
-  const { id: _id, createdAt: _ts, comments: _comments, version: openedVersion, ...body } = req.body;
+  const { id: _id, createdAt: _ts, comments: _comments, version: openedVersion, ...body } = req.body ?? {};
 
   // People are told once the change is stored.
   const notify: Array<() => Promise<unknown>> = [];
@@ -1346,7 +1367,7 @@ router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req,
 }));
 
 // ─── POST /api/content/:id/comments/pin ───────────────────────
-router.post("/:id/comments/pin", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/comments/pin", requirePermission("content.edit"), validateBody(PinContentCommentBody), asyncHandler(async (req, res) => {
   const contentId = req.params.id as string;
   const { comment, timestampSec, frameCoordX, frameCoordY, version } = req.body || {};
 
@@ -1433,7 +1454,7 @@ router.delete("/:id", requirePermission("content.delete"), asyncHandler(async (r
 }));
 
 // ─── Approval Routes (2-Step: Manager First, Then Client) ──────────────────────
-router.post("/:id/internal-approve", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/internal-approve", requirePermission("content.edit"), validateBody(InternalApproveContentPostBody), asyncHandler(async (req, res) => {
   assertMayDecide(req, "approval");
   const userId = (req as any).userId ?? null;
   const contentId = req.params.id as string;
@@ -1488,7 +1509,7 @@ function approveFully(contentId: string, actorId: string | null, action: string,
   });
 }
 
-router.post("/:id/client-approve", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/client-approve", requirePermission("content.edit"), validateBody(ClientApproveContentPostBody), asyncHandler(async (req, res) => {
   assertMayDecide(req, "approval");
   const row = await approveFully(req.params.id as string, (req as any).userId ?? null, "approved by the client", req.body?.version);
 
@@ -1546,12 +1567,12 @@ router.post("/check-upcoming-approvals", requirePermission("content.view"), asyn
   });
 }));
 
-router.post("/:id/approve", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/approve", requirePermission("content.edit"), validateBody(ApproveContentPostBody), asyncHandler(async (req, res) => {
   assertMayDecide(req, "approval");
   return res.json(await approveFully(req.params.id as string, (req as any).userId ?? null, "approved", req.body?.version));
 }));
 
-router.post("/:id/reject", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/reject", requirePermission("content.edit"), validateBody(RejectContentPostBody), asyncHandler(async (req, res) => {
   assertMayDecide(req, "rejection");
   const { note, version } = (req.body || {}) as { note?: string; version?: unknown };
   const contentId = req.params.id as string;
@@ -1580,7 +1601,7 @@ router.post("/:id/reject", requirePermission("content.edit"), asyncHandler(async
 }));
 
 // ─── Share Calendar Routes ────────────────────────────────────
-router.post("/shares", requirePermission("content.create"), asyncHandler(async (req, res) => {
+router.post("/shares", requirePermission("content.create"), validateBody(CreateCalendarShareBody), asyncHandler(async (req, res) => {
   const { clientId, label, expiresAt, rotate } = req.body;
   if (!clientId) throw createError("clientId is required", 400);
   if (!isValidUUID(clientId)) {
@@ -1707,9 +1728,9 @@ router.post("/shares/:id/regenerate", requirePermission("content.create"), async
   return res.json(updated);
 }));
 
-router.patch("/shares/:id", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.patch("/shares/:id", requirePermission("content.edit"), validateBody(UpdateCalendarShareBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
-  await loadShareForManagement(req, id);
+  const share = await loadShareForManagement(req, id);
   const { label, expiresAt, isRevoked } = req.body ?? {};
 
   const updateData: any = {};
@@ -1720,6 +1741,7 @@ router.patch("/shares/:id", requirePermission("content.edit"), asyncHandler(asyn
     updateData.expiresAt = expiry;
   }
   if (isRevoked !== undefined) updateData.isRevoked = String(isRevoked);
+  if (Object.keys(updateData).length === 0) return res.json(share);
 
   const [updated] = await db
     .update(clientCalendarSharesTable)
@@ -1775,7 +1797,7 @@ router.get("/:id/versions", requirePermission("content.view"), asyncHandler(asyn
   );
 }));
 
-router.post("/:id/versions", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/versions", requirePermission("content.edit"), validateBody(CreateContentVersionBody), asyncHandler(async (req, res) => {
   const postId = req.params.id as string;
   if (!isValidUUID(postId)) throw createError("Invalid content ID format", 400);
 
@@ -1837,7 +1859,7 @@ router.post("/:id/versions", requirePermission("content.edit"), asyncHandler(asy
   return res.status(201).json(result);
 }));
 
-router.post("/:id/versions/:versionId/comments", requirePermission("content.view"), asyncHandler(async (req, res) => {
+router.post("/:id/versions/:versionId/comments", requirePermission("content.view"), validateBody(CreateContentVersionCommentBody), asyncHandler(async (req, res) => {
   const postId = req.params.id as string;
   const versionId = req.params.versionId as string;
   if (!isValidUUID(postId) || !isValidUUID(versionId)) {
@@ -1845,6 +1867,8 @@ router.post("/:id/versions/:versionId/comments", requirePermission("content.view
   }
   const { comment, timestampSec, coordX, coordY } = req.body ?? {};
   if (!comment || !String(comment).trim()) throw createError("Comment text is required", 400);
+  // The time and the place are stored as whole numbers.
+  const whole = (value: unknown) => (typeof value === "number" ? Math.round(value) : null);
 
   const [created] = await db
     .insert(creativeFileCommentsTable)
@@ -1853,16 +1877,16 @@ router.post("/:id/versions/:versionId/comments", requirePermission("content.view
       versionId,
       userId: (req as any).userId,
       comment: String(comment).trim(),
-      timestampSec: typeof timestampSec === "number" ? timestampSec : null,
-      coordX: typeof coordX === "number" ? coordX : null,
-      coordY: typeof coordY === "number" ? coordY : null,
+      timestampSec: whole(timestampSec),
+      coordX: whole(coordX),
+      coordY: whole(coordY),
     })
     .returning();
 
   return res.status(201).json(created);
 }));
 
-router.post("/:id/final-upload", requireAnyPermission("content.edit", "publishing.publish", "publishing.manage"), asyncHandler(async (req, res) => {
+router.post("/:id/final-upload", requireAnyPermission("content.edit", "publishing.publish", "publishing.manage"), validateBody(FinalUploadContentPostBody), asyncHandler(async (req, res) => {
   const postId = req.params.id as string;
   if (!isValidUUID(postId)) throw createError("Invalid content ID format", 400);
 
@@ -1909,7 +1933,7 @@ router.post("/:id/final-upload", requireAnyPermission("content.edit", "publishin
   return res.json(updated);
 }));
 
-router.post("/:id/publish", requireAnyPermission("publishing.publish", "publishing.manage", "content.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/publish", requireAnyPermission("publishing.publish", "publishing.manage", "content.edit"), validateBody(PublishContentPostBody), asyncHandler(async (req, res) => {
   const postId = req.params.id as string;
   if (!isValidUUID(postId)) throw createError("Invalid content ID format", 400);
 
@@ -1989,7 +2013,7 @@ router.post("/:id/verify-publication", requireAnyPermission("publishing.manage",
   return res.json(updated);
 }));
 
-router.post("/auto-assign-month", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.post("/auto-assign-month", requirePermission("content.edit"), validateBody(AutoAssignContentMonthBody), asyncHandler(async (req, res) => {
   const actorId = (req as any).userId;
   const userRole = (req as any).userRole;
   const systemRole = (req as any).userSystemRole;

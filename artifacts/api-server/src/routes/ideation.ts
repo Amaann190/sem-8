@@ -2,6 +2,13 @@ import { Router } from "express";
 import { safeHttpUrl, safeLinkOrUpload } from "../lib/htmlSafety";
 import { db } from "@workspace/db";
 import {
+  AddIdeationIdeaReferenceBody,
+  CreateIdeationIdeaBody,
+  ReviewIdeationIdeaBody,
+  UpdateIdeationIdeaBody,
+  UpsertIdeationPlanBody,
+} from "@workspace/api-zod";
+import {
   monthlyContentPlansTable,
   contentIdeasTable,
   ideaReferencesTable,
@@ -15,6 +22,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { hasPermission, requirePermission } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { logger } from "../lib/logger";
@@ -125,7 +133,7 @@ router.get("/plans", requirePermission("ideation.view"), asyncHandler(async (req
   return res.json(plans.map((p) => ({ ...p, clientName: clientMap.get(p.clientId) ?? "Unknown Client" })));
 }));
 
-router.post("/plans", requirePermission("ideation.create"), asyncHandler(async (req, res) => {
+router.post("/plans", requirePermission("ideation.create"), validateBody(UpsertIdeationPlanBody), asyncHandler(async (req, res) => {
   const { clientId, month, targets, notes, status } = req.body ?? {};
   if (!clientId || !isValidUUID(String(clientId))) throw createError("Valid clientId is required", 400);
   if (!month || !/^\d{4}-\d{2}$/.test(String(month))) throw createError("month in YYYY-MM format is required", 400);
@@ -286,13 +294,19 @@ router.get("/ideas", requirePermission("ideation.view"), asyncHandler(async (req
   );
 }));
 
-/** Reference links are shown as clickable links, so only web addresses and our own uploads may be stored. */
-function assertReferenceLinks(ref: any) {
+/**
+ * A reference needs a link, a file or a note. Links are shown as clickable links, so only web addresses and our own
+ * uploads may be stored.
+ */
+function assertReference(ref: any) {
+  if (!ref?.url && !ref?.fileUrl && !ref?.notes) {
+    throw createError("At least a reference URL, uploaded file, or note is required", 400);
+  }
   if (ref?.url && !safeHttpUrl(ref.url)) throw createError("url must be a valid http(s) URL", 400);
   if (ref?.fileUrl && !safeLinkOrUpload(ref.fileUrl)) throw createError("fileUrl must be an uploaded file or http(s) URL", 400);
 }
 
-router.post("/ideas", requirePermission("ideation.create"), asyncHandler(async (req, res) => {
+router.post("/ideas", requirePermission("ideation.create"), validateBody(CreateIdeationIdeaBody), asyncHandler(async (req, res) => {
   const b = req.body ?? {};
   if (!b.clientId || !isValidUUID(String(b.clientId))) throw createError("Valid clientId is required", 400);
   const fields = await cleanIdeaFields(b, { partial: false });
@@ -309,7 +323,7 @@ router.post("/ideas", requirePermission("ideation.create"), asyncHandler(async (
     if (!plan) throw createError("Plan not found", 404, "NOT_FOUND", "planId");
     if (plan.clientId !== String(b.clientId)) throw createError("planId belongs to another client", 400, "INVALID_VALUE", "planId");
   }
-  if (Array.isArray(b.references)) b.references.forEach(assertReferenceLinks);
+  if (Array.isArray(b.references)) b.references.forEach(assertReference);
   const month = (fields.month as string | undefined) ?? monthIST();
 
   const actorId = (req as any).userId;
@@ -362,7 +376,7 @@ router.post("/ideas", requirePermission("ideation.create"), asyncHandler(async (
   return res.status(201).json(created);
 }));
 
-router.patch("/ideas/:id", requirePermission("ideation.edit"), asyncHandler(async (req, res) => {
+router.patch("/ideas/:id", requirePermission("ideation.edit"), validateBody(UpdateIdeationIdeaBody), asyncHandler(async (req, res) => {
   const ideaId = req.params.id as string;
   if (!isValidUUID(ideaId)) throw createError("Invalid idea ID format", 400);
 
@@ -398,16 +412,12 @@ router.patch("/ideas/:id", requirePermission("ideation.edit"), asyncHandler(asyn
 
 // ─── Reference Management ─────────────────────────────────────────────────────
 
-router.post("/ideas/:id/references", requirePermission("ideation.edit"), asyncHandler(async (req, res) => {
+router.post("/ideas/:id/references", requirePermission("ideation.edit"), validateBody(AddIdeationIdeaReferenceBody), asyncHandler(async (req, res) => {
   const ideaId = req.params.id as string;
   if (!isValidUUID(ideaId)) throw createError("Invalid idea ID format", 400);
 
   const { type, title, url, fileUrl, notes } = req.body ?? {};
-  if (!url && !fileUrl && !notes) {
-    throw createError("At least a reference URL, uploaded file, or note is required", 400);
-  }
-
-  assertReferenceLinks({ url, fileUrl });
+  assertReference({ url, fileUrl, notes });
 
   const [idea] = await db.select({ id: contentIdeasTable.id, status: contentIdeasTable.status }).from(contentIdeasTable).where(eq(contentIdeasTable.id, ideaId)).limit(1);
   if (!idea) throw createError("Idea not found", 404);
@@ -532,7 +542,7 @@ router.post("/ideas/:id/submit", requirePermission("ideation.create"), asyncHand
 
 // ─── Review / Approve / Reject / Request Changes / Reopen ─────────────────────
 
-router.post("/ideas/:id/review", requirePermission("ideation.approve"), asyncHandler(async (req, res) => {
+router.post("/ideas/:id/review", requirePermission("ideation.approve"), validateBody(ReviewIdeationIdeaBody), asyncHandler(async (req, res) => {
   const ideaId = req.params.id as string;
   if (!isValidUUID(ideaId)) throw createError("Invalid idea ID format", 400);
 

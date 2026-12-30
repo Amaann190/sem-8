@@ -7,6 +7,8 @@ import { createError } from "../middleware/errorHandler";
 import { sanitizeAndValidate, isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
 import { assertClientAccess } from "../lib/clientAccess";
+import { validateBody } from "../middleware/validate";
+import { CreateClientActivityBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -25,7 +27,7 @@ router.get("/clients/:clientId/activity", requirePermission("clients.view"), asy
   return res.json(rows);
 }));
 
-router.post("/clients/:clientId/activity", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
+router.post("/clients/:clientId/activity", requirePermission("clients.edit"), validateBody(CreateClientActivityBody), asyncHandler(async (req, res) => {
   const { clientId } = req.params as { clientId: string };
   if (!isValidUUID(clientId)) {
     throw createError("Invalid clientId format", 400);

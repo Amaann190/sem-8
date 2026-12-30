@@ -13,6 +13,8 @@ import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { requirePermission, isManagerRole, canManageTaskWorkspace } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
+import { ReassignWorkloadTaskBody } from "@workspace/api-zod";
 import { isValidUUID } from "../lib/validation";
 import { NotificationService } from "../services/notificationService";
 import { istDate, todayIST } from "../lib/ist";
@@ -135,7 +137,7 @@ router.get("/summary", requirePermission("tasks.view"), asyncHandler(async (req,
 }));
 
 // POST /api/workload/reassign — Reassign task with mandatory recorded reason
-router.post("/reassign", requirePermission("tasks.edit"), asyncHandler(async (req, res) => {
+router.post("/reassign", requirePermission("tasks.edit"), validateBody(ReassignWorkloadTaskBody), asyncHandler(async (req, res) => {
   if (!canManageWorkload(req)) {
     throw createError("Forbidden: Only managers can reassign tasks", 403);
   }

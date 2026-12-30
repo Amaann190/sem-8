@@ -7,6 +7,8 @@ import { asyncHandler } from "../lib/asyncHandler";
 import { createError } from "../middleware/errorHandler";
 import { isValidUUID } from "../lib/validation";
 import { requirePermission } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
+import { CreateShootBody, UpdateShootBody } from "@workspace/api-zod";
 import { NotificationService } from "../services/notificationService";
 import { escapeHtml, safeHttpUrl, sendSandboxedHtml } from "../lib/htmlSafety";
 import { logger } from "../lib/logger";
@@ -237,7 +239,7 @@ router.get("/:id", requirePermission("content.view"), asyncHandler(async (req, r
 }));
 
 // POST /api/shoots — schedule a new shoot
-router.post("/", requirePermission("content.create"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("content.create"), validateBody(CreateShootBody), asyncHandler(async (req, res) => {
   const {
     title,
     clientId,
@@ -317,7 +319,7 @@ router.post("/", requirePermission("content.create"), asyncHandler(async (req, r
 }));
 
 // PATCH /api/shoots/:id — update shoot & shot list
-router.patch("/:id", requirePermission("content.edit"), asyncHandler(async (req, res) => {
+router.patch("/:id", requirePermission("content.edit"), validateBody(UpdateShootBody), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
   if (!isValidUUID(id)) throw createError("Invalid shoot ID format", 400);
 

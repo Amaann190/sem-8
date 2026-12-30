@@ -27,7 +27,7 @@ import { monthIST, todayIST } from "../lib/ist";
 import { daysUntilDue, isInvoiceOverdue, readDueDate } from "../lib/receivables";
 import { parseOptInPage, setTotalCount, countWhere, selectListFields } from "../lib/pagination";
 import { validateBody } from "../middleware/validate";
-import { CreateClientBody, UpdateClientBody } from "@workspace/api-zod";
+import { CloseClientContractBody, CreateClientBody, ReviveClientBody, UpdateClientBody } from "@workspace/api-zod";
 
 // Columns a client create/update must never accept from the request body.
 // The portal link changes only through its own endpoints (audited), the contract dates only through close and revive.
@@ -378,7 +378,7 @@ router.delete("/:id/portal-token", requirePermission("clients.edit"), asyncHandl
 }));
 
 // Close or pause contract without deleting or dismissing the client
-router.post("/:id/close-contract", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/close-contract", requirePermission("clients.edit"), validateBody(CloseClientContractBody), asyncHandler(async (req, res) => {
   if (!canManageClientSection(req)) {
     throw createError("Forbidden: You cannot modify client contracts", 403);
   }
@@ -421,7 +421,7 @@ router.post("/:id/close-contract", requirePermission("clients.edit"), asyncHandl
 }));
 
 // Revive client back to ACTIVE
-router.post("/:id/revive", requirePermission("clients.edit"), asyncHandler(async (req, res) => {
+router.post("/:id/revive", requirePermission("clients.edit"), validateBody(ReviveClientBody), asyncHandler(async (req, res) => {
   if (!canManageClientSection(req)) {
     throw createError("Forbidden: You cannot revive client contracts", 403);
   }

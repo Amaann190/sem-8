@@ -25,5 +25,6 @@ export async function loadAccessibleLead(req: any, leadId: string) {
   return lead;
 }
 
-// Columns a client may never set on a lead.
-export const PROTECTED_LEAD_FIELDS = ["id", "createdBy", "updatedBy", "createdAt", "updatedAt", "deletedAt", "stageChangedAt"] as const;
+// Columns a client may never set on a lead. convertedClientId is written only by the conversion: clearing it would let a
+// lead be converted a second time.
+export const PROTECTED_LEAD_FIELDS = ["id", "createdBy", "updatedBy", "createdAt", "updatedAt", "deletedAt", "stageChangedAt", "convertedClientId"] as const;

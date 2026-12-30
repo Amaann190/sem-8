@@ -4,6 +4,32 @@
 
 The full API is described in [`lib/api-spec/openapi.yaml`](../lib/api-spec/openapi.yaml). This page explains behaviour that is easy to miss. The [data model](data-model.md) describes the tables behind the API, and [Known limitations](known-limitations.md) lists what it does not do.
 
+## Request bodies
+
+A JSON body is checked against `openapi.yaml` before the route uses it. If a required field is missing or a value has the wrong type, the API answers 400 `VALIDATION_ERROR`. `field` names the first wrong field and `details` lists the first 20 problems, each with `path`, `message` and `code`.
+
+- **Order.** Sign-in and permissions are checked before the body, so 401 and most 403 answers come first. Rules inside a route come after the body check: an unknown id (404), a conflict (409) or a record the caller may not touch (403).
+- **Exact types.** Send numbers as JSON numbers (`12`, not `"12"`) and yes/no values as `true` or `false`. A few fields also accept text, and the file says which. Send `null` only where the file allows it; otherwise leave the field out.
+- **Fields the file does not list.** The check neither refuses nor removes them. Some routes use such a field, for example `title` on a content post. The other routes ignore it.
+- **More checks in the route.** The route still checks what a value means, such as a date, an id or an allowed word. These answers often have another code, for example `BAD_REQUEST`, `INVALID_VALUE` or `REASON_REQUIRED`. Some content routes also answer `VALIDATION_ERROR` here, but without `details`.
+- **Two fields with fixed words.** The `status` for `PATCH /api/projects/requests/:requestId/status` and the `decision` for `POST /api/approvals/:id/decide` must be one of the words in the file, in capitals. The body check refuses anything else.
+- **Bodies that are not checked this way.** The two file uploads send a form, not JSON. `POST /api/attendance/check-in` reads an optional `workMode` and `locationNote`, which the file mentions only in the description of the route.
+
+Some fields are written only by the server. A body may hold them, but they are ignored. The most important ones:
+
+| Request | Ignored fields |
+| --- | --- |
+| Create or edit a task | `createdBy`, `updatedBy`, `updatedAt`, `deletedAt`, `deletedBy` |
+| Create a task, if the caller is not a manager and does not have both the Projects and the Tasks module | also `approvedBy`, `approvedAt`, `managerApprovedBy`, `managerApprovedAt`, `rejectionReason` |
+| Create a project | `activityTimeline` |
+| Create or edit a lead | `convertedClientId`, which only the conversion sets |
+| Create or edit a proposal | `selectedTierId` and `selectedAddOnIds`, which only the client's acceptance sets, and `updatedAt` |
+| `PATCH /api/settings` | `telegramUpdateOffset`, `updatedAt` |
+
+There is one exception: a person who edits their own pending task request gets 403 for any field other than those a request may change.
+
+`PUT /api/roles/:id/permissions` replaces the whole list and needs `permissions` in the body. To remove every permission of a role, send an empty list.
+
 ## List endpoints and paging
 
 The list endpoints for clients, projects, proposals, quotations, purchase orders, vendors, tasks, invoices and leads return everything by default. Send `limit` (1 to 200) and optionally `offset` (or 1-based `page`) to get one page; the total comes back in the `X-Total-Count` response header. Tasks also accept `projectId`, `subprojectId`, `assigneeId` and `clientId` filters, projects and proposals accept `clientId`, invoices accept `clientId` and `status`.

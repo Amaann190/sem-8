@@ -22,6 +22,8 @@ import {
   bumpUserTokenVersion,
   recordPermissionAudit,
 } from "../services/rbacService";
+import { validateBody } from "../middleware/validate";
+import { CreateRoleBody, SetRolePermissionsBody, SetUserRolesBody } from "@workspace/api-zod";
 
 const router = Router();
 
@@ -70,7 +72,7 @@ router.get("/", requirePermission("users.view"), asyncHandler(async (_req, res) 
   return res.json(roles);
 }));
 
-router.post("/", requirePermission("users.manage"), asyncHandler(async (req, res) => {
+router.post("/", requirePermission("users.manage"), validateBody(CreateRoleBody), asyncHandler(async (req, res) => {
   const rawName = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const name = rawName.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   if (name.length < 2) throw createError("Role name must contain at least two letters or numbers", 400);
@@ -130,7 +132,7 @@ router.get("/matrix", requirePermission("users.view"), asyncHandler(async (_req,
 }));
 
 // PUT /api/roles/:id/permissions — Replace role permissions & scopes atomically + revoke active sessions
-router.put("/:id/permissions", requirePermission("users.manage"), asyncHandler(async (req, res) => {
+router.put("/:id/permissions", requirePermission("users.manage"), validateBody(SetRolePermissionsBody), asyncHandler(async (req, res) => {
   const roleId = req.params.id as string;
   if (!isValidUUID(roleId)) throw createError("Invalid role ID format", 400);
 
@@ -197,7 +199,7 @@ router.get("/users/:userId", requirePermission("users.view"), asyncHandler(async
 }));
 
 // PUT /api/roles/users/:userId — Assign multi-roles & permission overrides (prevents self-escalation)
-router.put("/users/:userId", requirePermission("users.manage"), asyncHandler(async (req, res) => {
+router.put("/users/:userId", requirePermission("users.manage"), validateBody(SetUserRolesBody), asyncHandler(async (req, res) => {
   const targetUserId = req.params.userId as string;
   if (!isValidUUID(targetUserId)) throw createError("Invalid user ID format", 400);
 
