@@ -34,7 +34,7 @@ Agencies often run on a mix of spreadsheets, chat threads and separate billing t
 | **Finance** | GST invoices, quotations, purchase orders, expenses, vendors, a GST ledger, an overview of late payments, and Excel and PDF export |
 | **People** | Attendance with corrections, leave, holidays, overtime, payroll with payslips, work reports and performance reports |
 | **AI (optional)** | An AI command centre that runs on Ollama, OpenRouter or OpenAI, content calendar drafts, and daily reports on Telegram or WhatsApp |
-| **Access control** | Roles and per-module permissions, enforced by the API |
+| **Access control** | Roles and per-module permissions, enforced by the API. Nobody can give out access they don't have |
 
 ## Screenshots
 
@@ -82,6 +82,8 @@ npm run dev
 
 The first start builds the app and creates the tables, so it takes longer. Then open <http://localhost:3000> and sign in with the `DEFAULT_ADMIN_EMAIL` from `.env` and your password. The dashboard then lists the first steps, from your company details to the first quotation, until all of them are done.
 
+To look around with sample data instead, fill the empty database with `npm run db:demo` (see [Demo data](docs/development.md#demo-data)).
+
 ## Architecture
 
 ```mermaid
@@ -96,9 +98,9 @@ flowchart LR
 | Layer | Built with |
 | --- | --- |
 | Web | React 19, Vite 7, Tailwind CSS 4, Radix UI, TanStack Query |
-| API | Node.js 22, Express 5, Zod, JWT with refresh cookies |
+| API | Node.js 22, Express 5, OpenAPI, Zod, JWT with refresh cookies |
 | Data | PostgreSQL, Drizzle ORM, SQL migrations |
-| Quality | TypeScript, Vitest, Testing Library, Supertest, GitHub Actions |
+| Quality | TypeScript, ESLint, Vitest, Testing Library, Supertest, Playwright, GitHub Actions |
 
 The repository is an npm workspaces monorepo:
 
@@ -106,7 +108,7 @@ The repository is an npm workspaces monorepo:
 artifacts/agency-os     Web app
 artifacts/api-server    API server
 lib/                    Database schema, API contract, money and permission rules
-tests/                  Unit, frontend, integration, security and authorization tests
+tests/                  Unit, frontend, integration, security, authorization and browser tests
 docs/                   Guides
 ```
 
@@ -114,11 +116,11 @@ docs/                   Guides
 
 | Guide | Read it to |
 | --- | --- |
-| [Development](docs/development.md) | Set up hot reload, run scripts and tests, and find your way around the code |
+| [Development](docs/development.md) | Set up hot reload and demo data, run scripts and tests, change the API contract, and find your way around the code |
 | [Configuration](docs/configuration.md) | Look up the environment variables that matter |
-| [Deployment](docs/deployment.md) | Deploy with Render, Docker or Vercel, upgrade an existing database, and learn the one-server limit |
-| [API notes](docs/api.md) | Use paging, filters, exports and password resets |
-| [Security](docs/security.md) | See how sign-in and uploads are protected, and what to rotate before going live |
+| [Deployment](docs/deployment.md) | Deploy with Render, Docker or Vercel, upgrade an existing database, set up alerts and backups, and learn the one-server limit |
+| [API notes](docs/api.md) | Send request bodies the API accepts, and use paging, filters, exports and password resets |
+| [Security](docs/security.md) | See how sign-in and uploads are protected, who may call each API route, and what to rotate before going live |
 | [Data model](docs/data-model.md) | See the tables, how they connect, and the content approval and sign-in flows |
 | [Decision log](docs/decisions.md) | Learn why the project works the way it does, and look up ids cited in code comments |
 | [Known limitations](docs/known-limitations.md) | Check what the app does not do, and what to do about it |
@@ -130,10 +132,10 @@ docs/                   Guides
 3. Run the same checks as CI:
 
    ```bash
+   npm run codegen    # only after a change to lib/api-spec/openapi.yaml; commit the result too
    npm run typecheck
    npm run lint
    npm test
-   npx tsc --noEmit -p tests/e2e
    npm run test:e2e   # builds the app, then runs the browser tests (needs Edge or Chrome)
    ```
 
