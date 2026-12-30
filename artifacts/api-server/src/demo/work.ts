@@ -124,7 +124,6 @@ const TASKS: TaskSpec[] = [
 export async function seedTasks(ctx: Context): Promise<void> {
   const creator = ctx.as("pm");
   const root = ctx.as("root");
-  const reviewTasks: Array<{ id: string; title: string; assignee: string }> = [];
 
   for (const [title, projectKey, assignee, status, due, priority, note] of TASKS) {
     const startDay = due - ctx.random.int(4, 9);
@@ -135,11 +134,10 @@ export async function seedTasks(ctx: Context): Promise<void> {
       description: `${title}. ${note}`,
     });
     // Walk through the statuses the way people do, so the task history is complete.
-    const steps = { TODO: [], IN_PROGRESS: ["IN_PROGRESS"], BLOCKED: ["IN_PROGRESS", "BLOCKED"], IN_REVIEW: ["IN_PROGRESS", "IN_REVIEW"], COMPLETED: ["IN_PROGRESS", "IN_REVIEW", "COMPLETED"] }[status]!;
+    const steps: string[] = { TODO: [], IN_PROGRESS: ["IN_PROGRESS"], BLOCKED: ["IN_PROGRESS", "BLOCKED"], IN_REVIEW: ["IN_PROGRESS", "IN_REVIEW"], COMPLETED: ["IN_PROGRESS", "IN_REVIEW", "COMPLETED"] }[status]!;
     for (const step of steps) {
       await (step === "COMPLETED" ? root : ctx.as(assignee)).patch(`/tasks/${task.id}`, { status: step });
     }
-    if (status === "IN_REVIEW") reviewTasks.push({ id: task.id, title, assignee });
     await backdateTask(ctx, task.id, Math.min(startDay - 1, -1), status === "COMPLETED" ? due - ctx.random.int(-1, 2) : null);
   }
 
@@ -152,19 +150,15 @@ export async function seedTasks(ctx: Context): Promise<void> {
   }
   await root.post(`/tasks/${await byTitle("Launch day posting plan")}/dependencies`, { dependsOnTaskId: await byTitle("First cut of the launch film") });
 
-  // Employees ask for tasks of their own; these wait for a manager.
+  // Employees ask for tasks of their own. These wait for a manager, on the task board and in the Approval Centre.
   for (const [who, title, due] of [
     ["editor", "Build a reusable subtitle template", 5],
     ["designer", "Refresh the icon library", 8],
     ["strategist", "Research short-form trends for toys", 3],
   ] as const) {
-    await ctx.as(who).post("/tasks", { title, priority: "MEDIUM", dueDate: addDays(ctx.today, due), description: `${title} (my suggestion).` });
-  }
-
-  // Work waiting for review also goes to the Approval Centre.
-  for (const task of reviewTasks.slice(0, 4)) {
-    await ctx.as(task.assignee).post("/approvals", {
-      entityType: "TASK", entityId: task.id, title: `Review: ${task.title}`, approverId: ctx.id("manager"), dueDate: addDays(ctx.today, 2),
+    const task = await ctx.as(who).post("/tasks", { title, priority: "MEDIUM", dueDate: addDays(ctx.today, due), description: `${title} (my suggestion).` });
+    await ctx.as(who).post("/approvals", {
+      entityType: "TASK", entityId: task.id, title: `Task request: ${title}`, approverId: ctx.id("manager"), dueDate: addDays(ctx.today, 2),
     });
   }
 }

@@ -10,6 +10,7 @@ import {
   getTestDatabaseUrl,
   testDbEnv,
 } from "./test-env";
+import { detachFromLibrary, stopWindowsPostgres } from "../e2e/setup/stop-postgres";
 
 const WAIT_MS = Number(process.env.TEST_DB_WAIT_MS || 60 * 1000);
 
@@ -77,10 +78,10 @@ export default async function setup(): Promise<() => Promise<void>> {
   const u = new URL(url);
   const host = u.hostname.replace(/^\[|\]$/g, "");
   const port = Number(u.port || 5432);
+  const dataDir = path.join(os.tmpdir(), "agencyos-test-pg");
   let embedded: EmbeddedPostgres | undefined;
   const dbName = decodeURIComponent(u.pathname.replace(/^\//, "")) || "agencyos_test";
   if (!(await isListening(host, port))) {
-    const dataDir = path.join(os.tmpdir(), "agencyos-test-pg");
     fs.rmSync(dataDir, { recursive: true, force: true });
     embedded = new EmbeddedPostgres({
       databaseDir: dataDir,
@@ -93,6 +94,11 @@ export default async function setup(): Promise<() => Promise<void>> {
     await embedded.initialise();
     await embedded.start();
     await embedded.createDatabase(dbName);
+    if (process.platform === "win32") {
+      // Also when the run is ended early: a database that lives on keeps the port, and the next run cannot start.
+      detachFromLibrary(embedded);
+      process.once("exit", () => stopWindowsPostgres(dataDir));
+    }
   }
 
   await waitForPostgres(url);
@@ -123,6 +129,16 @@ export default async function setup(): Promise<() => Promise<void>> {
   await pool.end?.();
 
   return async () => {
-    if (embedded) await embedded.stop();
+    if (!embedded) return;
+    if (process.platform === "win32") {
+      stopWindowsPostgres(dataDir);
+      try {
+        fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch {
+        // Windows can hold a file for a moment longer. The next run deletes the folder before it starts.
+      }
+    } else {
+      await embedded.stop();
+    }
   };
 }

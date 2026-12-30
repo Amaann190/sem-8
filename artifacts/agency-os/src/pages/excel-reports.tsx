@@ -77,7 +77,7 @@ function downloadSingle(sheetDef: SheetDef) {
 }
 
 function downloadAll(sheets: SheetDef[]) {
-  void downloadWorkbook(sheets, `AgencyOS_Export_${format(new Date(), "yyyy-MM-dd")}.xlsx`);
+  void downloadWorkbook(sheets, `Agency_OS_Export_${format(new Date(), "yyyy-MM-dd")}.xlsx`);
 }
 
 function ExportCard({ sheet }: { sheet: SheetDef }) {

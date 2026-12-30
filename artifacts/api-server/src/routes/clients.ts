@@ -161,7 +161,7 @@ router.get("/", requirePermission("clients.view"), asyncHandler(async (req, res)
   if (!hasClientModuleAccess) {
     const sanitizedRows = rows.map(client => ({
       ...withoutPortalToken(req, client),
-      budgetRange: undefined,
+      budgetRange: undefined as string | undefined,
     }));
     return res.json(selectListFields(req, sanitizedRows));
   }

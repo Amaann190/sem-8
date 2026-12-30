@@ -109,7 +109,7 @@ export function ApprovalCard() {
         {activePost.approvalStatus === "APPROVED" ? (
           <p className="text-xs text-muted-foreground flex items-center gap-1">
             <CheckCircle2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span>Client confirmed. Post scheduled.</span>
+            <span>{activePost.status === "SCHEDULED" ? "Approved by the client. The post is scheduled." : "Approved by the client."}</span>
           </p>
         ) : !isManagerOrAdmin ? (
           <div className="p-2 rounded bg-muted text-xs text-muted-foreground font-medium flex items-center gap-1.5">

@@ -52,7 +52,6 @@ describe("Automated Daily Operations Reporting — Full Specification Suite", ()
       .values({
         name: "Test Employee DailyOps",
         email: `emp-daily-${Date.now()}@test.local`,
-        passwordHash: "hash",
         role: "EMPLOYEE",
         systemRole: "EMPLOYEE",
       })
@@ -75,7 +74,6 @@ describe("Automated Daily Operations Reporting — Full Specification Suite", ()
       .values({
         name: "Emp A Completer",
         email: `empa-${Date.now()}@test.local`,
-        passwordHash: "hash",
         role: "EMPLOYEE",
         systemRole: "EMPLOYEE",
       })
@@ -85,7 +83,6 @@ describe("Automated Daily Operations Reporting — Full Specification Suite", ()
       .values({
         name: "Emp B Idle",
         email: `empb-${Date.now()}@test.local`,
-        passwordHash: "hash",
         role: "EMPLOYEE",
         systemRole: "EMPLOYEE",
       })

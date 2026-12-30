@@ -59,7 +59,7 @@ export async function exportMonthlyIdeationExcel(params: {
   // ExcelJS is large: load it only when someone exports (Phase 6, 5.8-1).
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "AGENCY OS AgencyOS";
+  wb.creator = "Agency OS";
   wb.created = new Date();
 
   // Sheet 1: Summary

@@ -111,7 +111,7 @@ export function PublicCalendarDialogs({
 
               {/* Title & Date */}
               <div className="mt-4 space-y-1 min-w-0">
-                <h2 className="text-lg sm:text-2xl font-bold font-heading break-words max-w-full leading-tight">{viewPost.title || "Untitled Post"}</h2>
+                <DialogTitle className="text-lg sm:text-2xl font-bold break-words max-w-full leading-tight">{viewPost.title || "Untitled Post"}</DialogTitle>
                 {viewPost.scheduledAt && (
                   <p className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
                     <Clock className="h-3.5 w-3.5 shrink-0" />

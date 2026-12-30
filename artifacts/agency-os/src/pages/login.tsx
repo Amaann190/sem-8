@@ -24,6 +24,11 @@ export default function LoginPage() {
   const [, navigate] = useLocation();
   const [showPass, setShowPass] = useState(false);
 
+  // Without this the tab keeps the name of the last page after signing out.
+  useEffect(() => {
+    document.title = "Sign in | Agency OS";
+  }, []);
+
   useEffect(() => {
     if (user) navigate(homePath(user));
   }, [user, navigate]);

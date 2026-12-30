@@ -136,7 +136,7 @@ export async function processAutomaticAbsentMarking(targetDateStr?: string) {
     .map((u) => ({
       id: crypto.randomUUID(),
       userId: u.id,
-      checkInAt: null,
+      checkInAt: null as Date | null,
       status: leaveUserIds.has(u.id) ? "ON_LEAVE" : "ABSENT",
       date: targetDate,
     }));

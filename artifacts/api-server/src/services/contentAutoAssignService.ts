@@ -310,7 +310,7 @@ export async function autoAssignMonthContentPosts(params: {
         lockedById.set(id, post);
       }
     }
-    const targets = candidates.flatMap((p) => lockedById.get(p.id) ?? []);
+    const targets = candidates.flatMap((p): ContentPost | ContentPost[] => lockedById.get(p.id) ?? []);
     if (targets.length === 0) return { assignedCount: 0, skippedCount: 0, assignments: [] };
 
     // Due dates first, so the shoot window can be loaded with one query.

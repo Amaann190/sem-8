@@ -44,7 +44,7 @@ One file in this folder does run with `npm test`: `setup/stop-postgres.test.ts`.
 | `npm run test:e2e` | Builds the app, then runs the browser tests |
 | `npm run test:e2e:only` | Runs them on the build that is already in `dist/`. If you changed the app, build first |
 | `npm run test:e2e:only -- tests/e2e/tasks.spec.ts` | Runs one file. Add `-g "part of a title"` for one test |
-| `npx tsc --noEmit -p tests/e2e` | Type-checks them. `npm run typecheck` does not cover this folder |
+| `npx tsc --noEmit -p tests/e2e` | Type-checks only them. `npm run typecheck` covers them too |
 
 Do not build while a run is going on: the running app serves its files from `dist/`.
 

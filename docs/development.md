@@ -38,7 +38,7 @@ Faster web iteration (hot reload): run the API (`PORT=8080 npm run dev`) and, in
 | `npm run dev` | Build if `dist/` is missing, then serve API + web on port 3000 |
 | `npm start` | Serve the existing build (`npm run build` first) |
 | `npm run build` | Build libs, web app and API into `dist/` |
-| `npm run typecheck` | Type-check libs, web and API |
+| `npm run typecheck` | Type-check libs, web, API and tests. `npm run typecheck:tests` checks only the tests |
 | `npm run lint` | ESLint. Violations counted in `eslint-suppressions.json` pass, new ones fail. After fixing old ones run `npm run lint:prune`; never run `--suppress-all` again |
 | `npm test` | Full test suite against a throwaway local Postgres |
 | `npm run test:unit` | Only the tests that need no database |

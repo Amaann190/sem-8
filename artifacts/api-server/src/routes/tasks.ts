@@ -289,7 +289,13 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
     ((req as any).userConfiguredModules || []).includes("projects");
   const scopedRows = canViewProjects
     ? rows
-    : rows.map((row) => ({ ...row, projectId: null, projectName: null, subprojectId: null, subprojectName: null }));
+    : rows.map((row) => ({
+        ...row,
+        projectId: null as string | null,
+        projectName: null as string | null,
+        subprojectId: null as string | null,
+        subprojectName: null as string | null,
+      }));
   const visibleRows = scopedRows;
 
   // Batch query task attachments (uploaded graphics, designs, files)
@@ -326,7 +332,7 @@ router.get("/", requirePermission("tasks.view"), asyncHandler(async (req, res) =
     ...r,
     coAssigneeNames: (Array.isArray(r.coAssignees) ? (r.coAssignees as string[]) : [])
       .filter((id) => id !== r.assigneeId)
-      .flatMap((id) => coNames.get(id) ?? []),
+      .flatMap((id): string | string[] => coNames.get(id) ?? []),
     attachments: attMap[r.id] || [],
   }));
 

@@ -414,7 +414,7 @@ function SignedInRoutes() {
   if (!match) return <Suspense fallback={<FullScreenLoader label="Loading..." />}><NotFound /></Suspense>;
   const { entry, params } = match;
 
-  if (loading) return <FullScreenLoader label={entry.path.startsWith("/employee") ? "Loading Employee Portal..." : "Loading AgencyOS..."} />;
+  if (loading) return <FullScreenLoader label={entry.path.startsWith("/employee") ? "Loading Employee Portal..." : "Loading Agency OS..."} />;
   if (!user) {
     if (!signedOutOnPurpose) requestedPath = search ? `${location}?${search}` : location;
     return <Redirect to="/login" />;

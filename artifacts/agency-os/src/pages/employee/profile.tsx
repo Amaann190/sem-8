@@ -79,7 +79,7 @@ export default function EmployeeProfilePage() {
             <Shield className="h-4 w-4 text-primary" /> Employee Identity
           </CardTitle>
           <CardDescription className="text-xs">
-            Your registered credentials within AgencyOS
+            Your registered credentials within Agency OS
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

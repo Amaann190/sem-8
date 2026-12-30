@@ -48,10 +48,10 @@ export function overtimeClaim(minutes: number) {
   return {
     overtimeMin: minutes,
     overtimeStatus: minutes > 0 ? "PENDING" : null,
-    overtimeApprovedMin: null,
-    overtimeApprovedBy: null,
-    overtimeApprovedAt: null,
-    overtimeReviewNote: null,
+    overtimeApprovedMin: null as number | null,
+    overtimeApprovedBy: null as string | null,
+    overtimeApprovedAt: null as Date | null,
+    overtimeReviewNote: null as string | null,
   };
 }
 

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CompanyLogo } from "@/components/common/CompanyLogo";
 import { useRegister } from "@workspace/api-client-react";
 import { serverMessage } from "@/lib/server-error";
@@ -22,6 +22,10 @@ export default function RegisterPage() {
   const [, navigate] = useLocation();
   const [showPass, setShowPass] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+
+  useEffect(() => {
+    document.title = "Create an account | Agency OS";
+  }, []);
 
   const { register, handleSubmit, formState: { errors }, watch } = useForm<RegisterForm>({
     defaultValues: { name: "", email: "", password: "", confirmPassword: "" },

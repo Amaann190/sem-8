@@ -38,7 +38,7 @@ export function GuardedDialogRoot({
   const lastFocused = React.useRef<HTMLElement | null>(null)
   const returnTo = React.useRef<HTMLElement | null>(null)
   React.useEffect(() => {
-    if (!formOpen || asking) return
+    if (!formOpen || asking) return undefined
     const remember = (event: FocusEvent) => {
       if (event.target instanceof HTMLElement) lastFocused.current = event.target
     }

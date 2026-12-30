@@ -1,4 +1,4 @@
-# Render blueprint for AgencyOS: one Node web service serving the API and the built SPA.
+# Render blueprint for Agency OS: one Node web service serving the API and the built SPA.
 # Needs a paid plan (persistent disk). Set DATABASE_URL (Postgres connection string) in the dashboard.
 services:
   - type: web

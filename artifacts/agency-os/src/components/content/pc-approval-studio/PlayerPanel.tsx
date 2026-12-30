@@ -218,7 +218,7 @@ export function PlayerPanel() {
               <div className="h-6 w-6 rounded-full bg-primary/15 flex items-center justify-center text-xs font-bold text-primary">
                 {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "AO"}
               </div>
-              <span>{activePost.clientName || "AGENCYOS"}</span>
+              <span>{activePost.clientName || "Agency OS"}</span>
             </div>
             <Badge variant="outline" className="text-xs">
               Slide {activeSlide + 1} of {carouselSlides.length}
@@ -279,7 +279,7 @@ export function PlayerPanel() {
                 {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "AO"}
               </div>
               <div>
-                <span className="font-bold block leading-tight">{activePost.clientName || "AGENCYOS Client"}</span>
+                <span className="font-bold block leading-tight">{activePost.clientName || "Agency OS Client"}</span>
                 <span className="text-xs text-muted-foreground">Original audio • Organic Post</span>
               </div>
             </div>

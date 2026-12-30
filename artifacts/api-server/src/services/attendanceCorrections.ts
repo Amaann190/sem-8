@@ -95,8 +95,9 @@ function correctedDay(ask: CorrectionAsk, row: Attendance | undefined, { working
   if (ask.requestedStatus === "ABSENT") {
     if (leaveDay) throw createError("This day is inside an approved leave, so it cannot be marked absent", 409, "ON_APPROVED_LEAVE", "status");
     return {
-      status: "ABSENT", isLate: false, checkInAt: null, checkOutAt: null, breakStartAt: null, breakEndAt: null, breakDurationMin: 0,
-      breakStatus: "IDLE", overtimeCheckInAt: null, overtimeCheckOutAt: null, ...overtimeClaim(0),
+      status: "ABSENT", isLate: false, checkInAt: null as Date | null, checkOutAt: null as Date | null,
+      breakStartAt: null as Date | null, breakEndAt: null as Date | null, breakDurationMin: 0, breakStatus: "IDLE",
+      overtimeCheckInAt: null as Date | null, overtimeCheckOutAt: null as Date | null, ...overtimeClaim(0),
     };
   }
 

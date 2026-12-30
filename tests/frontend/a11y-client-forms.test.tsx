@@ -93,6 +93,16 @@ describe("Edit client dialog", () => {
     for (const [name, , message] of bad) expectError(screen.getByLabelText(name), message);
   });
 
+  it("says that the company name is missing", () => {
+    const onSave = vi.fn();
+    show(<EditClientDialog open onOpenChange={() => {}} client={client} saving={false} onSave={onSave} />);
+    const name = screen.getByLabelText("Company Name");
+    fireEvent.change(name, { target: { value: "  " } });
+    fireEvent.click(screen.getByText("Save Changes"));
+    expectError(name, "Company name is required");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("keeps the ids of its fields and marks the company name as required", () => {
     show(<EditClientDialog open onOpenChange={() => {}} client={client} saving={false} onSave={() => {}} />);
     const name = screen.getByLabelText("Company Name") as HTMLInputElement;

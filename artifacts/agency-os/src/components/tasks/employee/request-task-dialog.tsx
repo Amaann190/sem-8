@@ -39,7 +39,7 @@ interface Props {
 
 /** The employee's "Request Task" dialog. The task is requested for themselves and waits for approval. */
 export function RequestTaskDialog({ open, onOpenChange, canViewProjects, projects, userName, isPending, onSubmit }: Props) {
-  const { register, handleSubmit, control, reset, setValue, formState: { isDirty } } = useForm<RequestFormValues>({ defaultValues: BLANK });
+  const { register, handleSubmit, control, reset, setValue, formState: { isDirty, errors } } = useForm<RequestFormValues>({ defaultValues: BLANK });
   const watchProjectId = useWatch({ control, name: "projectId" });
   const { data: subprojects = [] } = useSubprojects(watchProjectId, open && canViewProjects);
 
@@ -63,8 +63,8 @@ export function RequestTaskDialog({ open, onOpenChange, canViewProjects, project
               if (fields.dueDate) setValue("dueDate", String(fields.dueDate), { shouldDirty: true });
             }}
           />
-          <Field label="Task Title">
-            <Input {...register("title", { required: "Required" })} placeholder="What task needs to be completed?" />
+          <Field label="Task Title" error={errors.title?.message} required>
+            <Input {...register("title", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })} placeholder="What task needs to be completed?" />
           </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Priority">

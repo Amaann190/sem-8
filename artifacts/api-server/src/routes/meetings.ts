@@ -682,7 +682,7 @@ router.put("/:id", requirePermission("meetings.edit"), validateBody(UpdateMeetin
       email: users.email,
     }).from(users).where(and(
       // Someone deactivated after being invited must not make the meeting uneditable.
-      or(eq(users.isActive, true), inArray(users.id, [...current.flatMap((a) => a.userId ?? []), organizerId])),
+      or(eq(users.isActive, true), inArray(users.id, [...current.flatMap((a): string | string[] => a.userId ?? []), organizerId])),
       inArray(users.id, finalIds),
     ));
     if (activeUsers.length !== finalIds.length) {

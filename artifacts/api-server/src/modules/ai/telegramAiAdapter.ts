@@ -27,7 +27,7 @@ async function tgCall(method: string, body: Record<string, any>) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return res.json().catch(() => null);
+  return res.json().catch((): null => null);
 }
 
 /**

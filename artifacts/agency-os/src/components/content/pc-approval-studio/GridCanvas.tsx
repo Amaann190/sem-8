@@ -26,7 +26,7 @@ export function GridCanvas({ displayedGridSlice }: Props) {
                 {activePost.clientName ? activePost.clientName.slice(0, 2).toUpperCase() : "AO"}
               </div>
               <div>
-                <h4 className="text-sm font-bold">{activePost.clientName || "AGENCYOS Client"}</h4>
+                <h4 className="text-sm font-bold">{activePost.clientName || "Agency OS Client"}</h4>
                 <p className="text-xs text-muted-foreground">High-Density Studio Review Grid</p>
               </div>
             </div>

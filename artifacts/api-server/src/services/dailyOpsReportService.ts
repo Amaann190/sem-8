@@ -656,7 +656,7 @@ export async function calculateDailyOpsData(opts: GenerateReportOptions = {}) {
       : `⚠️ Needs attention — ${totalLaggingCount} item(s) lagging or pending today.`;
 
   const consolidatedLines: string[] = [
-    `📋 AGENCYOS Daily Update — ${reportingDate}`,
+    `📋 Agency OS Daily Update — ${reportingDate}`,
     dayStatusLine,
     `• Finished today: ${agencyMetrics.completedToday} | Working on: ${agencyMetrics.inProgress}`,
     ``,

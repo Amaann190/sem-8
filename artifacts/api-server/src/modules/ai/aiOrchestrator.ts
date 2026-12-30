@@ -170,7 +170,7 @@ export async function processAiConversationMessage(input: OrchestratorInput) {
     fast: true,
     jsonMode: true,
     timeoutMs: process.env.NODE_ENV === "test" ? 2000 : 12000,
-    systemPrompt: `You are AGENCYOS AI COO. Extract JSON intent from English/Hindi/Hinglish agency messages.
+    systemPrompt: `You are Agency OS AI COO. Extract JSON intent from English/Hindi/Hinglish agency messages.
 Known clients: ${activeClients.map((c) => c.companyName).join(", ")}.
 Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY_DAILY_REPORT" | "QUERY_DELAYED" | "QUERY_AVAILABILITY" | "QUERY_REVENUE" | "GENERAL_ASSISTANT", "clientName": string|null, "reelsCount": number, "photosCount": number, "shootCompleted": boolean }`,
     userPrompt: input.message,
@@ -401,7 +401,7 @@ Return JSON: { "intent": "SHOOT_TO_PRODUCTION" | "APPROVE_LATEST_BATCH" | "QUERY
     }
   } else {
     replyText =
-      "I'm your AGENCYOS AI COO. You can ask me:\n" +
+      "I'm your Agency OS AI COO. You can ask me:\n" +
       "• \"Acme Dental shoot done, 6 reels and 15 photos, assign editing\"\n" +
       "• \"Approve all\" (to execute pending assignment batch)\n" +
       "• \"Who is free tomorrow?\" / \"What is delayed?\" / \"Send me today's report\"";

@@ -53,7 +53,7 @@ function readMonth(value: unknown): string {
 }
 
 function runToApi(run: typeof payrollRunsTable.$inferSelect | null, month: string) {
-  if (!run) return { month, status: "NONE", finalized: false, run: null };
+  if (!run) return { month, status: "NONE", finalized: false, run: null as null };
   return {
     month: run.month,
     status: run.status,

@@ -230,10 +230,10 @@ Each entry says what is limited, why it was left that way, and what to do about 
 
 ## Platform and code quality
 
-### The API code is not type-checked strictly
+### The API code is type-checked without null checks
 
-- **Limit:** The API server compiles with TypeScript's strict checks turned off, and two route files (`content.ts` and `workReports.ts`) are over 1,800 lines each.
-- **Why:** Turning the checks on needs a large clean-up across the API.
+- **Limit:** The API server compiles without TypeScript's null checks, so the compiler does not say where a missing value would break something. Two route files (`content.ts` and `workReports.ts`) are over 1,800 lines each.
+- **Why:** Turning them on needs a large clean-up across the API. Values without any type have been refused since the end of December 2026.
 - **What to do:** Developers should run the test suite after every change and not rely on the compiler alone.
 
 ### The web app mixes component styles

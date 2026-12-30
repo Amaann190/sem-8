@@ -118,6 +118,25 @@ describe("new task", () => {
   });
 });
 
+describe("a title that is missing", () => {
+  it.each([
+    ["new task", (onSubmit: () => void) => createDialog({ onSubmit }), "Title"],
+    ["request task", (onSubmit: () => void) => <RequestTaskDialog {...base} onSubmit={onSubmit} canViewProjects projects={projects} />, "Task Title"],
+  ] as const)("%s says so at the field, also for blanks", async (_name, ui, label) => {
+    const onSubmit = vi.fn();
+    const dialog = await show(ui(onSubmit));
+    const title = within(dialog).getByRole("textbox", { name: label });
+    for (const value of ["", "   "]) {
+      fireEvent.change(title, { target: { value } });
+      fireEvent.submit(dialog.querySelector("form")!);
+      await settle();
+      expect(title.getAttribute("aria-invalid")).toBe("true");
+      expect(within(dialog).getByRole("alert").textContent).toBe("Required");
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
 describe("edit task", () => {
   it("names the status select Status, and describes it with the approval note for people who cannot approve", async () => {
     const dialog = await show(editDialog(false));

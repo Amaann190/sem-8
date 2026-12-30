@@ -455,7 +455,7 @@ router.post(
     const result = await defaultTransportSender({
       channel: "TELEGRAM",
       destination: String(chatId).trim(),
-      text: "✅ AGENCYOS Daily Operations Reporting connected successfully via @AgencyBot.",
+      text: "✅ Agency OS Daily Operations Reporting connected successfully via @AgencyBot.",
       reportingDate: todayIST(),
     });
     if (!result.ok) {

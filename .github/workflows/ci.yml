@@ -40,7 +40,7 @@ jobs:
             exit 1
           fi
 
-      - name: Typecheck (libs, web, api)
+      - name: Typecheck (libs, web, api, tests)
         run: npm run typecheck
 
       # Violations that eslint-suppressions.json already counts do not fail this step, new ones do.

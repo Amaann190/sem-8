@@ -47,7 +47,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Each page sets its own browser-tab title (screen readers announce it on navigation).
   const label = pageLabel(location);
   useEffect(() => {
-    document.title = `${label} | AgencyOS`;
+    document.title = `${label} | Agency OS`;
   }, [label]);
 
   const [navOpen, setNavOpen] = useState(false);

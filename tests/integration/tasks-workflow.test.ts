@@ -34,7 +34,6 @@ describe("Tasks Workflow Integration Tests (/api/tasks)", () => {
         .values({
           name: "Test Workflow Employee",
           email: `test-emp-${Date.now()}@example.com`,
-          passwordHash: "dummyhash123",
           systemRole: "EMPLOYEE",
           role: "EMPLOYEE",
         })

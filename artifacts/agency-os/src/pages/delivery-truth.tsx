@@ -144,7 +144,7 @@ export default function DeliveryTruthPage() {
     // ExcelJS is large; load it only when someone exports.
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
-    wb.creator = "AGENCY OS AgencyOS";
+    wb.creator = "Agency OS";
     const s1 = wb.addWorksheet("Delivery Truth Summary");
     s1.columns = [{ header: "Metric", key: "k", width: 32 }, { header: "Count", key: "v", width: 16 }];
     Object.entries(report.kpis || {}).forEach(([k, v]) => s1.addRow({ k, v }));

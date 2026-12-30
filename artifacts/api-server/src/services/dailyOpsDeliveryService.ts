@@ -236,7 +236,7 @@ async function runDelivery(reportId: string, options: DeliveryOptions) {
   const empSectionText =
     Array.isArray(report.employeeReports) && report.employeeReports.length > 0
       ? [
-          `📋 AGENCYOS EMPLOYEE-WISE BREAKDOWN (${report.reportingDate})`,
+          `📋 Agency OS EMPLOYEE-WISE BREAKDOWN (${report.reportingDate})`,
           "",
           ...report.employeeReports.map((er: any) => er.reportText || ""),
         ].join("\n\n")

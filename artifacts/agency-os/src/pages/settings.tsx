@@ -287,7 +287,7 @@ export default function SettingsPage() {
                         <Input
                           {...register("website")}
                           disabled={!canUpdateSettings}
-                          placeholder="https://AGENCYOS.com"
+                          placeholder="https://youragency.com"
                           data-testid="agency-website-input"
                           className="h-10"
                         />
@@ -300,7 +300,7 @@ export default function SettingsPage() {
                           {...register("email")}
                           disabled={!canUpdateSettings}
                           type="email"
-                          placeholder="hello@AGENCYOS.com"
+                          placeholder="hello@youragency.com"
                           data-testid="agency-email-input"
                           className="h-10"
                         />

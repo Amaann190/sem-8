@@ -104,7 +104,7 @@ export function GridPhoneFrame({ displayedGridSlice, totalCount }: Props) {
 
           {/* Bio & Links */}
           <div className="text-xs space-y-0.5">
-            <p className="font-bold text-white text-xs">{activePost.clientName || "AGENCYOS Client"}</p>
+            <p className="font-bold text-white text-xs">{activePost.clientName || "Agency OS Client"}</p>
             <p className="text-xs text-neutral-400">Layout preview only: follower counts are placeholders</p>
             
             

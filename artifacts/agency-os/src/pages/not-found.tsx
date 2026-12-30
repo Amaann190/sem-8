@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 export default function NotFound() {
   useEffect(() => {
-    document.title = "Page not found | AgencyOS";
+    document.title = "Page not found | Agency OS";
   }, []);
   return (
     <div className="min-h-[60dvh] w-full flex items-center justify-center bg-background p-4">

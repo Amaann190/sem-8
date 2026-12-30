@@ -516,7 +516,7 @@ router.post("/generate-retainers", requirePermission("invoices.create"), validat
             clientEmail: client.email || null,
             placeOfSupply: client.state || null,
             ...totalsColumns(totals, { discount: 0, discountType: "FIXED" }),
-            notes: `Monthly Retainer billing for ${monthLabel}.\nDeliverable Quotas: Active in AgencyOS Client Workspace.`,
+            notes: `Monthly Retainer billing for ${monthLabel}.\nDeliverable Quotas: Active in Agency OS Client Workspace.`,
             createdBy: userId,
             updatedBy: userId,
           } as any)
@@ -707,7 +707,7 @@ router.patch("/:id", requirePermission("invoices.edit"), validateBody(UpdateInvo
   });
 
   await writeBackClient(result.clientId, fields, body);
-  const resultClient = await loadClient(result.clientId).catch(() => null);
+  const resultClient = await loadClient(result.clientId).catch((): null => null);
   return res.json({ ...result, warnings: await warningsFor(result as any, resultClient) });
 }));
 

@@ -286,7 +286,7 @@ router.post("/leaves/:id/approve", requirePermission("leave.approve"), asyncHand
       // missing, ABSENT and ON_LEAVE rows become ON_LEAVE.
       await executor
         .insert(attendanceTable)
-        .values(days.map((d) => ({ userId: existing.userId, date: d, status: "ON_LEAVE", checkInAt: null })))
+        .values(days.map((d) => ({ userId: existing.userId, date: d, status: "ON_LEAVE", checkInAt: null as Date | null })))
         .onConflictDoUpdate({
           target: [attendanceTable.userId, attendanceTable.date],
           set: { status: "ON_LEAVE" },

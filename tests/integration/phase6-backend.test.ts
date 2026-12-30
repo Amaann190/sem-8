@@ -299,7 +299,7 @@ describe("server Excel export prints every line", () => {
     expect(res.status).toBe(200);
     expect(String(res.headers["content-type"])).toMatch(/spreadsheetml/);
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(res.body as Buffer);
+    await wb.xlsx.load(res.body);
     const text: string[] = [];
     wb.worksheets[0].eachRow((row) => row.eachCell((cell) => text.push(String(cell.value ?? ""))));
     const joined = text.join("\n");

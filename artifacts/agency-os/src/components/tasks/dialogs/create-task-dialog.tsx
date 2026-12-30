@@ -57,7 +57,7 @@ function blankValues(status: string): CreateFormValues {
 }
 
 export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, users, onSubmit, isPending }: Props) {
-  const { register, handleSubmit, control, setValue, reset, formState: { isDirty } } = useForm<CreateFormValues>({
+  const { register, handleSubmit, control, setValue, reset, formState: { isDirty, errors } } = useForm<CreateFormValues>({
     defaultValues: blankValues(defaultStatus),
   });
   const watchProjectId = useWatch({ control, name: "projectId" });
@@ -96,8 +96,8 @@ export function CreateTaskDialog({ open, onOpenChange, defaultStatus, projects, 
                 if (fields.dueDate) setValue("dueDate", String(fields.dueDate), { shouldDirty: true });
               }}
             />
-            <Field label="Title" required>
-              <Input {...register("title", { required: "Required" })} placeholder="Task title" />
+            <Field label="Title" error={errors.title?.message} required>
+              <Input {...register("title", { required: "Required", validate: (v) => v.trim().length > 0 || "Required" })} placeholder="Task title" />
             </Field>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="Status">

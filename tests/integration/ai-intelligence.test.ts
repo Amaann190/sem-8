@@ -55,7 +55,6 @@ describe("Agency OS AI Intelligence & Production Manager Suite", () => {
       .values({
         name: "AI Test Employee",
         email: `ai-emp-${Date.now()}@test.local`,
-        passwordHash: "hash",
         role: "EMPLOYEE",
         systemRole: "EMPLOYEE",
       })

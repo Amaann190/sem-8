@@ -934,7 +934,7 @@ router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(a
     .leftJoin(clientsTable, eq(contentPostsTable.clientId, clientsTable.id))
     .where(and(isNull(clientsTable.deletedAt), ...conditions));
 
-  const clientName = posts[0]?.clientName || "AGENCYOS Client";
+  const clientName = posts[0]?.clientName || "Agency OS Client";
 
   const postsHtml = posts.map((p, idx) => {
     const scenes = Array.isArray(p.scriptScenes) ? p.scriptScenes : [];
@@ -1027,7 +1027,7 @@ router.get("/shoot-sheet-pdf", requirePermission("content.view"), asyncHandler(a
         </div>
         <div style="text-align:right">
           <div style="font-size:20px;font-weight:800;color:#6366f1">${posts.length} Posts to Shoot</div>
-          <div style="font-size:11px;color:#94a3b8">AGENCYOS Production Studio</div>
+          <div style="font-size:11px;color:#94a3b8">Agency OS Production Studio</div>
         </div>
       </div>
 

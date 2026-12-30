@@ -195,7 +195,7 @@ export function QueuePane({ filters, selectedIds, onToggleSelect, onClearSelecti
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-1">
                     <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider truncate">
-                      {p.clientName || "AGENCYOS Client"}
+                      {p.clientName || "Agency OS Client"}
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
                       {PLATFORM_ICON[p.platform || "INSTAGRAM"]}

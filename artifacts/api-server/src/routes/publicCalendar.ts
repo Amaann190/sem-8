@@ -418,7 +418,7 @@ router.post(["/calendar/:shareToken/request-changes/:postId", "/content/:shareTo
 
     const newComment = {
       id: crypto.randomUUID(),
-      userId: null,
+      userId: null as string | null,
       comment: commentText,
       createdAt: new Date().toISOString(),
     };
@@ -567,7 +567,7 @@ router.post(["/calendar/:shareToken/posts/:postId/pin-comment", "/content/:share
 
     const newComment = {
       id: crypto.randomUUID(),
-      userId: null,
+      userId: null as string | null,
       authorName: clip(authorName, 80) || "Client Reviewer",
       comment: commentText,
       timestampSec: numberOrNull(timestampSec),

@@ -97,7 +97,7 @@ export default function AiCommandCentrePage() {
     {
       role: "assistant",
       content:
-        'AGENCYOS AI COO ready. Try: "Acme Dental ka shoot complete ho gaya. 6 reels aur 15 photos hain. Editing assign kar do." or "Who is free tomorrow?"',
+        'Agency OS AI COO ready. Try: "Acme Dental ka shoot complete ho gaya. 6 reels aur 15 photos hain. Editing assign kar do." or "Who is free tomorrow?"',
     },
   ]);
   const [chatInput, setChatInput] = useState("");
@@ -228,7 +228,7 @@ export default function AiCommandCentrePage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
             <Brain className="h-6 w-6 text-primary" />
-            AGENCYOS AI Command Centre
+            Agency OS AI Command Centre
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Local-first AI COO, Shoot-to-Production Assignment Studio &amp; Evidence-Based Creative Intelligence.
@@ -634,7 +634,7 @@ export default function AiCommandCentrePage() {
               />
               <input aria-label="Action"
                 type="text"
-                placeholder="Action (e.g. Notify AGENCYOS management)"
+                placeholder="Action (e.g. Notify Agency OS management)"
                 value={newRule.actionText}
                 onChange={(e) => setNewRule({ ...newRule, actionText: e.target.value })}
                 required

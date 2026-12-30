@@ -108,7 +108,7 @@ function buildOpenRouterClient(apiKey: string): OpenAI {
     baseURL: "https://openrouter.ai/api/v1",
     defaultHeaders: {
       "HTTP-Referer": "https://agencyos.app",
-      "X-Title": "AgencyOS",
+      "X-Title": "Agency OS",
     },
   });
 }
