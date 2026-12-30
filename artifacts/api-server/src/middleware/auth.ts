@@ -7,20 +7,13 @@ import { and, eq, isNull } from "drizzle-orm";
 import { asyncHandler } from "../lib/asyncHandler";
 import { tagGuard } from "./guardMeta";
 import {
-  getEffectiveModules,
-  getModulePermissions,
-  hasConfiguredModule,
   parseConfiguredModules,
   canManageModuleSection,
   canManageTaskWorkspace as canManageTaskWorkspaceFromModules,
 } from "./moduleAccess";
 import { resolveUserRbacPermissions } from "../services/rbacService";
-import {
-  isManagerRole,
-  MANAGER_DEFAULT_PERMISSIONS,
-  SUPER_ADMIN_PERMISSIONS,
-  type Permission,
-} from "@workspace/permissions";
+import { buildAccessProfile, isSuperAdminRow } from "../lib/accessProfile";
+import { isManagerRole, type Permission } from "@workspace/permissions";
 
 export const PRIVILEGED_ROLES = ["SUPER_ADMIN"] as const;
 
@@ -165,31 +158,13 @@ function authorizePermissions(
       return res.status(401).json({ error: "Your account is inactive or pending approval." });
     }
 
-    const isSuperAdmin = user.systemRole === "SUPER_ADMIN" || user.role === "SUPER_ADMIN";
-    const isDelegated = Boolean(user.isDelegatedAdmin);
-    const isManager = isManagerRole(user.systemRole) || isManagerRole(user.role) || isDelegated;
-    const allowedModulesList = getEffectiveModules(user.allowedModules);
-    const configuredModulesList = parseConfiguredModules(user.allowedModules);
-    const role: UserRole = isSuperAdmin || isManager ? "ADMIN" : "EMPLOYEE";
-    const basePermissions: string[] = isSuperAdmin
-      ? [...SUPER_ADMIN_PERMISSIONS]
-      : getModulePermissions(user.allowedModules, { includeManage: isManager });
-
-    const effectivePermissions = new Set<string>(basePermissions);
-    if (isManager) {
-      for (const p of MANAGER_DEFAULT_PERMISSIONS) {
-        effectivePermissions.add(p);
-      }
-    }
-
-    // Merge normalized DB RBAC permissions (multi-role + user overrides)
-    if (!isSuperAdmin) {
+    // The role, the modules and the DB RBAC rows (multi-role + user overrides) together decide what the user may do.
+    let rbac: Awaited<ReturnType<typeof resolveUserRbacPermissions>> | null = null;
+    if (!isSuperAdminRow(user)) {
       try {
         // Several permission middlewares can run for one request (router-level plus route-level): resolve once.
         const memo = ((req as any).rbacMemo ??= resolveUserRbacPermissions(userId)) as ReturnType<typeof resolveUserRbacPermissions>;
-        const rbac = await memo;
-        for (const p of rbac.granted) effectivePermissions.add(p);
-        for (const p of rbac.denied) effectivePermissions.delete(p);
+        rbac = await memo;
         (req as any).userPermissionScopes = rbac.scopes;
         (req as any).userRbacRoles = rbac.roleNames;
       } catch (err) {
@@ -200,19 +175,11 @@ function authorizePermissions(
       }
     }
 
-    if (!requiredPermissions.some((p) => effectivePermissions.has(p))) {
+    const profile = buildAccessProfile(user, rbac);
+    if (!requiredPermissions.some((p) => profile.userPermissions.has(p))) {
       return res.status(403).json({ error: forbiddenMessage });
     }
-
-    (req as any).userPermissions = effectivePermissions;
-    (req as any).userRole = role;
-    (req as any).userSystemRole = user.systemRole;
-    (req as any).userRoleText = user.role;
-    (req as any).userIsDelegatedAdmin = isDelegated;
-    (req as any).userPortalMode = user.portalMode || "MODE_1";
-    (req as any).userViewAllClients = Boolean(user.viewAllClients) || isSuperAdmin || isManager;
-    (req as any).userAllowedModules = allowedModulesList;
-    (req as any).userConfiguredModules = configuredModulesList ?? [];
+    Object.assign(req, profile);
 
     return next();
   }), { kind: "permission", anyOf: requiredPermissions });

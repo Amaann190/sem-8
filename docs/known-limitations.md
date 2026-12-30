@@ -30,7 +30,7 @@ Each entry says what is limited, why it was left that way, and what to do about 
 
 - **Limit:** A user who forgets a password cannot reset it alone.
 - **Why:** The app has no email service.
-- **What to do:** Ask an administrator to reset it. The app shows a temporary password once, and the user must change it at the next sign-in. See [Password reset](api.md#password-reset).
+- **What to do:** Ask an administrator to reset it. For a person with more access than that administrator, only a Super Admin can. The app shows a temporary password once, and the user must change it at the next sign-in. See [Password reset](api.md#password-reset).
 
 ## Finance
 

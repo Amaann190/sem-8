@@ -3,7 +3,9 @@
  *
  * The server decides in the end (`POST /api/users/:id/reset-password` needs `users.manage`, refuses your own
  * account and answers 403 for an administrator target unless the caller is a Super Admin). This only decides
- * whether to offer the button, so a person is not shown an action that is certain to be refused.
+ * whether to offer the button, so a person is not shown an action that is certain to be refused. The server also
+ * refuses a target with more access than the caller; that depends on roles this page does not load, so the page
+ * shows the server's message then.
  */
 import { isManagerRole, isSuperAdminRole } from "@workspace/permissions";
 

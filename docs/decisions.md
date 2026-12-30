@@ -419,6 +419,20 @@ The project owners decided the main rules of Records 30, 31 and 32 on this date.
 
 **Consequence.** Writing a line with `logger.error` can wake somebody up, so use `logger.warn` for something that is not a fault of the server. Reports from browsers work without signing in, because the sign-in page and the client pages can crash too. Anybody can send one, so they are limited and stay warnings. An alert leaves out the error's own message, because Telegram is an outside service. Only `index.ts` switches the alerts on, so tests and the demo data never send one. The rules are in `lib/errorAlerts.ts`, `services/errorAlertChannels.ts` and `routes/clientErrors.ts`. How to set them up, and what they cannot do, is in [Monitoring and alerts](deployment.md#monitoring-and-alerts).
 
+## Decisions of 2026-12-30
+
+### Record 38. Nobody gives out or takes over access they do not have
+
+**Status:** In force. Decided by the project owner.
+
+**Context.** The right to manage people comes with the Team module, and an ordinary employee can have it. That person could create an account with a role that had more permissions than they had, and sign in as it. They could also reset the password of a colleague with more access, for example in finance, and sign in as that person.
+
+**Choice.** Anyone but a Super Admin can give a role only if they hold all its permissions themselves. They can reset a password or change someone else's email address only if that person can do nothing that they cannot do. Permissions, module switches and "view all clients" all count. The three permissions that only a Super Admin hands out (`users.manage`, `payroll.manage`, `settings.update`) stay that way, also for someone who holds them.
+
+**Alternatives considered.** Protecting only named roles, such as finance roles, would miss accounts that get their access from a module, an extra role or a personal permission.
+
+**Consequence.** Someone who has only the Team module can reset people with ordinary access, and needs a Super Admin for a colleague with, for example, the Content or Finance module. A Super Admin is not limited. Deactivating or deleting an account and correcting a name or department work as before. An edit by anyone but a Super Admin that leaves the role alone no longer adds a role back that was taken away. The rule is in `lib/accessLimits.ts`. What an account may do is worked out in one place, `lib/accessProfile.ts`, for the caller and for the other account. The tests are in `tests/security/account-takeover.test.ts`.
+
 ## Review findings cited in the code
 
 Many comments and test names carry an id from a code review of the project. Those ids are findings, not owner decisions. This section says what each cited one means. The description comes from the code and its tests.
@@ -491,7 +505,7 @@ These numbers are sections of the same review.
 | 5.6-33 | Only a post in review can be approved in the approval studio. |
 | 5.6-37 | Allowed stage moves in the approval studio. |
 | 5.7-3 | Keyboard and screen-reader support. |
-| 5.7-7 | An administrator can reset a user's password, because there is no email flow. Only a Super Admin can reset an administrator or manager account. |
+| 5.7-7 | An administrator can reset a user's password, because there is no email flow. Only a Super Admin can reset an administrator or manager account, or one with more access than the person who resets it (Record 38). |
 | 5.8-1 | Pages and the Excel library are loaded only when needed. |
 | 5.8-2 | Paging stays optional; the same subject as B-33. |
 | 5.8-3 | Lists can return only selected fields, and attendance lists can be bounded. |
@@ -533,6 +547,7 @@ Comments that say "QA", and `tests/integration/phase4-fix-batch.test.ts`, use th
 | "user decision 2026-12-17", B-28 | [Record 23](#record-23-statutory-payroll-deductions-are-not-calculated-b-28) |
 | "Owner rule of 2026-12-29" on attendance corrections (tests) | [Record 30](#record-30-attendance-corrections-are-requested-and-approved) |
 | "Owner rules of 2026-12-29" on leave (tests) | [Record 31](#record-31-changing-approved-leave-and-working-on-a-leave-day) |
+| "Record 38" in `accessLimits.ts` (and tests) | [Record 38](#record-38-nobody-gives-out-or-takes-over-access-they-do-not-have) |
 | "PUBLISHING RULE" in `contentStages.ts` | [Record 32](#record-32-publishing-needs-the-same-approvals-as-scheduling) |
 | `pdf-print.ts`, "using the company state (decisions.md)" | [Record 13](#record-13-one-totals-rule-for-invoices-quotations-and-purchase-orders) |
 | B-30, D-23 | [Record 24](#record-24-agency-os-runs-on-one-server-b-30-b-57-d-23); for files, [Record 25](#record-25-files-move-out-of-the-database-d-23) |

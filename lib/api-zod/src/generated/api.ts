@@ -264,7 +264,7 @@ export const DeleteUserParams = zod.object({
 
 
 /**
- * Needs users.manage. Sets a random temporary password and returns it once in this response (it is never shown again and never logged), signs the user out everywhere and requires a new password at next sign-in. Only a Super Admin may reset an administrator account. No email is sent. 400 for your own account (use change password).
+ * Needs users.manage. Sets a random temporary password and returns it once in this response (it is never shown again and never logged), signs the user out everywhere and requires a new password at next sign-in. Only a Super Admin may reset an administrator account or one with more access than the caller has. No email is sent. 400 for your own account (use change password).
  * @summary Reset a user's password (administrator)
  */
 export const ResetUserPasswordParams = zod.object({

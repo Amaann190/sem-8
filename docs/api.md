@@ -61,7 +61,7 @@ A content post carries a `version` number. Send the one you loaded with an edit,
 
 ## Password reset
 
-There is no email flow. A user with `users.manage` calls `POST /api/users/:id/reset-password` (a Super Admin is required for Super Admin, admin-class and delegated-admin accounts; never for yourself). The response carries a random temporary password exactly once; the user is signed out everywhere and flagged `mustChangePassword`. The password is not logged or audited.
+There is no email flow. A user with `users.manage` calls `POST /api/users/:id/reset-password` (a Super Admin is required for Super Admin, admin-class and delegated-admin accounts, and for anyone who has access that the caller does not have; never for yourself). The response carries a random temporary password exactly once; the user is signed out everywhere and flagged `mustChangePassword`. The password is not logged or audited.
 
 ## Payroll
 

@@ -67,7 +67,7 @@ export async function syncUserEmployeeAndRole(user: {
   email?: string | null;
   role?: string | null;
   systemRole?: string | null;
-}, opts: { previousSystemRole?: string | null } = {}): Promise<void> {
+}, opts: { previousSystemRole?: string | null; keepRoles?: boolean } = {}): Promise<void> {
   if (!user || !user.id) return;
 
   const roleName = user.systemRole || user.role || "EMPLOYEE";
@@ -92,7 +92,8 @@ export async function syncUserEmployeeAndRole(user: {
 
   // 2. Sync user_roles table. ADD the user's system role when it is missing and never touch the other rows: a user can
   // hold several roles (assigned through /roles), and rewriting the set on every boot / PATCH wiped them (5.2-2).
-  if (roleId) {
+  // `keepRoles` leaves the rows as they are, also when a Super Admin took the role away.
+  if (roleId && !opts.keepRoles) {
     await db
       .insert(userRolesTable)
       .values({ userId: user.id, roleId })

@@ -12,6 +12,7 @@ import { normalizeModuleKey, parseConfiguredModules } from "@workspace/permissio
 import { syncUserEmployeeAndRole } from "../services/userService";
 import { parsePagination, setTotalCount, MAX_PAGE_SIZE } from "../lib/pagination";
 import { isRootUser, countOtherActiveRoots, normalizeRoleName, ROLE_NAME_PATTERN, isElevatedRoleName, isProtectedAccount } from "../lib/userGuards";
+import { assertMayGiveRole, assertWithinCallerAccess } from "../lib/accessLimits";
 import { validateBody } from "../middleware/validate";
 import { CreateUserBody, UpdateUserBody } from "@workspace/api-zod";
 import { canManagePayroll } from "../lib/payrollAccess";
@@ -177,6 +178,9 @@ router.post("/", requirePermission("users.manage"), validateBody(CreateUserBody)
   if (!isRootAdmin && [systemRole, role, sanitized.systemRole].some(isElevatedRoleName)) {
     throw createError("Only a Super Admin can create an account with a manager-level role", 403);
   }
+  // Non-root callers never get an implicit manager-class role.
+  const newRole: string = sanitized.systemRole || (isRootAdmin ? "ACCOUNT_MANAGER" : "TEAM_MEMBER");
+  await assertMayGiveRole(req, newRole);
 
   const [existing] = await db
     .select({ id: usersTable.id })
@@ -192,9 +196,8 @@ router.post("/", requirePermission("users.manage"), validateBody(CreateUserBody)
       name,
       email,
       password: passwordHash,
-      // Non-root callers never get an implicit manager-class role.
-      systemRole: sanitized.systemRole || (isRootAdmin ? "ACCOUNT_MANAGER" : "TEAM_MEMBER"),
-      role: sanitized.systemRole || (isRootAdmin ? "ACCOUNT_MANAGER" : "TEAM_MEMBER"),
+      systemRole: newRole,
+      role: newRole,
       department: sanitized.department || null,
       isActive: sanitized.isActive !== undefined ? sanitized.isActive : true,
       allowedModules: isRootAdmin && Array.isArray(allowedModules) ? allowedModules : [],
@@ -367,6 +370,8 @@ router.patch("/:id", requirePermission("users.manage"), validateBody(UpdateUserB
   if (!isRootAdmin && targetId !== currentUserId && isProtectedAccount(oldUser) && (changed.systemRole || changed.isActive || emailChanged)) {
     throw createError("Forbidden: Only a Super Admin can change the role, email or status of an administrator account.", 403);
   }
+  if (changed.systemRole) await assertMayGiveRole(req, sanitized.systemRole as string, targetId);
+  if (emailChanged && targetId !== currentUserId) await assertWithinCallerAccess(req, targetId, "change their email address");
 
   if (accessChanged && targetId === currentUserId) {
     throw createError("Forbidden: Users cannot modify their own roles or permissions", 403);
@@ -397,8 +402,9 @@ router.patch("/:id", requirePermission("users.manage"), validateBody(UpdateUserB
 
   if (!row) throw createError("User not found", 404);
 
-  // Pass the old system role so a demoted user does not keep the previous role's RBAC row.
-  await syncUserEmployeeAndRole(row, { previousSystemRole: oldUser.systemRole });
+  // Pass the old system role so a demoted user does not keep the previous role's RBAC row. Without a role change, only a
+  // Super Admin restores a role row that is missing.
+  await syncUserEmployeeAndRole(row, { previousSystemRole: oldUser.systemRole, keepRoles: !isRootAdmin && !changed.systemRole });
 
   // Record every access-related change so an administrator can identify the
   // actor, target, exact module delta, and before/after state.
@@ -518,7 +524,8 @@ router.delete("/:id", requirePermission("users.manage"), asyncHandler(async (req
 // 5.7-7: admin-initiated password reset (there is no email flow). Sets a random temporary password, shows it ONCE in
 // this response, signs the user out everywhere (tokenVersion bump + refresh sessions cleared) and flags the account
 // so the person must pick a new password. Needs users.manage; only a Super Admin may reset a Super Admin, an
-// admin-class account or a delegated admin (otherwise users.manage would be an account takeover).
+// admin-class account, a delegated admin or anyone whose access goes beyond the caller's (otherwise users.manage would
+// be an account takeover).
 const TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 export function generateTemporaryPassword(length = 14): string {
   let out = "";
@@ -551,6 +558,7 @@ router.post("/:id/reset-password", requirePermission("users.manage"), asyncHandl
   if (!isRootAdmin && isProtectedAccount(target)) {
     throw createError("Forbidden: Only a Super Admin can reset the password of an administrator account.", 403);
   }
+  await assertWithinCallerAccess(req, targetId, "reset their password");
 
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hash(temporaryPassword, 12);

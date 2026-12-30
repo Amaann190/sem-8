@@ -392,7 +392,8 @@ paths:
       description: >-
         Needs users.manage. Sets a random temporary password and returns it once in this response (it is never shown
         again and never logged), signs the user out everywhere and requires a new password at next sign-in. Only a
-        Super Admin may reset an administrator account. No email is sent. 400 for your own account (use change password).
+        Super Admin may reset an administrator account or one with more access than the caller has. No email is sent.
+        400 for your own account (use change password).
       parameters:
         - name: id
           in: path

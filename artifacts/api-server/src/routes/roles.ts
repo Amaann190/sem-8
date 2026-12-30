@@ -15,7 +15,8 @@ import { createError } from "../middleware/errorHandler";
 import { requirePermission } from "../middleware/auth";
 import { isValidUUID } from "../lib/validation";
 import { isRootUser, isElevatedRoleName, isProtectedAccount } from "../lib/userGuards";
-import { PERMISSION_KEYS, RBAC_ACTIONS, RBAC_MODULES, normalizePermissionKey } from "@workspace/permissions";
+import { assertMayGrant, permissionCodes } from "../lib/accessLimits";
+import { PERMISSION_KEYS, RBAC_ACTIONS, RBAC_MODULES } from "@workspace/permissions";
 import {
   ensureRbacSeeded,
   bumpRoleUsersTokenVersion,
@@ -43,24 +44,6 @@ async function assertPermissionIdsExist(ids: string[]): Promise<void> {
   if (unique.length === 0) return;
   const found = await db.select({ id: permissionsTable.id }).from(permissionsTable).where(inArray(permissionsTable.id, unique));
   if (found.length !== unique.length) throw createError("One or more permissions do not exist", 400);
-}
-
-// Only the Super Admin hands these out.
-const ROOT_ONLY_PERMISSIONS = new Set(["settings.update", "payroll.manage", "users.manage"]);
-
-async function permissionCodes(ids: string[]): Promise<string[]> {
-  if (ids.length === 0) return [];
-  const rows = await db.select({ code: permissionsTable.code }).from(permissionsTable).where(inArray(permissionsTable.id, ids));
-  return rows.map((r) => normalizePermissionKey(r.code));
-}
-
-/** A delegated admin may only pass on what they hold themselves, and never a root-only permission. */
-function assertMayGrant(req: any, codes: string[]): void {
-  const held: Set<string> = req.userPermissions ?? new Set();
-  const refused = [...new Set(codes.filter((code) => ROOT_ONLY_PERMISSIONS.has(code) || !held.has(code)))];
-  if (refused.length > 0) {
-    throw createError(`Forbidden: Only a Super Admin can grant ${refused.join(", ")}`, 403);
-  }
 }
 
 router.get("/", requirePermission("users.view"), asyncHandler(async (_req, res) => {

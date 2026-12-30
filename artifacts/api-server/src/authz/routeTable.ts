@@ -198,10 +198,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   "GET /users/audit-logs": { needs: ["users.view"], why: "the values in pay detail changes are hidden unless payroll manager, leave details unless the caller may see all leave; every other row is shown as stored, including payroll run totals and deleted work reports" },
   "GET /users": { needs: ["users.view"], why: "salaries are shown only to a Super Admin" },
   "GET /users/assignees": { needs: [{ any: ["projects.create", "projects.edit", "content.view", "ideation.view", "attendance.manage"] }], why: "roles are not shown to someone who holds only attendance.manage" },
-  "POST /users": { needs: ["users.manage"], why: "only a Super Admin may create a manager-level account or set modules, delegated access and \"view all clients\"" },
-  "PATCH /users/:id": { needs: ["users.manage"], why: "only a Super Admin may change modules, delegated access, portal mode, \"view all clients\" or pay rates, give a manager-level role, change a Super Admin account at all, or change the role, email or status of another administrator account; never one's own access" },
+  "POST /users": { needs: ["users.manage"], why: "only a Super Admin may create a manager-level account, give a role with a permission that the caller does not hold or that is root-only, or set modules, delegated access and \"view all clients\"" },
+  "PATCH /users/:id": { needs: ["users.manage"], why: "only a Super Admin may change modules, delegated access, portal mode, \"view all clients\" or pay rates, give a manager-level role or a role with a permission that the caller does not hold or that is root-only, change a Super Admin account at all, change the role, email or status of another administrator account, or change the email of someone with access that the caller does not have; never one's own access" },
   "DELETE /users/:id": { needs: ["users.manage"], why: "never one's own account; an administrator account only by a Super Admin" },
-  "POST /users/:id/reset-password": { needs: ["users.manage"], why: "never one's own account; an administrator account only by a Super Admin" },
+  "POST /users/:id/reset-password": { needs: ["users.manage"], why: "never one's own account; an administrator account, or one with access that the caller does not have, only by a Super Admin" },
 
   // routes/roles.ts
   "GET /roles": { needs: ["users.view"] },
