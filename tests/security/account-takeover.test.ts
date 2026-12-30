@@ -63,7 +63,7 @@ describe("security: a role brings its permissions, so giving the role is giving 
     const email = newEmail();
     const res = await create(team, { email, [key]: PAYROLL_ROLE.toLowerCase() });
     expect(res.status).toBe(403);
-    expect(res.body.error).toContain("payroll.manage");
+    expect(res.body.error.message).toContain("payroll.manage");
     expect(await db.select().from(usersTable).where(eq(usersTable.email, email))).toEqual([]);
   });
 
